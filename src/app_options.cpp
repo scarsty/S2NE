@@ -18,14 +18,14 @@ AppOptions::AppOptions(int argc, char** argv)
     {
         throw std::runtime_error("--stdio requires resources and --save-root <new-directory>");
     }
-    stdioSaveRoot = std::filesystem::absolute(argv[4]);
+    stdioSaveRoot = std::filesystem::absolute(std::filesystem::u8path(argv[4]));
     for (int i = 5; i < argc; ++i)
     {
         const std::string_view argument(argv[i]);
         if (argument == "--headless-speed" && !headlessSpeed) { headlessSpeed = true; }
         else if (argument == "--load" && stdioInitialSave.empty() && i + 1 < argc)
         {
-            stdioInitialSave = std::filesystem::absolute(argv[++i]);
+            stdioInitialSave = std::filesystem::absolute(std::filesystem::u8path(argv[++i]));
         }
         else
         {

@@ -364,7 +364,7 @@ auto Deployment::positioning() const -> bool { return position_; }
 
 auto Deployment::facing() const -> bool { return facing_; }
 
-auto Deployment::roles() const -> const std::vector<unsigned long long>& { return roles_; }
+auto Deployment::roles() const -> const std::vector<size_t>& { return roles_; }
 
 auto Deployment::assignments() const -> const std::vector<int>& { return assignment_; }
 

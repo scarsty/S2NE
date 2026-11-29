@@ -1,4 +1,5 @@
 #include "resource_result.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -18,20 +19,20 @@ auto read_resource(const std::filesystem::path& path) -> Result<std::vector<uint
     std::ifstream file(resolved, std::ios::binary | std::ios::ate);
     if (!file)
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Cannot open resource: " + path.string()));
+        return Result<std::vector<uint8_t>>::failure(make_error("Cannot open resource: " + path_utf8(path)));
     }
     const auto length = file.tellg();
     if (length < 0 || uint64_t(length) > std::vector<uint8_t>().max_size())
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Invalid resource length: " + path.string()));
+        return Result<std::vector<uint8_t>>::failure(make_error("Invalid resource length: " + path_utf8(path)));
     }
     std::vector<uint8_t> bytes(size_t(length), uint8_t{});
     file.seekg(0);
     if (!file.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size())))
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Cannot read resource: " + path.string()));
+        return Result<std::vector<uint8_t>>::failure(make_error("Cannot read resource: " + path_utf8(path)));
     }
-    trace.mark(resolved.filename().string() + " bytes=" + std::to_string(bytes.size()));
+    trace.mark(path_utf8(resolved.filename()) + " bytes=" + std::to_string(bytes.size()));
     return Result<std::vector<uint8_t>>::success(std::move(bytes));
 }
 
@@ -40,7 +41,7 @@ auto read_shared_resource(const std::filesystem::path& path, ResourceDomain doma
     auto resolved = path;
     if (!std::filesystem::exists(resolved) && std::filesystem::exists(resolved.parent_path().parent_path() / resolved.filename())) { resolved = resolved.parent_path().parent_path() / resolved.filename(); }
     const bool prg = resolved.filename() == "SUPERSP.PRG";
-    const auto identity = prg ? "domain=" + std::to_string(unsigned(domain)) + ";palette=" + std::filesystem::weakly_canonical(resolved.parent_path() / "SUPERSP.PAL").string() : "";
+    const auto identity = prg ? "domain=" + std::to_string(unsigned(domain)) + ";palette=" + path_utf8(std::filesystem::weakly_canonical(resolved.parent_path() / "SUPERSP.PAL")) : "";
     return load_shared_resource(resolved, identity, [&]() -> Result<std::vector<uint8_t>>
         {
             if (prg) { return ResourceBundle(resolved.parent_path()).try_prg_image(domain); }

@@ -1,4 +1,4 @@
-#include "settings.h"
+﻿#include "settings.h"
 #include "save_store.h"
 #include "sprite.h"
 #include <cstdio>
@@ -507,7 +507,7 @@ Settings::Result Settings::event(const Event& e)
         return r;
     }
     if (!password_ && (e.type == 8 || e.type == 0x20) && (e.buttons & 1)
-        && e.x - left_ >= 490 && e.x - left_ < 610 && e.y - top_ >= 8 && e.y - top_ < 33)
+        && e.x - left_ >= 240 && e.x - left_ < 380 && e.y - top_ >= height_ + 8 && e.y - top_ < height_ + 36)
     {
         extended_ = true;
         r.changed = true;
@@ -698,35 +698,37 @@ s2ne::Result<std::vector<uint8_t>> Settings::try_draw(const std::vector<uint8_t>
         return s2ne::Result<std::vector<uint8_t>>::failure(make_error("Settings requires a 640x480 RGBA backdrop"));
     }
     auto image = background;
+    if (extended_)
+    {
+        for (size_t pixel = 0; pixel < image.size(); pixel += 4)
+        {
+            for (size_t channel = 0; channel < 3; ++channel) { image[pixel + channel] = uint8_t(unsigned(image[pixel + channel]) * 35 / 100); }
+        }
+        extension_text(image, "擴展設定", 240, 12);
+        extension_text(image, "[返回]", 500, 12);
+        const std::array<std::string, 4> names{ "主角擴展轉職", "簡體中文", "隱藏地點提示", "規則輔助" };
+        const std::array<bool, 4> flags{ state_.protagonist_class_tree, state_.simplified_chinese != 0, state_.highlight_secrets, state_.gameplay_assist };
+        const std::array<std::string, 4> descriptions{
+            "男女主最高職業可轉通用職業",
+            "只變更文字顯示，不改寫存檔",
+            "黃色提示物品，青色提示入口",
+            "升級及休息取最大值，召喚即時行動"
+        };
+        for (int row = 0; row < 4; ++row)
+        {
+            extension_text(image, names[row], 40, 50 + row * 55);
+            extension_text(image, flags[row] ? "[開]" : "[關]", 500, 50 + row * 55);
+            extension_text(image, descriptions[row], 40, 76 + row * 55, 179);
+        }
+        extension_text(image, "10級轉職，扣一級經驗後保留餘額", 40, 260, 179);
+        return s2ne::Result<std::vector<uint8_t>>::success(std::move(image));
+    }
     auto panel = draw_original_sprite(image, sprite_, pal_, 0, false, left_, top_, ZeroRun::transparent);
     if (!panel)
     {
         return s2ne::Result<std::vector<uint8_t>>::failure(panel.error());
     }
-    if (extended_)
-    {
-        box(image, left_ + 15, top_ + 8, width_ - 30, height_ - 16, 32);
-        extension_text(image, "\u64f4\u5c55\u8a2d\u5b9a", 240, 12);
-        extension_text(image, "[\u8fd4\u56de]", 500, 12);
-        const std::array<std::string, 4> names{ "\u4e3b\u89d2\u64f4\u5c55\u8f49\u8077", "\u7c21\u9ad4\u4e2d\u6587", "\u96b1\u85cf\u5730\u9ede\u63d0\u793a", "\u898f\u5247\u8f14\u52a9" };
-        const std::array<bool, 4> flags{ state_.protagonist_class_tree, state_.simplified_chinese != 0, state_.highlight_secrets, state_.gameplay_assist };
-        const std::array<std::string, 4> descriptions{
-            "\u7537\u5973\u4e3b\u6700\u9ad8\u8077\u696d\u53ef\u56de\u8f49\u539f\u8077\u696d",
-            "\u53ea\u8b8a\u66f4\u6587\u5b57\u986f\u793a\uff0c\u4e0d\u6539\u5beb\u5b58\u6a94",
-            "\u9ec3\u8272\u63d0\u793a\u7269\u54c1\uff0c\u9752\u8272\u63d0\u793a\u5165\u53e3",
-            "\u5347\u7d1a\u53ca\u4f11\u606f\u53d6\u6700\u5927\u503c\uff0c\u53ec\u559a\u5373\u6642\u884c\u52d5"
-        };
-        for (int row = 0; row < 4; ++row)
-        {
-            extension_text(image, names[row], 40, 50 + row * 55);
-            extension_text(image, flags[row] ? "[\u958b]" : "[\u95dc]", 500, 50 + row * 55);
-            extension_text(image, descriptions[row], 40, 76 + row * 55, 179);
-        }
-        extension_text(image, "10\u7d1a\u8f49\u8077\uff0c\u6263\u4e00\u7d1a\u7d93\u9a57\u5f8c\u4fdd\u7559\u9918\u984d", 40, 260, 179);
-        extension_text(image, "Esc / \u53f3\u9375\u8fd4\u56de\uff0c\u96e2\u958b\u8a2d\u5b9a\u6642\u5957\u7528", 40, 284, 179);
-        return s2ne::Result<std::vector<uint8_t>>::success(std::move(image));
-    }
-    extension_text(image, "[\u64f4\u5c55\u8a2d\u5b9a]", 490, 12);
+    extension_text(image, "[擴展設定]", 262, height_ + 12);
     label(image, 130, 262, 12, true, 73, 55, 0);
     for (int i = 0; i < 4; ++i)
     {

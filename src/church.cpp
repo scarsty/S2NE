@@ -60,7 +60,7 @@ auto Church::page() const -> Page { return page_; }
 
 auto Church::selected() const -> unsigned { return selected_; }
 
-auto Church::revival_recipients() const -> const std::vector<unsigned long long>& { return recipients_; }
+auto Church::revival_recipients() const -> const std::vector<size_t>& { return recipients_; }
 
 auto Church::revival_selected() const -> size_t { return recipients_.at(first_ + row_); }
 

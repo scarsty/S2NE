@@ -1,4 +1,5 @@
 #include "simple_cc.h"
+#include <fstream>
 
 namespace s2ne
 {
@@ -39,7 +40,7 @@ auto SimpleCC::configure_once(const std::filesystem::path& directory, bool enabl
     instance.enabled_ = enabled;
     if (enabled && !instance.initialized_)
     {
-        instance.initialized_ = instance.init({ (directory / "TSCharacters.txt").string(), (directory / "TSPhrases.txt").string() });
+        instance.initialized_ = instance.init({ directory / "TSCharacters.txt", directory / "TSPhrases.txt" });
     }
 }
 
@@ -53,24 +54,21 @@ auto SimpleCC::big5_to_utf8(const std::vector<uint8_t>& text) -> std::string
     return { converted->begin(), converted->end() };
 }
 
-auto SimpleCC::init(const std::vector<std::string>& files) -> bool
+auto SimpleCC::init(const std::vector<std::filesystem::path>& files) -> bool
 {
     bool loaded = false;
     for (const auto& file : files)
     {
-        std::FILE* stream = std::fopen(file.c_str(), "rb");
+        std::ifstream stream(file, std::ios::binary | std::ios::ate);
         if (!stream) { continue; }
-        std::fseek(stream, 0, SEEK_END);
-        const long length = std::ftell(stream);
-        std::fseek(stream, 0, SEEK_SET);
+        const auto length = stream.tellg();
+        stream.seekg(0);
         if (length < 0)
         {
-            std::fclose(stream);
             continue;
         }
         std::string content(static_cast<size_t>(length), '\0');
-        std::fread(content.data(), 1, content.size(), stream);
-        std::fclose(stream);
+        if (!stream.read(content.data(), std::streamsize(content.size()))) { throw std::runtime_error("Cannot read conversion dictionary"); }
         size_t cursor = 0;
         while (cursor < content.size())
         {

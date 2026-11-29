@@ -1,4 +1,5 @@
 #include "opening_audio.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -88,7 +89,7 @@ auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, Re
         if (!std::filesystem::is_regular_file(bank)) { bank = root / "S2NE" / "assets" / "audio" / "GeneralUser-GS.sf2"; }
         const char* override_bank = SDL_getenv("S2NE_SOUNDFONT");
         if (override_bank && *override_bank) { bank = std::filesystem::u8path(override_bank); }
-        if (!std::filesystem::is_regular_file(bank)) { return Result<bool>::failure(make_error("GM SoundFont missing: " + bank.string())); }
+        if (!std::filesystem::is_regular_file(bank)) { return Result<bool>::failure(make_error("GM SoundFont missing: " + path_utf8(bank))); }
         auto props = SDL_CreateProperties();
         auto* io = SDL_IOFromConstMem(converted.value().data(), converted.value().size());
         if (!props || !io)
@@ -134,7 +135,7 @@ auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, Re
 #ifdef __ANDROID__
         SDL_Log("Music started: id=%u midi=%d duration=%lld", id, int(midi), static_cast<long long>(MIX_GetAudioDuration(audio)));
 #endif
-        if (diagnostics_) { std::print(stderr, "Original music id={} file={}\n", id, music_path_.filename().string()); }
+        if (diagnostics_) { std::print(stderr, "Original music id={} file={}\n", id, path_utf8(music_path_.filename())); }
     }
     return result;
 }

@@ -1,4 +1,5 @@
 #include "texture_resources.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -22,7 +23,7 @@ auto TextureResources::decode_image(const std::filesystem::path& path) -> Result
     if (!loaded) { return Result<Image>::failure(loaded.error()); }
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> source(loaded.value(), SDL_DestroySurface);
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> rgba(SDL_ConvertSurface(source.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
-    if (!rgba) { return Result<Image>::failure(make_error(path.string() + ": " + SDL_GetError())); }
+    if (!rgba) { return Result<Image>::failure(make_error(path_utf8(path) + ": " + SDL_GetError())); }
     std::vector<uint8_t> pixels(size_t(rgba->w) * rgba->h * 4);
     copy_surface_pixels(*rgba, pixels);
     return Result<Image>::success(Image{ SharedBytes(std::move(pixels)), rgba->w, rgba->h });
@@ -32,7 +33,7 @@ auto TextureResources::read_resource(const std::string& relative) const -> Resul
 {
     const auto file = root_ / std::filesystem::path(relative);
     std::ifstream input(file, std::ios::binary);
-    if (!input) { return Result<std::vector<char>>::failure(make_error("Cannot read " + file.string())); }
+    if (!input) { return Result<std::vector<char>>::failure(make_error("Cannot read " + path_utf8(file))); }
     return Result<std::vector<char>>::success({ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() });
 }
 
@@ -40,21 +41,21 @@ auto TextureResources::load_png(const std::filesystem::path& path) -> Result<SDL
 {
     if (path.parent_path().filename() == "portraits" && !std::filesystem::exists(path))
     {
-        const auto stem = path.stem().string();
+        const auto stem = path_utf8(path.stem());
         unsigned id{};
         const auto parsed = std::from_chars(stem.data(), stem.data() + stem.size(), id);
         if (parsed.ec == std::errc{} && parsed.ptr == stem.data() + stem.size() && (id & 1))
         {
             const auto large = path.parent_path() / (std::to_string(id - 1) + ".png");
-            std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> source(SDL_LoadPNG(large.string().c_str()), SDL_DestroySurface);
-            if (!source) { return Result<SDL_Surface*>::failure(make_error(large.string() + ": " + SDL_GetError())); }
+            std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> source(SDL_LoadPNG(path_utf8(large).c_str()), SDL_DestroySurface);
+            if (!source) { return Result<SDL_Surface*>::failure(make_error(path_utf8(large) + ": " + SDL_GetError())); }
             auto* scaled = SDL_ScaleSurface(source.get(), 92, 111, SDL_SCALEMODE_LINEAR);
-            if (!scaled) { return Result<SDL_Surface*>::failure(make_error(path.string() + ": " + SDL_GetError())); }
+            if (!scaled) { return Result<SDL_Surface*>::failure(make_error(path_utf8(path) + ": " + SDL_GetError())); }
             return Result<SDL_Surface*>::success(scaled);
         }
     }
-    auto* surface = SDL_LoadPNG(path.string().c_str());
-    if (!surface) { return Result<SDL_Surface*>::failure(make_error(path.string() + ": " + SDL_GetError())); }
+    auto* surface = SDL_LoadPNG(path_utf8(path).c_str());
+    if (!surface) { return Result<SDL_Surface*>::failure(make_error(path_utf8(path) + ": " + SDL_GetError())); }
     return Result<SDL_Surface*>::success(surface);
 }
 
@@ -232,15 +233,15 @@ auto TextureResources::load_font(const std::filesystem::path& path) -> Result<st
     for (auto& character : native) { character = wchar_t(std::towlower(character)); }
     canonical = std::filesystem::path(native);
 #endif
-    const auto key = canonical.string();
+    const auto key = path_utf8(canonical);
     if (auto found = fonts_.find(key); found != fonts_.end()) { return Result<std::shared_ptr<TTF_Font>>::success(found->second); }
     if (!ttf_owned_)
     {
         if (!TTF_Init()) { return Result<std::shared_ptr<TTF_Font>>::failure(make_error(SDL_GetError())); }
         ttf_owned_ = true;
     }
-    std::shared_ptr<TTF_Font> font(TTF_OpenFont(path.string().c_str(), 24.0f), TTF_CloseFont);
-    if (!font) { return Result<std::shared_ptr<TTF_Font>>::failure(make_error(path.string() + ": " + SDL_GetError())); }
+    std::shared_ptr<TTF_Font> font(TTF_OpenFont(path_utf8(path).c_str(), 24.0f), TTF_CloseFont);
+    if (!font) { return Result<std::shared_ptr<TTF_Font>>::failure(make_error(path_utf8(path) + ": " + SDL_GetError())); }
     fonts_.emplace(key, font);
     return Result<std::shared_ptr<TTF_Font>>::success(std::move(font));
 }
@@ -394,7 +395,7 @@ auto TextureResources::configure(const std::filesystem::path& working) -> void
         map_available_ = map_available_ && available.value();
     }
     if (!map_available_) { std::println(stderr, "External map groups incomplete; retaining original map renderer"); }
-    std::println(stderr, "Texture resource directory: {}", root_.string());
+    std::println(stderr, "Texture resource directory: {}", path_utf8(root_));
 }
 
 auto TextureResources::active() const -> bool { return !root_.empty(); }
@@ -406,9 +407,9 @@ auto TextureResources::group_available(const std::string& group) -> Result<bool>
     std::error_code error;
     const auto path = root_ / group;
     const bool present = std::filesystem::exists(path, error);
-    if (error) { return Result<bool>::failure(make_error(path.string() + ": " + error.message())); }
-    if (present && !std::filesystem::is_directory(path, error)) { return Result<bool>::failure(make_error("Invalid texture group directory: " + path.string())); }
-    if (error) { return Result<bool>::failure(make_error(path.string() + ": " + error.message())); }
+    if (error) { return Result<bool>::failure(make_error(path_utf8(path) + ": " + error.message())); }
+    if (present && !std::filesystem::is_directory(path, error)) { return Result<bool>::failure(make_error("Invalid texture group directory: " + path_utf8(path))); }
+    if (error) { return Result<bool>::failure(make_error(path_utf8(path) + ": " + error.message())); }
     groups_.emplace(group, present);
     return Result<bool>::success(present);
 }

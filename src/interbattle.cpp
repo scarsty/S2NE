@@ -1,4 +1,5 @@
 #include "interbattle.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -94,18 +95,18 @@ auto Interbattle::try_interbattle_town(const std::filesystem::path& root, unsign
     {
         const auto path = root / "json" / ("stage-" + std::to_string(town) + ".json");
         std::ifstream input(path, std::ios::binary);
-        if (!input) { return s2ne::Result<unsigned>::failure(make_error("Cannot open third-route interbattle JSON: " + path.string())); }
+        if (!input) { return s2ne::Result<unsigned>::failure(make_error("Cannot open third-route interbattle JSON: " + path_utf8(path))); }
         auto stage = nlohmann::json::parse(input, nullptr, false);
         if (stage.is_discarded() || !stage.is_object())
         {
-            return s2ne::Result<unsigned>::failure(make_error("Invalid third-route interbattle JSON: " + path.string()));
+            return s2ne::Result<unsigned>::failure(make_error("Invalid third-route interbattle JSON: " + path_utf8(path)));
         }
         if (!stage.contains("route") || !stage.at("route").is_object()
             || !stage.at("route").contains("interbattle_town_id")
             || !stage.at("route").at("interbattle_town_id").is_number_unsigned()
             || stage.at("route").at("interbattle_town_id").get<uint64_t>() > std::numeric_limits<unsigned>::max())
         {
-            return s2ne::Result<unsigned>::failure(make_error("Missing or invalid route.interbattle_town_id: " + path.string()));
+            return s2ne::Result<unsigned>::failure(make_error("Missing or invalid route.interbattle_town_id: " + path_utf8(path)));
         }
         town = stage.at("route").at("interbattle_town_id").get<unsigned>();
     }

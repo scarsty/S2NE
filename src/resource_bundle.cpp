@@ -1,4 +1,5 @@
 #include "resource_bundle.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -58,7 +59,7 @@ auto load_shared_resource(const std::filesystem::path& path, const std::string& 
 {
     static std::mutex mutex;
     static std::unordered_map<std::string, SharedBytes> cache;
-    const auto key = std::filesystem::weakly_canonical(path).string() + "#" + discriminator;
+    const auto key = path_utf8(std::filesystem::weakly_canonical(path)) + "#" + discriminator;
     std::lock_guard lock(mutex);
     if (auto found = cache.find(key); found != cache.end())
     {

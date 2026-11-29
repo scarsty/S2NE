@@ -28,7 +28,7 @@ public:
     static void configure_once(const std::filesystem::path& directory, bool enabled);
     static bool enabled();
     static std::string big5_to_utf8(const std::vector<uint8_t>& text);
-    bool init(const std::vector<std::string>& files);
+    bool init(const std::vector<std::filesystem::path>& files);
     std::string convert(const std::string& source) const;
     bool empty() const;
 };

@@ -1,4 +1,5 @@
 ﻿#include "campaign.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -98,24 +99,24 @@ auto Campaign::try_stage(unsigned id) const -> Result<Stage>
         const auto json_path = root_ / "json" / ("stage-" + std::to_string(id) + ".json");
         if (!std::filesystem::exists(json_path))
         {
-            return Result<Stage>::failure(make_error("Missing third-route stage JSON: " + json_path.string()));
+            return Result<Stage>::failure(make_error("Missing third-route stage JSON: " + path_utf8(json_path)));
         }
         std::ifstream input(json_path, std::ios::binary);
         if (!input)
         {
-            return Result<Stage>::failure(make_error("Cannot open third-route stage JSON: " + json_path.string()));
+            return Result<Stage>::failure(make_error("Cannot open third-route stage JSON: " + path_utf8(json_path)));
         }
         std::string text(std::istreambuf_iterator<char>(input), {});
         auto json = nlohmann::json::parse(text, nullptr, false);
         if (json.is_discarded() || !json.is_object() || !json.contains("route") || !json.at("route").is_object())
         {
-            return Result<Stage>::failure(make_error("Invalid third-route stage JSON: " + json_path.string()));
+            return Result<Stage>::failure(make_error("Invalid third-route stage JSON: " + path_utf8(json_path)));
         }
         const auto& route = json.at("route");
         if (!route.contains("next_stage") || !route.at("next_stage").is_number_unsigned() || !route.contains("mode")
             || !route.at("mode").is_number_unsigned())
         {
-            return Result<Stage>::failure(make_error("Incomplete third-route stage route: " + json_path.string()));
+            return Result<Stage>::failure(make_error("Incomplete third-route stage route: " + path_utf8(json_path)));
         }
         auto original = try_stage(original_stage_id(id));
         if (!original) { return original; }
@@ -163,13 +164,13 @@ auto Campaign::try_stage(unsigned id) const -> Result<Stage>
         std::ifstream input(json_path, std::ios::binary);
         if (!input)
         {
-            return Result<Stage>::failure(make_error("Cannot open stage JSON route: " + json_path.string()));
+            return Result<Stage>::failure(make_error("Cannot open stage JSON route: " + path_utf8(json_path)));
         }
         std::string text(std::istreambuf_iterator<char>(input), {});
         auto json = nlohmann::json::parse(text, nullptr, false);
         if (json.is_discarded() || !json.is_object() || !json.contains("route") || !json.at("route").is_object())
         {
-            return Result<Stage>::failure(make_error("Invalid stage JSON route: " + json_path.string()));
+            return Result<Stage>::failure(make_error("Invalid stage JSON route: " + path_utf8(json_path)));
         }
         const auto& route = json.at("route");
         stage.next = route.value("next_stage", stage.next);

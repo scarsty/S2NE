@@ -12,7 +12,7 @@
 *.til
 /tests/
 tools/__pycache__
-tools
+tools/*
 *.sf2
 analysis
 *.png

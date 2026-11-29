@@ -1,4 +1,5 @@
 #include "initialization.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -608,7 +609,7 @@ auto Initialization::try_sources(unsigned stage) const -> Result<std::vector<Sou
         const auto json = nlohmann::json::parse(input, nullptr, false);
         if (json.is_discarded() || !json.is_object() || !json.contains("units") || !json.at("units").is_array())
         {
-            return Result<std::vector<Source>>::failure(make_error("Invalid third-route initialization units: " + path.string()));
+            return Result<std::vector<Source>>::failure(make_error("Invalid third-route initialization units: " + path_utf8(path)));
         }
         // Keep source indices aligned with OriginalEvents after omitted roles are removed.
         std::vector<Source> retained;
@@ -631,7 +632,7 @@ auto Initialization::try_sources(unsigned stage) const -> Result<std::vector<Sou
         }
         if (index != json.at("units").size())
         {
-            return Result<std::vector<Source>>::failure(make_error("Third-route initialization source identity mismatch: " + path.string()));
+            return Result<std::vector<Source>>::failure(make_error("Third-route initialization source identity mismatch: " + path_utf8(path)));
         }
         out = std::move(retained);
     }

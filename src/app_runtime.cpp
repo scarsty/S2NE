@@ -1,12 +1,13 @@
+#include "path_encoding.h"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include "app_runtime.h"
 #include "app_campaign.h"
 #include "app_options.h"
+#include "app_runtime.h"
 #include "app_sdl.h"
 
 #include "ani_audio.h"
@@ -5704,14 +5705,14 @@ int s2ne::run_application(int argc, char** argv)
                 else
                 {
                     const auto path = *isolatedSaveRoot / "frame.bmp";
-                    if (!SDL_SaveBMP(surface.get(), path.string().c_str()))
+                    if (!SDL_SaveBMP(surface.get(), path_utf8(path).c_str()))
                     {
                         (*stdioPending)["ok"] = false;
                         (*stdioPending)["error"] = SDL_GetError();
                     }
                     else
                     {
-                        (*stdioPending)["path"] = path.string();
+                        (*stdioPending)["path"] = path_utf8(path);
                     }
                 }
                 stdioScreenshotPending = false;

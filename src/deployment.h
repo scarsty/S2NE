@@ -54,7 +54,7 @@ public:
     bool done() const;
     bool positioning() const;
     bool facing() const;
-    const std::vector<unsigned long long>& roles() const;
+    const std::vector<size_t>& roles() const;
     const std::vector<int>& assignments() const;
     const s2ne::Events& events() const;
     const s2ne::Save::State& raw() const;

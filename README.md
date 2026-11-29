@@ -40,6 +40,9 @@ Android Studio 工程位于 [s2ne-androidstudio](s2ne-androidstudio/README.md)�
 
 普通启动仅保留错误／异常诊断；`--stdio`保留MCP协议及验收证据输出。
 
+支持中文及其他 Unicode 安装／资源目录。文件系统操作保留原生路径，SDL文件接口、
+路径缓存及诊断统一使用UTF-8；`--stdio`的资源、存档与读档路径参数也按UTF-8解析。
+
 关间出发已接原地图行军及目的地放大，关卡简介保留目的地图背景；
 介绍已接逐字及自动翻页；原加载进度屏按用户决定不实现，验证边界见[进度报告](PROGRESS.md#current-status)。
 

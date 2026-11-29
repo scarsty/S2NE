@@ -1,4 +1,5 @@
 ﻿#include "events.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -1704,7 +1705,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
     }
     static std::mutex parsed_stage_json_mutex;
     static std::unordered_map<std::string, nlohmann::json> parsed_stage_json;
-    const auto key = std::filesystem::weakly_canonical(path).string();
+    const auto key = path_utf8(std::filesystem::weakly_canonical(path));
     std::lock_guard lock(parsed_stage_json_mutex);
     auto found = parsed_stage_json.find(key);
     if (found == parsed_stage_json.end())
@@ -1712,24 +1713,24 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         std::ifstream input(path, std::ios::binary);
         if (!input)
         {
-            return Result<bool>::failure(make_error("Cannot open stage JSON: " + path.string()));
+            return Result<bool>::failure(make_error("Cannot open stage JSON: " + path_utf8(path)));
         }
         std::string text(std::istreambuf_iterator<char>(input), {});
         auto parsed = nlohmann::json::parse(text, nullptr, false);
         found = parsed_stage_json.emplace(key, std::move(parsed)).first;
-        std::println(stderr, "JSON stage parsed: stage={} path={}", id, path.string());
+        std::println(stderr, "JSON stage parsed: stage={} path={}", id, path_utf8(path));
     }
     const auto& json = found->second;
     if (json.is_discarded() || !json.is_object())
     {
-        return Result<bool>::failure(make_error("Invalid stage JSON format: " + path.string()));
+        return Result<bool>::failure(make_error("Invalid stage JSON format: " + path_utf8(path)));
     }
     if (id == 140)
     {
         if (!json.contains("route") || !json.at("route").is_object() || !json.at("route").contains("fantasy_stage")
             || !json.at("route").at("fantasy_stage").is_number_unsigned())
         {
-            return Result<bool>::failure(make_error("Invalid fantasy stage route: " + path.string()));
+            return Result<bool>::failure(make_error("Invalid fantasy stage route: " + path_utf8(path)));
         }
     }
     if (id >= 201 && json.contains("player_party") && json.at("player_party").is_array())
@@ -1744,20 +1745,20 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
             if (!entry.is_object() || !entry.contains("role_id") || !entry.at("role_id").is_number()
                 || !entry.contains("deployment") || !entry.at("deployment").is_object())
             {
-                return Result<bool>::failure(make_error("Invalid third-route player party: " + path.string()));
+                return Result<bool>::failure(make_error("Invalid third-route player party: " + path_utf8(path)));
             }
             const auto& deployment = entry.at("deployment");
             if (!deployment.contains("x") || !deployment.contains("y") || !deployment.contains("direction")
                 || !deployment.at("x").is_number() || !deployment.at("y").is_number()
                 || !deployment.at("direction").is_number() || deployment.at("direction").get<int>() < 0)
             {
-                return Result<bool>::failure(make_error("Invalid third-route deployment: " + path.string()));
+                return Result<bool>::failure(make_error("Invalid third-route deployment: " + path_utf8(path)));
             }
             json_deployment_slots_.push_back({ deployment.at("x").get<int>(), deployment.at("y").get<int>(), deployment.at("direction").get<unsigned>(), entry.at("role_id").get<int>(), false });
         }
         if (!json.contains("deployment") || !json.at("deployment").is_array())
         {
-            return Result<bool>::failure(make_error("Third-route stage requires an original deployment field: " + path.string()));
+            return Result<bool>::failure(make_error("Third-route stage requires an original deployment field: " + path_utf8(path)));
         }
         json_deployment_slots_.clear();
         json_deployment_loaded_ = true;
@@ -1768,18 +1769,18 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
                 || !slot.at("direction").is_number()
                 || slot.at("direction").get<int>() < 0)
             {
-                return Result<bool>::failure(make_error("Invalid third-route deployment slot: " + path.string()));
+                return Result<bool>::failure(make_error("Invalid third-route deployment slot: " + path_utf8(path)));
             }
             json_deployment_slots_.push_back({ slot.at("x").get<int>(), slot.at("y").get<int>(), slot.at("direction").get<unsigned>(), slot.value("role_id", 0), slot.value("fixed", false) });
         }
     }
     for (const char* key : { "map_id", "music", "name", "briefing", "objectives", "events" })
     {
-        if (!json.contains(key)) { return Result<bool>::failure(make_error("Missing stage JSON field '" + std::string(key) + "': " + path.string())); }
+        if (!json.contains(key)) { return Result<bool>::failure(make_error("Missing stage JSON field '" + std::string(key) + "': " + path_utf8(path))); }
     }
     if (!json.at("events").is_array())
     {
-        return Result<bool>::failure(make_error("Invalid stage JSON events: " + path.string()));
+        return Result<bool>::failure(make_error("Invalid stage JSON events: " + path_utf8(path)));
     }
     if (id == 140 || id >= 201)
     {
@@ -1796,7 +1797,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
     {
         if (!json.contains("units") || !json.at("units").is_array())
         {
-            return Result<bool>::failure(make_error("Invalid third-route JSON units: " + path.string()));
+            return Result<bool>::failure(make_error("Invalid third-route JSON units: " + path_utf8(path)));
         }
         // JSON可删去原固定角色；其余模板按身份顺序匹配，不能把后一个角色套到被删角色的属性上。
         std::vector<Unit> retained_units;
@@ -1814,7 +1815,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
                 if (!source.is_object() || !source.contains("id") || !source.at("id").is_number_unsigned()
                     || !source.contains("appearance") || !source.at("appearance").is_number_unsigned())
                 {
-                    return Result<bool>::failure(make_error("Invalid third-route unit identity: " + path.string()));
+                    return Result<bool>::failure(make_error("Invalid third-route unit identity: " + path_utf8(path)));
                 }
                 if (source.at("id").get<unsigned>() == unit.id && source.at("appearance").get<unsigned>() == unit.appearance)
                 {
@@ -1825,7 +1826,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         }
         if (source_index != json.at("units").size())
         {
-            return Result<bool>::failure(make_error("Third-route JSON unit identity does not match stage data: " + path.string()));
+            return Result<bool>::failure(make_error("Third-route JSON unit identity does not match stage data: " + path_utf8(path)));
         }
         units = std::move(retained_units);
         std::vector<size_t> json_unit_targets;
@@ -1835,7 +1836,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         }
         if (!json.contains("units") || !json.at("units").is_array() || json.at("units").size() != json_unit_targets.size())
         {
-            return Result<bool>::failure(make_error("Third-route JSON non-player unit count does not match stage data: " + path.string()));
+            return Result<bool>::failure(make_error("Third-route JSON non-player unit count does not match stage data: " + path_utf8(path)));
         }
         const auto read_unit_number = [&](const nlohmann::json& item, const char* key, int& value) -> bool
         {
@@ -1847,11 +1848,11 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         {
             const auto& source = json.at("units").at(i);
             auto& target = units.at(json_unit_targets.at(i));
-            if (!source.is_object()) { return Result<bool>::failure(make_error("Invalid third-route JSON unit: " + path.string())); }
+            if (!source.is_object()) { return Result<bool>::failure(make_error("Invalid third-route JSON unit: " + path_utf8(path))); }
             int value = 0;
-            if (!read_unit_number(source, "id", value)) { return Result<bool>::failure(make_error("Missing third-route unit id: " + path.string())); }
+            if (!read_unit_number(source, "id", value)) { return Result<bool>::failure(make_error("Missing third-route unit id: " + path_utf8(path))); }
             target.id = unsigned(value);
-            if (!read_unit_number(source, "appearance", value)) { return Result<bool>::failure(make_error("Missing third-route unit appearance: " + path.string())); }
+            if (!read_unit_number(source, "appearance", value)) { return Result<bool>::failure(make_error("Missing third-route unit appearance: " + path_utf8(path))); }
             target.appearance = unsigned(value);
             for (const char* key : { "x", "y", "first_turn", "last_turn", "behavior", "hp" })
             {
@@ -1868,19 +1869,19 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
             if (!source.contains("direction") || !source.at("direction").is_number_integer() || source.at("direction").get<int>() < 0
                 || !source.contains("animation_action") || !source.at("animation_action").is_number_integer() || source.at("animation_action").get<int>() < 0)
             {
-                return Result<bool>::failure(make_error("Missing third-route unit facing: " + path.string()));
+                return Result<bool>::failure(make_error("Missing third-route unit facing: " + path_utf8(path)));
             }
             target.direction = unsigned(source.at("direction").get<int>());
             target.animation_action = unsigned(source.at("animation_action").get<int>());
             if (!source.contains("equipment") || !source.at("equipment").is_array() || source.at("equipment").size() != target.equipment.size())
             {
-                return Result<bool>::failure(make_error("Missing third-route unit equipment: " + path.string()));
+                return Result<bool>::failure(make_error("Missing third-route unit equipment: " + path_utf8(path)));
             }
             for (size_t slot = 0; slot < units[i].equipment.size(); ++slot)
             {
                 if (!source.at("equipment").at(slot).is_number_unsigned())
                 {
-                    return Result<bool>::failure(make_error("Invalid third-route unit equipment: " + path.string()));
+                    return Result<bool>::failure(make_error("Invalid third-route unit equipment: " + path_utf8(path)));
                 }
                 target.equipment[slot] = source.at("equipment").at(slot).get<unsigned>();
             }
@@ -1888,7 +1889,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
     }
     if (json.at("events").size() != event_count())
     {
-        return Result<bool>::failure(make_error("Stage JSON event count mismatch: " + path.string()));
+        return Result<bool>::failure(make_error("Stage JSON event count mismatch: " + path_utf8(path)));
     }
     auto read_text = [&](const nlohmann::json& item, const char* key, std::vector<uint8_t>& output) -> bool
     {
@@ -1920,7 +1921,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         if (!source.is_object() || !source.contains("type") || !source.at("type").is_number_unsigned()
             || !source.contains("completion_flag") || !source.at("completion_flag").is_number_unsigned())
         {
-            return Result<bool>::failure(make_error("Incomplete third-route JSON event: " + path.string()));
+            return Result<bool>::failure(make_error("Incomplete third-route JSON event: " + path_utf8(path)));
         }
         event_types_[event] = source.at("type").get<uint8_t>();
         json_event_completion_flags_[event] = source.at("completion_flag").get<unsigned>();
@@ -1954,7 +1955,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         if (!read_operand("role_id", 1) || !read_operand("victim_role_id", 1) || !read_operand("killer_role_id", 2)
             || !read_operand("route_stage", 1))
         {
-            return Result<bool>::failure(make_error("Invalid third-route event operand: " + path.string()));
+            return Result<bool>::failure(make_error("Invalid third-route event operand: " + path_utf8(path)));
         }
         if (source.contains("raw_operands") && source.at("raw_operands").is_object())
         {
@@ -1999,21 +2000,21 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         }
         if (source.contains("lines") && !source.at("lines").is_array())
         {
-            return Result<bool>::failure(make_error("Invalid stage JSON event lines: " + path.string()));
+            return Result<bool>::failure(make_error("Invalid stage JSON event lines: " + path_utf8(path)));
         }
         if (source.contains("type"))
         {
-            if (!source.at("type").is_number_unsigned()) { return Result<bool>::failure(make_error("Invalid stage JSON event type: " + path.string())); }
+            if (!source.at("type").is_number_unsigned()) { return Result<bool>::failure(make_error("Invalid stage JSON event type: " + path_utf8(path))); }
             event_overrides[event].type = source.at("type").get<unsigned>();
         }
         if (source.contains("condition"))
         {
-            if (!source.at("condition").is_number_integer()) { return Result<bool>::failure(make_error("Invalid stage JSON event condition: " + path.string())); }
+            if (!source.at("condition").is_number_integer()) { return Result<bool>::failure(make_error("Invalid stage JSON event condition: " + path_utf8(path))); }
             event_overrides[event].condition = source.at("condition").get<unsigned>();
         }
         if (source.contains("branch_flag"))
         {
-            if (!source.at("branch_flag").is_number_unsigned()) { return Result<bool>::failure(make_error("Invalid stage JSON branch flag: " + path.string())); }
+            if (!source.at("branch_flag").is_number_unsigned()) { return Result<bool>::failure(make_error("Invalid stage JSON branch flag: " + path_utf8(path))); }
             event_overrides[event].flag = source.at("branch_flag").get<unsigned>();
         }
         if (!source.contains("lines"))
@@ -2022,25 +2023,25 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         }
         if (source.at("lines").size() > 64)
         {
-            return Result<bool>::failure(make_error("Invalid stage JSON event lines: " + path.string()));
+            return Result<bool>::failure(make_error("Invalid stage JSON event lines: " + path_utf8(path)));
         }
         for (const auto& item : source.at("lines"))
         {
             if (!item.is_object() || !item.contains("speaker"))
             {
-                return Result<bool>::failure(make_error("Invalid stage JSON dialogue line: " + path.string()));
+                return Result<bool>::failure(make_error("Invalid stage JSON dialogue line: " + path_utf8(path)));
             }
             Line line{ item.at("speaker").get<int>(), {}, {}, item.value("music_before", 0), item.value("music_after", 0) };
             if (!read_text(item, "name", line.name) || !read_text(item, "text", line.text))
             {
-                return Result<bool>::failure(make_error("Invalid stage JSON dialogue encoding: " + path.string()));
+                return Result<bool>::failure(make_error("Invalid stage JSON dialogue encoding: " + path_utf8(path)));
             }
             loaded[event].push_back(std::move(line));
         }
     }
     if (!json.at("map_id").is_number_unsigned() || !json.at("music").is_number_unsigned())
     {
-        return Result<bool>::failure(make_error("Invalid stage JSON header: " + path.string()));
+        return Result<bool>::failure(make_error("Invalid stage JSON header: " + path_utf8(path)));
     }
     map_id = json.at("map_id").get<unsigned>();
     stage_music = json.at("music").get<unsigned>();
@@ -2065,13 +2066,13 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
     {
         if (!json.at("route").at("fantasy_stage").is_number_unsigned())
         {
-            return Result<bool>::failure(make_error("Invalid fantasy stage route: " + path.string()));
+            return Result<bool>::failure(make_error("Invalid fantasy stage route: " + path_utf8(path)));
         }
         fantasy_stage = json.at("route").at("fantasy_stage").get<unsigned>();
     }
     if (!read_text(json, "name", stage_name) || !read_text(json, "briefing", briefing))
     {
-        return Result<bool>::failure(make_error("Invalid stage JSON text: " + path.string()));
+        return Result<bool>::failure(make_error("Invalid stage JSON text: " + path_utf8(path)));
     }
     if (json.contains("objectives"))
     {
@@ -2079,7 +2080,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         if (!objectives.is_object() || !objectives.contains("victory") || !objectives.contains("defeat")
             || !read_text(objectives, "victory", victory_objective) || !read_text(objectives, "defeat", defeat_objective))
         {
-            return Result<bool>::failure(make_error("Invalid stage JSON objectives: " + path.string()));
+            return Result<bool>::failure(make_error("Invalid stage JSON objectives: " + path_utf8(path)));
         }
     }
     json_line_overrides_ = std::move(loaded);
@@ -2107,26 +2108,26 @@ auto Events::try_load_opening_dialogue_override(const std::filesystem::path& pat
     std::ifstream input(path, std::ios::binary);
     if (!input)
     {
-        return Result<bool>::failure(make_error("Cannot open opening dialogue override: " + path.string()));
+        return Result<bool>::failure(make_error("Cannot open opening dialogue override: " + path_utf8(path)));
     }
     std::string text(std::istreambuf_iterator<char>(input), {});
     auto json = nlohmann::json::parse(text, nullptr, false);
     if (json.is_discarded() || !json.is_object())
     {
-        return Result<bool>::failure(make_error("Invalid opening dialogue override format: " + path.string()));
+        return Result<bool>::failure(make_error("Invalid opening dialogue override format: " + path_utf8(path)));
     }
     auto load_lines = [&](const nlohmann::json& source, std::vector<Line>& destination) -> Result<bool>
     {
         if (!source.is_array())
         {
-            return Result<bool>::failure(make_error("Missing opening dialogue event lines: " + path.string()));
+            return Result<bool>::failure(make_error("Missing opening dialogue event lines: " + path_utf8(path)));
         }
         std::vector<Line> loaded;
         for (const auto& item : source)
         {
             if (!item.is_object() || !item.contains("speaker"))
             {
-                return Result<bool>::failure(make_error("Invalid opening dialogue override line: " + path.string()));
+                return Result<bool>::failure(make_error("Invalid opening dialogue override line: " + path_utf8(path)));
             }
             Line line{ item.at("speaker").get<int>(), {}, {} };
             line.music_before = item.value("music_before", 0);
@@ -2148,7 +2149,7 @@ auto Events::try_load_opening_dialogue_override(const std::filesystem::path& pat
             };
             if (!read_text("name", "name_bytes", line.name) || !read_text("text", "text_bytes", line.text))
             {
-                return Result<bool>::failure(make_error("Invalid opening dialogue text encoding: " + path.string()));
+                return Result<bool>::failure(make_error("Invalid opening dialogue text encoding: " + path_utf8(path)));
             }
             loaded.push_back(std::move(line));
         }
@@ -2158,7 +2159,7 @@ auto Events::try_load_opening_dialogue_override(const std::filesystem::path& pat
     };
     if (!json.contains("events") || !json.at("events").is_array() || json.at("events").size() < 2 || !json.at("events").at(0).contains("lines") || !json.at("events").at(1).contains("lines"))
     {
-        return Result<bool>::failure(make_error("Missing opening dialogue event lines: " + path.string()));
+        return Result<bool>::failure(make_error("Missing opening dialogue event lines: " + path_utf8(path)));
     }
     auto dialogue = load_lines(json.at("events").at(0).at("lines"), opening_dialogue_override_);
     if (!dialogue) { return dialogue; }

@@ -47,7 +47,7 @@ public:
     explicit Church(const std::filesystem::path& root, Disc disc = Disc::one);
     Page page() const;
     unsigned selected() const;
-    const std::vector<unsigned long long>& revival_recipients() const;
+    const std::vector<size_t>& revival_recipients() const;
     size_t revival_selected() const;
     unsigned revival_price(const Save::State& state) const;
     const std::string& blocker() const;

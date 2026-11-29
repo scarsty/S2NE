@@ -1,4 +1,5 @@
 ﻿#include "town_data.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -12,18 +13,18 @@ auto try_load_towns_json(const std::filesystem::path& root) -> Result<std::vecto
     std::ifstream input(path, std::ios::binary);
     if (!input)
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Cannot open town JSON: " + path.string()));
+        return Result<std::vector<uint8_t>>::failure(make_error("Cannot open town JSON: " + path_utf8(path)));
     }
     std::string text(std::istreambuf_iterator<char>(input), {});
     auto json = nlohmann::json::parse(text, nullptr, false);
     if (json.is_discarded() || !json.is_object() || !json.contains("records") || !json.at("records").is_array())
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON format: " + path.string()));
+        return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON format: " + path_utf8(path)));
     }
     const auto& records = json.at("records");
     if (records.size() > 65535)
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Too many town JSON records: " + path.string()));
+        return Result<std::vector<uint8_t>>::failure(make_error("Too many town JSON records: " + path_utf8(path)));
     }
     std::vector<uint8_t> result(2 + records.size() * 14, 0);
     auto put_word = [&](size_t p, unsigned value)
@@ -44,19 +45,19 @@ auto try_load_towns_json(const std::filesystem::path& root) -> Result<std::vecto
     };
     if (!put_word(0, unsigned(records.size())))
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON count: " + path.string()));
+        return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON count: " + path_utf8(path)));
     }
     for (size_t i = 0; i < records.size(); ++i)
     {
         const auto& source = records.at(i);
         if (!source.is_object() || source.value("id", 0u) != i + 1 || !source.contains("name") || !source.at("name").is_string() || !source.contains("x") || !source.contains("y") || !source.contains("services_allowed") || !source.contains("offers"))
         {
-            return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON record: " + path.string()));
+            return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON record: " + path_utf8(path)));
         }
         const auto& offers = source.at("offers");
         if (!offers.is_object())
         {
-            return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON offers: " + path.string()));
+            return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON offers: " + path_utf8(path)));
         }
         const std::array<const char*, 3> keys{ "weapons", "armor", "items" };
         std::array<std::vector<unsigned>, 3> values;
@@ -64,11 +65,11 @@ auto try_load_towns_json(const std::filesystem::path& root) -> Result<std::vecto
         {
             if (!offers.contains(keys[category]) || !offers.at(keys[category]).is_array() || offers.at(keys[category]).size() > 255)
             {
-                return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON offer list: " + path.string()));
+                return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON offer list: " + path_utf8(path)));
             }
             for (const auto& item : offers.at(keys[category]))
             {
-                if (!item.is_number_unsigned() || item.get<unsigned>() > 65535) { return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON item: " + path.string())); }
+                if (!item.is_number_unsigned() || item.get<unsigned>() > 65535) { return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON item: " + path_utf8(path))); }
                 values[category].push_back(item.get<unsigned>());
             }
         }
@@ -76,7 +77,7 @@ auto try_load_towns_json(const std::filesystem::path& root) -> Result<std::vecto
         {
             if (utf8.empty()) { return Result<std::vector<uint8_t>>::success({}); }
             std::vector<uint8_t> name;
-            if (!utf8_to_big5(utf8, name)) { return Result<std::vector<uint8_t>>::failure(make_error("Town name is not CP950 encodable: " + path.string())); }
+            if (!utf8_to_big5(utf8, name)) { return Result<std::vector<uint8_t>>::failure(make_error("Town name is not CP950 encodable: " + path_utf8(path))); }
             return Result<std::vector<uint8_t>>::success(std::move(name));
         };
         auto encoded = encode(source.at("name").get<std::string>());
@@ -95,11 +96,11 @@ auto try_load_towns_json(const std::filesystem::path& root) -> Result<std::vecto
         }
         if (!source.contains("rumors") || !source.at("rumors").is_array() || source.at("rumors").size() != 2)
         {
-            return Result<std::vector<uint8_t>>::failure(make_error("Town JSON requires two rumors: " + path.string()));
+            return Result<std::vector<uint8_t>>::failure(make_error("Town JSON requires two rumors: " + path_utf8(path)));
         }
         for (const auto& rumor : source.at("rumors"))
         {
-            if (!rumor.is_string()) { return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON rumor: " + path.string())); }
+            if (!rumor.is_string()) { return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON rumor: " + path_utf8(path))); }
             auto text = encode(rumor.get<std::string>());
             if (!text) { return text; }
             result.insert(result.end(), text.value().begin(), text.value().end());
@@ -108,7 +109,7 @@ auto try_load_towns_json(const std::filesystem::path& root) -> Result<std::vecto
         size_t record = 2 + i * 14;
         if (!put_dword(record, pointer) || !put_word(record + 6, source.at("x").get<unsigned>()) || !put_word(record + 8, source.at("y").get<unsigned>()) || !put_word(record + 10, source.at("services_allowed").get<bool>() ? 1 : 0))
         {
-            return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON coordinates: " + path.string()));
+            return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON coordinates: " + path_utf8(path)));
         }
         for (size_t category = 0; category < values.size(); ++category) { result[record + 11 + category] = uint8_t(values[category].size()); }
     }

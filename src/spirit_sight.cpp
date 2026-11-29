@@ -1,4 +1,5 @@
 #include "spirit_sight.h"
+#include "path_encoding.h"
 
 namespace s2ne
 {
@@ -84,9 +85,9 @@ auto SpiritSight::save_screenshot(const std::filesystem::path& root, const std::
     {
         for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec))
         {
-            const auto name = it->path().filename().string();
+            const auto name = path_utf8(it->path().filename());
             int number = -1;
-            if (name.size() >= 7 && SDL_strcasecmp(it->path().extension().string().c_str(), ".PCX") == 0 && sscanf(name.c_str(), "UJ%6d.PCX", &number) == 1 && number >= 0)
+            if (name.size() >= 7 && SDL_strcasecmp(path_utf8(it->path().extension()).c_str(), ".PCX") == 0 && sscanf(name.c_str(), "UJ%6d.PCX", &number) == 1 && number >= 0)
             {
                 next = std::max(next, unsigned(number) + 1);
             }
