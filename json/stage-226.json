@@ -21,7 +21,7 @@
       "last_turn": 0,
       "behavior": 1,
       "hp": 376,
-      "max_hp": 88,
+      "max_hp": 376,
       "equipment": [
         88,
         108,
@@ -43,7 +43,7 @@
       "last_turn": 0,
       "behavior": 1,
       "hp": 420,
-      "max_hp": 0,
+      "max_hp": 420,
       "equipment": [
         7,
         134,
@@ -65,7 +65,7 @@
       "last_turn": 0,
       "behavior": 1,
       "hp": 200,
-      "max_hp": 0,
+      "max_hp": 200,
       "equipment": [
         5,
         121,
@@ -87,7 +87,7 @@
       "last_turn": 0,
       "behavior": 1,
       "hp": 200,
-      "max_hp": 0,
+      "max_hp": 200,
       "equipment": [
         5,
         121,
@@ -109,7 +109,7 @@
       "last_turn": 0,
       "behavior": 1,
       "hp": 200,
-      "max_hp": 0,
+      "max_hp": 200,
       "equipment": [
         5,
         121,
@@ -131,7 +131,7 @@
       "last_turn": 0,
       "behavior": 3,
       "hp": 320,
-      "max_hp": 180,
+      "max_hp": 320,
       "equipment": [
         38,
         111,
@@ -153,7 +153,7 @@
       "last_turn": 0,
       "behavior": 8,
       "hp": 308,
-      "max_hp": 0,
+      "max_hp": 308,
       "equipment": [
         23,
         122,
@@ -175,7 +175,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 212,
-      "max_hp": 0,
+      "max_hp": 212,
       "equipment": [
         20,
         118,
@@ -197,7 +197,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 212,
-      "max_hp": 0,
+      "max_hp": 212,
       "equipment": [
         20,
         118,
@@ -219,7 +219,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 212,
-      "max_hp": 0,
+      "max_hp": 212,
       "equipment": [
         20,
         118,
@@ -241,7 +241,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 212,
-      "max_hp": 0,
+      "max_hp": 212,
       "equipment": [
         20,
         118,
@@ -263,7 +263,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 212,
-      "max_hp": 0,
+      "max_hp": 212,
       "equipment": [
         20,
         118,

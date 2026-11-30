@@ -18,6 +18,7 @@ public:
     {
         Events::Unit before;
         std::array<int, 9> increments{};
+        int starting_level{};
     };
     // A single4593CC invocation. RNG and stat writes stay in this candidate
     // across473420; only confirm applies45C3E0 and permits the next draw.
@@ -30,9 +31,11 @@ public:
         bool failed_{};
         bool enabled_ = true;
         int experience_notice_{};
+        bool summarize_{};
+        std::optional<Events::Unit> summarized_unit_;
 
     public:
-        PendingGrowth(const Events::Unit& unit, RandomStream random, bool enabled = true);
+        PendingGrowth(const Events::Unit& unit, RandomStream random, bool enabled = true, bool summarize = false);
         const s2ne::Events::Unit& unit() const;
         const s2ne::RandomStream& random() const;
         const std::optional<s2ne::Progression::GrowthStep>& step() const;

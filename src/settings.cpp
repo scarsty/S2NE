@@ -495,7 +495,7 @@ Settings::Result Settings::event(const Event& e)
                     if (row == 0) { state_.protagonist_class_tree = !state_.protagonist_class_tree; }
                     else if (row == 1) { state_.simplified_chinese ^= 1; }
                     else if (row == 2) { state_.highlight_secrets = !state_.highlight_secrets; }
-                    else
+                    else if (row == 3)
                     {
                         state_.gameplay_assist = !state_.gameplay_assist;
                     }
@@ -718,9 +718,9 @@ s2ne::Result<std::vector<uint8_t>> Settings::try_draw(const std::vector<uint8_t>
         {
             extension_text(image, names[row], 40, 50 + row * 55);
             extension_text(image, flags[row] ? "[開]" : "[關]", 500, 50 + row * 55);
-            extension_text(image, descriptions[row], 40, 76 + row * 55, 179);
+            extension_text(image, descriptions[row], 40, 76 + row * 55, 56);
         }
-        extension_text(image, "10級轉職，扣一級經驗後保留餘額", 40, 260, 179);
+        extension_text(image, "10級轉職，扣一級經驗後保留餘額", 40, 260, 56);
         return s2ne::Result<std::vector<uint8_t>>::success(std::move(image));
     }
     auto panel = draw_original_sprite(image, sprite_, pal_, 0, false, left_, top_, ZeroRun::transparent);

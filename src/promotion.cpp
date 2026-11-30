@@ -1,4 +1,4 @@
-#include "promotion.h"
+﻿#include "promotion.h"
 
 namespace s2ne
 {
@@ -317,7 +317,7 @@ auto Promotion::target_allowed(const Events::Unit& unit, unsigned kind) const ->
     {
         return false;
     }
-    return !c.required_item || std::find(unit.equipment.begin(), unit.equipment.end(), c.required_item) != unit.equipment.end();
+    return hidden_classes || !c.required_item || std::find(unit.equipment.begin(), unit.equipment.end(), c.required_item) != unit.equipment.end();
 }
 
 auto Promotion::candidates(const Events::Unit& unit) const -> std::vector<Candidate>
@@ -549,6 +549,12 @@ auto Promotion::try_draw(const std::vector<uint8_t>& background) const -> s2ne::
     {
         font_.draw_original_large(image, t, x, y, ink);
     };
+    auto small_text = [&](const std::string& value, int x, int y, unsigned ink = 56)
+    {
+        std::vector<uint8_t> encoded;
+        if (!utf8_to_big5(value, encoded)) { fatal("Cannot encode promotion label"); }
+        font_.draw_small(image, encoded, x, y, ink, true);
+    };
     auto substitute = [](std::vector<uint8_t> format, const std::vector<std::vector<uint8_t>>& values)
     {
         std::vector<uint8_t> out;
@@ -570,6 +576,18 @@ auto Promotion::try_draw(const std::vector<uint8_t>& background) const -> s2ne::
     };
     if (page_ == Page::selection)
     {
+        unsigned hidden_ink = 0;
+        int nearest_distance = 3 * 64 * 64;
+        for (unsigned ink = 0; ink < 256; ++ink)
+        {
+            const int red = int(pal_.at(ink * 3)) - 34, green = int(pal_.at(ink * 3 + 1)) - 50, blue = int(pal_.at(ink * 3 + 2)) - 63;
+            const int distance = red * red + green * green + blue * blue;
+            if (distance < nearest_distance)
+            {
+                nearest_distance = distance;
+                hidden_ink = ink;
+            }
+        }
         const bool compact = choices_.size() > 8;
         if (compact)
         {
@@ -603,7 +621,11 @@ auto Promotion::try_draw(const std::vector<uint8_t>& background) const -> s2ne::
         for (size_t i = 0; i < choices_.size(); ++i)
         {
             int x = 101 + int(i % 4) * 145, y = 64 + int(i / 4) * row_height;
-            text(choices_[i].name, x - int(choices_[i].name.size()) * 6, y, i == selected_ ? 40 : 51);
+            const int name_x = x - int(choices_[i].name.size()) * 6 - 8;
+            unsigned name_ink = i == selected_ ? 40 : 51;
+            if (hidden_classes && choices_[i].required_item) { name_ink = hidden_ink; }
+            text(choices_[i].name, name_x, y, name_ink);
+            small_text(std::to_string(choices_[i].tier), name_x + int(choices_[i].name.size()) * 12 + 4, y + 7, name_ink);
             ResourceReader palette(pal_), data(prg_);
             const unsigned index_address = palette.number(1320, 4), frame_address = palette.number(1328, 4);
             if (!palette || index_address < 10 || frame_address < 11)
@@ -758,6 +780,7 @@ auto Promotion::try_draw(const std::vector<uint8_t>& background) const -> s2ne::
             while (offset < kinds_.size() && kinds_[offset]) { label.push_back(kinds_[offset++]); }
             if (offset >= kinds_.size()) { return s2ne::Result<std::vector<uint8_t>>::failure(make_error("Truncated promotion innate ability string")); }
             text(label, left + 370, top + 394, 54);
+            small_text((unit_.abilities & innate_ability(selected().kind)) ? "已學會" : "未學會", left + 370 + int(label.size()) * 12 + 4, top + 401);
         }
         if (confirmation_hover_ == 11)
         {

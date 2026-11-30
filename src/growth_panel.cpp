@@ -30,6 +30,7 @@ auto GrowthPanel::draw(const std::filesystem::path& root, std::vector<uint8_t> i
     auto label = font.text_bytes(5);
     text.insert(text.end(), label.begin(), label.end());
     auto number = std::to_string(step.before.level);
+    if (step.starting_level) { number = std::to_string(step.starting_level) + " -> " + number; }
     text.push_back(' ');
     text.insert(text.end(), number.begin(), number.end());
     auto title = font.try_draw_original_large(image, text, x + 27, y + 31, 42, 54);

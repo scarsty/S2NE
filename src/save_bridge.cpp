@@ -374,6 +374,7 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
     }
     events.army_status = std::array{ raw.groups[0].status, raw.groups[1].status };
     events.army_modes = std::array{ get(raw.groups[0].metadata, 4, 4), get(raw.groups[1].metadata, 4, 4) };
+    const auto stage_templates = events.units;
     events.units.clear();
     for (unsigned group = 0; group < 2; ++group)
     {
@@ -397,6 +398,18 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
             }
 
             u.behavior = restoredBehavior;
+            if (events.stage >= 201 && (group == 1 || ai == 1))
+            {
+                auto source = std::find_if(stage_templates.begin(), stage_templates.end(), [&](const auto& unit)
+                    {
+                        return unit.id == u.id && unit.appearance == u.appearance && unit.hostile() == (group == 1);
+                    });
+                if (source != stage_templates.end() && u.max_hp < source->max_hp)
+                {
+                    u.max_hp = std::max(source->max_hp, u.hp);
+                    if (u.action_status_runtime) { put(*u.action_status_runtime, 0xB7, uint16_t(u.max_hp)); }
+                }
+            }
             auto resources = events.try_restore_unit_resources(u);
             if (!resources)
             {

@@ -21,7 +21,7 @@
       "last_turn": 0,
       "behavior": 1,
       "hp": 172,
-      "max_hp": 80,
+      "max_hp": 172,
       "equipment": [
         0,
         98,
@@ -43,7 +43,7 @@
       "last_turn": 0,
       "behavior": 8,
       "hp": 270,
-      "max_hp": 0,
+      "max_hp": 270,
       "equipment": [
         50,
         121,
@@ -65,7 +65,7 @@
       "last_turn": 0,
       "behavior": 8,
       "hp": 270,
-      "max_hp": 0,
+      "max_hp": 270,
       "equipment": [
         50,
         121,
@@ -87,7 +87,7 @@
       "last_turn": 0,
       "behavior": 8,
       "hp": 270,
-      "max_hp": 0,
+      "max_hp": 270,
       "equipment": [
         50,
         121,
@@ -109,7 +109,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 300,
-      "max_hp": 0,
+      "max_hp": 300,
       "equipment": [
         0,
         118,
@@ -131,7 +131,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 300,
-      "max_hp": 0,
+      "max_hp": 300,
       "equipment": [
         0,
         118,
@@ -153,7 +153,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 300,
-      "max_hp": 0,
+      "max_hp": 300,
       "equipment": [
         0,
         118,
@@ -175,7 +175,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 300,
-      "max_hp": 0,
+      "max_hp": 300,
       "equipment": [
         0,
         118,
@@ -197,7 +197,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 224,
-      "max_hp": 90,
+      "max_hp": 224,
       "equipment": [
         35,
         106,
@@ -219,7 +219,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 224,
-      "max_hp": 90,
+      "max_hp": 224,
       "equipment": [
         35,
         106,
@@ -241,7 +241,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 224,
-      "max_hp": 90,
+      "max_hp": 224,
       "equipment": [
         35,
         106,
@@ -263,7 +263,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 224,
-      "max_hp": 90,
+      "max_hp": 224,
       "equipment": [
         35,
         106,

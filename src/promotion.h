@@ -16,6 +16,7 @@ class Promotion
 {
 public:
     inline static bool protagonist_class_tree = false;
+    inline static bool hidden_classes = false;
     static constexpr unsigned eligibility_address = 0x4409B7, selection_address = 0x45954D,
                               confirmation_address = 0x459FCF, commit_address = 0x45B5C4;
     struct Candidate

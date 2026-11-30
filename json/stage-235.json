@@ -21,7 +21,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 280,
-      "max_hp": 148,
+      "max_hp": 280,
       "equipment": [
         37,
         109,
@@ -43,7 +43,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 280,
-      "max_hp": 148,
+      "max_hp": 280,
       "equipment": [
         37,
         109,
@@ -65,7 +65,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 280,
-      "max_hp": 148,
+      "max_hp": 280,
       "equipment": [
         37,
         109,
@@ -87,7 +87,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 310,
-      "max_hp": 84,
+      "max_hp": 310,
       "equipment": [
         8,
         121,
@@ -109,7 +109,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 310,
-      "max_hp": 84,
+      "max_hp": 310,
       "equipment": [
         8,
         121,
@@ -131,7 +131,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 310,
-      "max_hp": 84,
+      "max_hp": 310,
       "equipment": [
         8,
         121,
@@ -153,7 +153,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 390,
-      "max_hp": 0,
+      "max_hp": 390,
       "equipment": [
         0,
         119,
@@ -175,7 +175,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 390,
-      "max_hp": 0,
+      "max_hp": 390,
       "equipment": [
         0,
         119,
@@ -197,7 +197,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 390,
-      "max_hp": 0,
+      "max_hp": 390,
       "equipment": [
         0,
         119,
@@ -219,7 +219,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 430,
-      "max_hp": 0,
+      "max_hp": 430,
       "equipment": [
         66,
         137,
@@ -241,7 +241,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 430,
-      "max_hp": 0,
+      "max_hp": 430,
       "equipment": [
         66,
         137,
@@ -263,7 +263,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 430,
-      "max_hp": 0,
+      "max_hp": 430,
       "equipment": [
         66,
         137,

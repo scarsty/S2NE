@@ -21,7 +21,7 @@
       "last_turn": 0,
       "behavior": 1,
       "hp": 212,
-      "max_hp": 0,
+      "max_hp": 212,
       "equipment": [
         74,
         129,
@@ -43,7 +43,7 @@
       "last_turn": 0,
       "behavior": 8,
       "hp": 324,
-      "max_hp": 0,
+      "max_hp": 324,
       "equipment": [
         5,
         132,
@@ -65,7 +65,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 184,
-      "max_hp": 0,
+      "max_hp": 184,
       "equipment": [
         49,
         120,
@@ -87,7 +87,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 184,
-      "max_hp": 0,
+      "max_hp": 184,
       "equipment": [
         49,
         120,
@@ -109,7 +109,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 184,
-      "max_hp": 0,
+      "max_hp": 184,
       "equipment": [
         49,
         120,
@@ -131,7 +131,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 184,
-      "max_hp": 0,
+      "max_hp": 184,
       "equipment": [
         49,
         120,
@@ -153,7 +153,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 184,
-      "max_hp": 0,
+      "max_hp": 184,
       "equipment": [
         49,
         120,
@@ -175,7 +175,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 248,
-      "max_hp": 0,
+      "max_hp": 248,
       "equipment": [
         0,
         102,
@@ -197,7 +197,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 248,
-      "max_hp": 0,
+      "max_hp": 248,
       "equipment": [
         0,
         102,
@@ -219,7 +219,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 248,
-      "max_hp": 0,
+      "max_hp": 248,
       "equipment": [
         0,
         102,
@@ -241,7 +241,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 248,
-      "max_hp": 0,
+      "max_hp": 248,
       "equipment": [
         0,
         102,
@@ -263,7 +263,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 248,
-      "max_hp": 0,
+      "max_hp": 248,
       "equipment": [
         0,
         102,
@@ -285,7 +285,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 248,
-      "max_hp": 0,
+      "max_hp": 248,
       "equipment": [
         0,
         102,
@@ -307,7 +307,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 248,
-      "max_hp": 0,
+      "max_hp": 248,
       "equipment": [
         0,
         102,
@@ -329,7 +329,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 173,
-      "max_hp": 71,
+      "max_hp": 173,
       "equipment": [
         34,
         105,
@@ -351,7 +351,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 173,
-      "max_hp": 71,
+      "max_hp": 173,
       "equipment": [
         34,
         105,
@@ -373,7 +373,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 173,
-      "max_hp": 71,
+      "max_hp": 173,
       "equipment": [
         34,
         105,
@@ -395,7 +395,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 173,
-      "max_hp": 71,
+      "max_hp": 173,
       "equipment": [
         34,
         105,
@@ -417,7 +417,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 149,
-      "max_hp": 81,
+      "max_hp": 149,
       "equipment": [
         34,
         104,
@@ -439,7 +439,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 149,
-      "max_hp": 81,
+      "max_hp": 149,
       "equipment": [
         34,
         104,
@@ -461,7 +461,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 149,
-      "max_hp": 81,
+      "max_hp": 149,
       "equipment": [
         34,
         104,
@@ -483,7 +483,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 149,
-      "max_hp": 81,
+      "max_hp": 149,
       "equipment": [
         34,
         104,
@@ -505,7 +505,7 @@
       "last_turn": 0,
       "behavior": 2,
       "hp": 149,
-      "max_hp": 81,
+      "max_hp": 149,
       "equipment": [
         34,
         104,

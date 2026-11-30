@@ -10,9 +10,13 @@ auto Progression::action_reward(const Events::Unit& unit, int raw, unsigned diff
     return reward;
 }
 
-auto Progression::initialize_cheat(const std::filesystem::path& working) -> void { cheat_enabled_ = std::filesystem::is_regular_file(working / "cheat"); }
+auto Progression::initialize_cheat(const std::filesystem::path& working) -> void
+{
+    cheat_enabled_ = std::filesystem::is_regular_file(working / "cheat");
+    Promotion::hidden_classes = cheat_enabled_;
+}
 
-Progression::PendingGrowth::PendingGrowth(const Events::Unit& unit, RandomStream random, bool enabled) : unit_(unit), random_(random), enabled_(enabled) {}
+Progression::PendingGrowth::PendingGrowth(const Events::Unit& unit, RandomStream random, bool enabled, bool summarize) : unit_(unit), random_(random), enabled_(enabled), summarize_(summarize) {}
 
 auto Progression::PendingGrowth::unit() const -> const s2ne::Events::Unit& { return unit_; }
 
@@ -54,6 +58,30 @@ auto Progression::PendingGrowth::prepare(const Promotion& promotion, const Rando
         failed_ = true;
         return false;
     }
+    if (summarize_)
+    {
+        PendingGrowth sequential(unit_, random_);
+        while (true)
+        {
+            if (!sequential.prepare(promotion, time))
+            {
+                failed_ = true;
+                return false;
+            }
+            if (!sequential.step()) { break; }
+            sequential.confirm();
+        }
+        const auto& final = sequential.unit();
+        const std::array<int, 9> before{ unit_.max_hp, unit_.max_mp, unit_.max_st, unit_.attack_limit, unit_.defense_limit, unit_.strikeback, unit_.base_tactics, unit_.max_sp, unit_.fencing };
+        const std::array<int, 9> after{ final.max_hp, final.max_mp, final.max_st, final.attack_limit, final.defense_limit, final.strikeback, final.base_tactics, final.max_sp, final.fencing };
+        GrowthStep summary{ unit_, {}, unit_.level };
+        summary.before.level = final.level;
+        for (size_t i = 0; i < before.size(); ++i) { summary.increments[i] = after[i] - before[i]; }
+        step_ = std::move(summary);
+        random_ = sequential.random();
+        summarized_unit_ = final;
+        return true;
+    }
     ++unit_.level;
     auto growth = promotion.try_growth(unit_.appearance, unit_.level, random_, time, Settings::gameplay_assist && !unit_.hostile());
     if (!growth)
@@ -70,7 +98,15 @@ auto Progression::PendingGrowth::prepare(const Promotion& promotion, const Rando
 auto Progression::PendingGrowth::confirm() -> bool
 {
     if (!step_ || failed_) { return false; }
-    PromotionTransaction::apply_stat_increments(unit_, step_->increments);
+    if (summarized_unit_)
+    {
+        unit_ = std::move(*summarized_unit_);
+        summarized_unit_.reset();
+    }
+    else
+    {
+        PromotionTransaction::apply_stat_increments(unit_, step_->increments);
+    }
     step_.reset();
     return true;
 }
@@ -87,7 +123,7 @@ auto Progression::stage(const Events::Unit& unit, RandomStream random, int raw, 
     auto staged = unit;
     int reward = action_reward(staged, raw, difficulty);
     if (raw && (!unit.hostile() || hostile_reward)) { staged.experience = std::min(999u, unsigned(uint16_t(staged.experience + reward))); }
-    PendingGrowth pending(staged, random, !unit.hostile() || hostile_reward);
+    PendingGrowth pending(staged, random, !unit.hostile() || hostile_reward, cheat_enabled_ && !unit.npc_class() && !unit.hostile() && !(unit.status_flags & 0x10));
     if (present_experience && !unit.hostile() && reward > 0) { pending.set_experience_notice(reward); }
     return pending;
 }
