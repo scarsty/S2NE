@@ -88,6 +88,63 @@ auto UnitStatus::missing_bar(int current, int limit) -> int
     return !current || !limit ? 107 : int((int64_t(limit) - current) * 107 / limit);
 }
 
+auto UnitStatus::try_draw_exchange(const Menu& font, std::vector<uint8_t>& image,
+    const Events::Unit& actor, const Events::Unit& target, int panel_y, ExchangeValues values) const -> s2ne::Result<bool>
+{
+    if (image.size() != 640 * 480 * 4 || (panel_y != 0 && panel_y != 363))
+    {
+        return s2ne::Result<bool>::failure(make_error("Invalid exchange framebuffer or panel position"));
+    }
+    auto panel = draw_original_cel(image, cel_, pal_, 142, 0, panel_y, ZeroRun::opaque);
+    if (!panel) { return panel; }
+    const std::array<const Events::Unit*, 2> units{ &actor, &target };
+    for (unsigned side = 0; side < 2; ++side)
+    {
+        const auto& unit = *units[side];
+        auto portrait_result = try_portrait(image, unit.portrait, side ? 539 : 9, panel_y + 4);
+        if (!portrait_result) { return portrait_result; }
+        const unsigned ink = unit.hostile() ? 58 : 169;
+        auto name = font.try_draw_original_large(image, unit.name, side ? 520 - int(unit.name.size()) * 12 : 116, panel_y + 10, ink);
+        if (!name) { return name; }
+        auto title = unit.profession;
+        const auto level = bytes(" " + std::to_string(unit.level));
+        title.insert(title.end(), level.begin(), level.end());
+        const auto& suffix = font.text_bytes(113);
+        title.insert(title.end(), suffix.begin(), suffix.end());
+        auto heading = font.try_draw_small_validated(image, title, side ? 520 - int(title.size()) * 8 : 117, panel_y + 36, ink, true);
+        if (!heading) { return heading; }
+        auto label = font.try_draw_small_validated(image, bytes("HP"), side ? 505 : 119, panel_y + 96, 99, true);
+        if (!label) { return label; }
+        const auto hp = bytes(std::to_string(unit.hp) + "/" + std::to_string(unit.max_hp));
+        auto health = font.try_draw_small_validated(image, hp, side ? 497 - int(hp.size()) * 8 : 141, panel_y + 89, 99, true);
+        if (!health) { return health; }
+        if (unit.hp < unit.max_hp || !unit.hp)
+        {
+            const int gap = missing_bar(unit.hp, unit.max_hp);
+            const int left = side ? 377 : 262 - gap;
+            const int right = side ? 377 + gap : 262;
+            rectangle(image, left, panel_y + 105, right, panel_y + 105, 221);
+            rectangle(image, left, panel_y + 106, right, panel_y + 107, 43);
+            rectangle(image, left, panel_y + 108, right, panel_y + 110, 46);
+        }
+        const int damage = side ? values.counter_damage : values.damage;
+        const int chance = side ? values.counter_chance : values.chance;
+        if (!chance || (side && !damage)) { continue; }
+        if (damage > 0)
+        {
+            auto icon = draw_original_cel(image, cel_, pal_, 192, side ? 366 : 120, panel_y + 62, ZeroRun::opaque);
+            if (!icon) { return icon; }
+            auto number = font.try_draw_small_validated(image, bytes(std::to_string(damage)), side ? 399 : 151, panel_y + 64, 137, true);
+            if (!number) { return number; }
+        }
+        auto icon = draw_original_cel(image, cel_, pal_, 193, side ? 439 : 193, panel_y + 62, ZeroRun::opaque);
+        if (!icon) { return icon; }
+        auto number = font.try_draw_small_validated(image, bytes(std::to_string(chance)), side ? 472 : 226, panel_y + 64, 137, true);
+        if (!number) { return number; }
+    }
+    return s2ne::Result<bool>::success(true);
+}
+
 auto UnitStatus::try_draw_status_chain(const Menu& font, std::vector<uint8_t>& image, const Events::Unit& u,
     int x_base, int y_base) const -> s2ne::Result<bool>
 {

@@ -1,4 +1,4 @@
-#include "path_encoding.h"
+﻿#include "path_encoding.h"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -363,6 +363,7 @@ int s2ne::run_application(int argc, char** argv)
         std::optional<uint32_t> skillGrowthSeconds;
         std::optional<s2ne::SpellSummonCandidate> skillGrowthSummon;
         std::optional<size_t> pendingSkillTarget;
+        std::optional<s2ne::Battle::PhysicalActionContext> forecastContext;
         std::optional<s2ne::Battle::Point> sleepCenter;
         std::optional<size_t> transferSource;
         std::optional<s2ne::Battle::Point> transferDestination;
@@ -412,7 +413,7 @@ int s2ne::run_application(int argc, char** argv)
             if (written) { rawSave = written.value(); }
             return written;
         };
-        auto restoreCampaign = [&](s2ne::Prologue& target, s2ne::SaveBridge::Restored restored) -> s2ne::Result<bool>
+        auto restoreCampaign = [&](s2ne::Prologue& target, s2ne::SaveBridge::Restored restored, bool prebattle = false) -> s2ne::Result<bool>
         {
             auto domain = s2ne::try_app_domain_for_save(restored.raw);
             if (!domain) { return s2ne::Result<bool>::failure(domain.error()); }
@@ -423,7 +424,7 @@ int s2ne::run_application(int argc, char** argv)
             }
             else
             {
-                target.restore_battle(std::move(restored.events), restored.turn, true, !restored.raw.battle_context());
+                target.restore_battle(std::move(restored.events), restored.turn, true, !restored.raw.battle_context(), prebattle);
             }
             target.set_small_font(settingsState.small_font != 0);
             target.enable_text_animation(unsigned(settingsState.message_delay));
@@ -632,6 +633,15 @@ int s2ne::run_application(int argc, char** argv)
                 }
             }
             std::vector<uint8_t> image;
+            if (prologue && prologue->has_battle())
+            {
+                std::optional<s2ne::Battle::Point> cursor;
+                if (skillMenu && !pendingSkillTarget && skillMenu->page() == s2ne::Skills::Page::requested)
+                {
+                    cursor = prologue->battle().hovered_cell();
+                }
+                prologue->battle().set_skill_cursor(cursor);
+            }
             if (deployment)
             {
                 image = deployment->draw(false, &canvas);
@@ -754,25 +764,125 @@ int s2ne::run_application(int argc, char** argv)
                             }
                         }
                     }
-                    if (skillTarget)
+                }
+                if (prologue->battle_selected() >= 0) { skillMenu->draw(image, prologue->events.units.at(size_t(prologue->battle_selected())), &canvas); }
+            }
+            if (!battleMenu && !battleReports && prologue->has_battle() && (prologue->battle_selected() >= 0 || prologue->battle().ai_skill_actor()))
+            {
+                const size_t panelActor = prologue->battle().ai_skill_actor().value_or(size_t(prologue->battle_selected()));
+                const auto& actor = prologue->events.units.at(panelActor);
+                std::optional<std::pair<int, int>> forecast;
+                std::optional<size_t> forecastTarget;
+                s2ne::UnitStatus::ExchangeValues panelValues;
+                if (!skillMenu && prologue->battle_state() == s2ne::Battle::State::attack_target && prologue->battle().target() >= 0)
+                {
+                    const size_t target = size_t(prologue->battle().target());
+                    if (auto action = prologue->battle().executable_action(prologue->events.units, size_t(prologue->battle_selected()), target, prologue->battle().attack_index()))
                     {
-                        auto point = prologue->screen_cell({ prologue->events.units.at(*skillTarget).x, prologue->events.units.at(*skillTarget).y });
-                        for (int d = -6; d <= 6; ++d)
+                        const auto& victim = prologue->events.units.at(target);
+                        forecast = { prologue->battle().physical_action_preview(prologue->events, actor, victim, *action), prologue->battle().physical_hit_preview(prologue->events, actor, victim, *action) };
+                        forecastTarget = target;
+                        if (!forecastContext || forecastContext->actor != panelActor || forecastContext->target != target || forecastContext->action.index != action->index
+                            || forecastContext->actor_snapshot.action_points != actor.action_points || forecastContext->target_snapshot.hp != victim.hp)
                         {
-                            for (auto xy : { std::pair{ point.x + d, point.y }, std::pair{ point.x, point.y + d } })
-                            {
-                                if (xy.first >= 0 && xy.first < 640 && xy.second >= 0 && xy.second < 380)
-                                {
-                                    auto p = (size_t(xy.second) * 640 + xy.first) * 4;
-                                    image[p] = 255;
-                                    image[p + 1] = 80;
-                                    image[p + 2] = 80;
-                                }
-                            }
+                            auto probe = prologue->battle();
+                            auto contexts = probe.try_physical_contexts(prologue->events, prologue->events.units, panelActor, target, *action);
+                            if (!contexts) { s2ne::report_error(contexts.error()); }
+                            else if (!contexts.value().empty()) { forecastContext = contexts.value().front(); }
+                        }
+                        if (forecastContext && forecastContext->counter)
+                        {
+                            const auto& context = *forecastContext;
+                            panelValues.counter_damage = prologue->battle().physical_action_preview(prologue->events, victim, actor, *context.counter, true, context.mode);
+                            panelValues.counter_chance = prologue->battle().physical_hit_preview(prologue->events, victim, actor, *context.counter, true, context.mode);
                         }
                     }
                 }
-                if (prologue->battle_selected() >= 0) { skillMenu->draw(image, prologue->events.units.at(size_t(prologue->battle_selected())), &canvas); }
+                else
+                {
+                    forecastContext.reset();
+                }
+                const auto panelSkillTarget = pendingSkillTarget ? pendingSkillTarget : skillTarget;
+                if (skillMenu && skillMenu->page() == s2ne::Skills::Page::requested && panelSkillTarget && (skillMenu->damage_supported() || skillMenu->sword94_supported() || skillMenu->drain_supported()))
+                {
+                    const auto& victim = prologue->events.units.at(*panelSkillTarget);
+                    s2ne::Skill94Transaction::Context ctx;
+                    const auto a = prologue->battle().original_42c88f_bytes(prologue->events, actor);
+                    const auto b = prologue->battle().original_42c88f_bytes(prologue->events, victim);
+                    const auto group = skillMenu->selected().group;
+                    ctx.hit = { actor.learned_proficiency[group], victim.learned_proficiency[group], actor.fencing, victim.fencing, victim.tactics, int(int8_t(a[1])), int(int8_t(b[2])), actor.st, victim.st };
+                    ctx.elevation = s2ne::terrain_height_difference(prologue->battle().cell({ actor.x, actor.y }).elevation, prologue->battle().cell({ victim.x, victim.y }).elevation, prologue->events.difficulty == 1);
+                    ctx.damage.difficulty = prologue->events.difficulty;
+                    ctx.damage.friendly_army = !actor.hostile();
+                    ctx.damage.attack_mode = s2ne::Battle::attack_mode({ actor.x, actor.y }, { victim.x, victim.y }, victim.direction, prologue->events.difficulty == 1);
+                    const auto& runtime = victim.action_status_runtime;
+                    ctx.damage.target_status39 = runtime ? runtime->at(0x39) : victim.status39.value_or(0);
+                    ctx.damage.target_status3c = runtime ? runtime->at(0x3C) : victim.status3c;
+                    ctx.damage.target_status3d = runtime ? runtime->at(0x3D) : victim.status3d;
+                    ctx.damage.target_status3f = runtime ? runtime->at(0x3F) : victim.status3f;
+                    ctx.damage.target_special13 = prologue->events.equipment_special(victim, 13);
+                    const auto masks = prologue->events.skill_class_masks(victim);
+                    ctx.damage.profession_resistance = masks[0];
+                    ctx.damage.profession_weakness = masks[1];
+                    const auto partner = skillMenu->cooperative_partner(actor, prologue->events.units, prologue->battle_turn(), [&](int x, int y)
+                        {
+                            return prologue->battle().cell({ x, y }).elevation;
+                        });
+                    if (partner) { ctx.partner = &prologue->events.units[*partner]; }
+                    auto preview = sword94.preview(skillMenu->selected(), actor, victim, prologue->events, ctx);
+                    if (preview)
+                    {
+                        forecast = { preview.value().damage, preview.value().chance };
+                        forecastTarget = *panelSkillTarget;
+                    }
+                    else
+                    {
+                        s2ne::report_error(preview.error());
+                    }
+                }
+                if (skillMenu && skillMenu->page() == s2ne::Skills::Page::requested && panelSkillTarget)
+                {
+                    if (auto chance = skillMenu->friendly_target_chance(prologue->events.units.at(*panelSkillTarget)))
+                    {
+                        forecast = { 0, *chance };
+                        forecastTarget = *panelSkillTarget;
+                    }
+                }
+                if (forecast && forecastTarget)
+                {
+                    panelValues.damage = forecast->first;
+                    panelValues.chance = forecast->second;
+                    auto drawn = prologue->draw_exchange_panel(menu, image, panelActor, *forecastTarget, panelValues);
+                    if (!drawn) { s2ne::report_error(drawn.error()); }
+                }
+            }
+            if (!battleMenu && !battleReports && prologue->has_battle() && (pendingSkillTarget || prologue->battle().combat_feedback_active() || prologue->battle().exchange_panel_context()))
+            {
+                const auto& feedback = prologue->battle().combat_feedback();
+                if (auto context = prologue->battle().exchange_panel_context())
+                {
+                    s2ne::UnitStatus::ExchangeValues values;
+                    values.damage = prologue->battle().physical_action_preview(prologue->events, context->actor_snapshot, context->target_snapshot, context->action);
+                    values.chance = prologue->battle().physical_hit_preview(prologue->events, context->actor_snapshot, context->target_snapshot, context->action);
+                    if (context->counter)
+                    {
+                        values.counter_damage = prologue->battle().physical_action_preview(prologue->events, context->target_snapshot, context->actor_snapshot, *context->counter, true, context->mode);
+                        values.counter_chance = prologue->battle().physical_hit_preview(prologue->events, context->target_snapshot, context->actor_snapshot, *context->counter, true, context->mode);
+                    }
+                    auto drawn = prologue->draw_exchange_panel(menu, image, context->actor, context->target, values);
+                    if (!drawn) { s2ne::report_error(drawn.error()); }
+                }
+                else if (pendingSkillTarget && !(skillMenu && (skillMenu->damage_supported() || skillMenu->sword94_supported() || skillMenu->drain_supported())))
+                {
+                    const auto actor = prologue->battle().ai_skill_actor().value_or(size_t(prologue->battle_selected()));
+                    auto drawn = prologue->draw_exchange_panel(menu, image, actor, *pendingSkillTarget, {});
+                    if (!drawn) { s2ne::report_error(drawn.error()); }
+                }
+                else if (!pendingSkillTarget && feedback.active())
+                {
+                    auto drawn = prologue->draw_exchange_panel(menu, image, feedback.attacker, feedback.target, {});
+                    if (!drawn) { s2ne::report_error(drawn.error()); }
+                }
             }
             if (!itemLearningNotices.empty())
             {
@@ -1022,7 +1132,7 @@ int s2ne::run_application(int argc, char** argv)
             auto initial = s2ne::Save::load(options.stdioInitialSave, saveItems);
             auto restored = s2ne::SaveBridge::restore(root, initial);
             prologue = std::make_unique<s2ne::Prologue>(root, restored.events.difficulty);
-            auto applied = restoreCampaign(*prologue, std::move(restored));
+            auto applied = restoreCampaign(*prologue, std::move(restored), options.stdioInitialSave.filename() == s2ne::Save::slot_path(root, 51).filename());
             if (!applied)
             {
                 s2ne::report_error(applied.error());
@@ -1248,7 +1358,7 @@ int s2ne::run_application(int argc, char** argv)
                                 {
                                     const auto& actor = prologue->events.units.at(size_t(prologue->battle_selected()));
                                     const int damage = prologue->battle().physical_action_preview(prologue->events, actor, prologue->events.units[i], *action);
-                                    state["attack_previews"].push_back({ { "index", i }, { "damage", damage } });
+                                    state["attack_previews"].push_back({ { "index", i }, { "damage", damage }, { "chance", prologue->battle().physical_hit_preview(prologue->events, actor, prologue->events.units[i], *action) } });
                                 }
                             }
                         }
@@ -1994,7 +2104,6 @@ int s2ne::run_application(int argc, char** argv)
                             if (!inSetup || !request->contains("index") || !request->at("index").is_number_integer()) { throw std::runtime_error("difficulty selection requires original setup and integer index"); }
                             const int index = request->at("index").get<int>();
                             if (index < 0 || index > 4) { throw std::runtime_error("difficulty index must be 0..4"); }
-                            if (!prologue || !prologue->interbattle_services_allowed()) { throw std::runtime_error("original town has no village services; automatic departure pending"); }
                             setup.move(index - setup.difficulty);
                             showSetup();
                         }
@@ -3730,6 +3839,13 @@ int s2ne::run_application(int argc, char** argv)
             while (nextEvent())
             {
                 presentationDirty = true;
+                if (prologue && prologue->in_battle() && prologue->battle().movement_inspection_active()
+                    && (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || (event.type == SDL_EVENT_KEY_DOWN && (event.key.key == SDLK_ESCAPE || event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE))))
+                {
+                    prologue->battle().clear_movement_inspection();
+                    showPrologue();
+                    continue;
+                }
                 if (prologue) { showPrologue(); }
                 if (stdio && (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED))
                 {
@@ -3869,7 +3985,7 @@ int s2ne::run_application(int argc, char** argv)
                     }
                     if (auto loaded = innMenu->take_loaded())
                     {
-                        auto applied = restoreCampaign(*prologue, std::move(*loaded));
+                        auto applied = restoreCampaign(*prologue, std::move(*loaded), innMenu->loaded_slot() == 51);
                         if (!applied) { s2ne::report_error(applied.error()); }
                         innMenu.reset();
                         showPrologue();
@@ -4290,6 +4406,7 @@ int s2ne::run_application(int argc, char** argv)
                         {
                             auto camera = prologue->camera();
                             auto cell = prologue->battle().pick_surface(float(x), float(y), camera.first, camera.second);
+                            prologue->battle().hover(prologue->events.units, cell);
                             int target = prologue->battle().occupant(prologue->events.units, cell);
                             skillTarget.reset();
                             sleepCenter.reset();
@@ -4317,9 +4434,9 @@ int s2ne::run_application(int argc, char** argv)
                                         if (skillMenu->status_area_target(prologue->events.units.at(size_t(selected)), u) && u.present(prologue->battle_turn()) && skillMenu->sleep2_area(center, u) && prologue->battle().skill_area_cell({ u.x, u.y }) && prologue->battle().target_visible(u, std::span(&center, 1), 0))
                                         {
                                             sleepCenter = cell;
-                                            skillTarget = i;
+                                            if (!skillTarget || int(i) == target) { skillTarget = i; }
                                             confirm = click && event.button.button == SDL_BUTTON_LEFT;
-                                            break;
+                                            if (int(i) == target) { break; }
                                         }
                                     }
                                 }
@@ -4626,7 +4743,7 @@ int s2ne::run_application(int argc, char** argv)
                                 saveMenu->complete(false);
                                 continue;
                             }
-                            auto applied = restoreCampaign(*loaded, std::move(restored));
+                            auto applied = restoreCampaign(*loaded, std::move(restored), result.slot == 51);
                             if (!applied)
                             {
                                 s2ne::report_error(applied.error());
@@ -4838,7 +4955,7 @@ int s2ne::run_application(int argc, char** argv)
                                     {
                                         return s2ne::Result<bool>::failure(restoreResult.error());
                                     }
-                                    auto applied = restoreCampaign(*prologue, std::move(restoreResult).value());
+                                    auto applied = restoreCampaign(*prologue, std::move(restoreResult).value(), result.slot == 51);
                                     if (!applied) { return applied; }
                                 }
                                 else
@@ -4961,6 +5078,14 @@ int s2ne::run_application(int argc, char** argv)
                         float y = event.type == SDL_EVENT_MOUSE_MOTION ? event.motion.y : event.button.y;
                         if (prologue->in_battle() && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT && !prologue->computer_actions() && prologue->battle_state() == s2ne::Battle::State::idle)
                         {
+                            prologue->mouse(x, y, false);
+                            const int inspected = prologue->battle().hovered_unit(prologue->events.units);
+                            if (inspected >= 0 && prologue->battle().inspect_movement_range(prologue->events.units, size_t(inspected)))
+                            {
+                                showPrologue();
+                                continue;
+                            }
+                            prologue->battle().clear_movement_inspection();
                             auto stopped = stopEffects();    // 原431DE8入口停止效果音，并非所有模态窗口都停止。
                             if (!stopped) { s2ne::report_error(stopped.error()); }
                             auto slots = s2ne::SaveMenu::scan(isolatedSaveRoot ? *isolatedSaveRoot : root);
@@ -5012,7 +5137,7 @@ int s2ne::run_application(int argc, char** argv)
                             }
                             else
                             {
-                                prologue->pan(-32, 0);
+                                prologue->pan(-96, 0);
                             }
                             break;
                         case SDLK_RIGHT:
@@ -5022,7 +5147,7 @@ int s2ne::run_application(int argc, char** argv)
                             }
                             else
                             {
-                                prologue->pan(32, 0);
+                                prologue->pan(96, 0);
                             }
                             break;
                         case SDLK_ESCAPE:

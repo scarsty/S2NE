@@ -50,7 +50,8 @@ auto original_movement_sound(unsigned mode, int appearanceType, int ground, unsi
     if (mode == 4 || mode == 5) { return 132; }
     if (mode == 3) { return 133; }
     if (mode == 1) { return 122; }
-    if (ground > 0 && ground <= 4 && (terrain == 1 || terrain == 2)) { return 131; }
+    // 42CD63只在地块编号大于4且属性为1或2时返回涉水标记。
+    if (ground > 4 && (terrain == 1 || terrain == 2)) { return 131; }
     if (appearanceType == 4) { return 124; }
     return 103;
 }

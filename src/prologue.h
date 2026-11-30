@@ -501,7 +501,7 @@ public:
     void battle_cycle_target();
     Battle::State battle_state() const;
     std::pair<int, int> camera() const;
-    void restore_battle(Events restored, unsigned turn, bool resume_story = true, bool interbattle = false);
+    void restore_battle(Events restored, unsigned turn, bool resume_story = true, bool interbattle = false, bool prebattle = false);
     void show_objectives();
     bool drawing_original_mouse() const;
     Battle::Point battle_command_origin() const;
@@ -516,6 +516,7 @@ public:
     unsigned item_marker(int x, int y) const;
     bool secret_item_at(int x, int y) const;
     void draw_secret_markers(std::vector<uint8_t>& image) const;
+    Result<bool> draw_exchange_panel(const Menu& font, std::vector<uint8_t>& image, size_t actor, size_t target, UnitStatus::ExchangeValues values);
     unsigned pickup_at_unit(size_t index, std::vector<uint8_t>& inventory, uint8_t army_metadata = 0);
     unsigned battle_turn() const;
     Battle::Point screen_cell(Battle::Point p) const;

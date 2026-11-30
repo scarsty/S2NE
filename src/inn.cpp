@@ -200,6 +200,8 @@ auto Inn::take_loaded() -> std::optional<SaveBridge::Restored>
     return result;
 }
 
+auto Inn::loaded_slot() const -> unsigned { return loaded_slot_; }
+
 auto Inn::saves_active() const -> bool { return saves_.has_value(); }
 
 auto Inn::save_event(const SaveMenu::Event& event, const Save::State& state) -> void
@@ -265,6 +267,7 @@ auto Inn::save_event(const SaveMenu::Event& event, const Save::State& state) -> 
         }
         else
         {
+            loaded_slot_ = result.slot;
             auto loaded = Save::try_load(Save::slot_path(save_root_, result.slot), count);
             if (loaded)
             {

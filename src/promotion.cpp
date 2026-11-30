@@ -570,19 +570,32 @@ auto Promotion::try_draw(const std::vector<uint8_t>& background) const -> s2ne::
     };
     if (page_ == Page::selection)
     {
-        sprite(210, 0, 0);
         const bool compact = choices_.size() > 8;
         if (compact)
         {
-            const auto original_panel = image;
-            for (int y = 55; y < 469; ++y)
+            auto caller_background = std::move(image);
+            image.assign(640 * 480 * 4, 0);
+            for (size_t p = 3; p < image.size(); p += 4) { image[p] = 255; }
+            sprite(210, 0, 0);
+            const auto original_panel = std::move(image);
+            image = std::move(caller_background);
+            for (int row = 0; row < 3; ++row)
             {
-                const int local = (y - 55) % 138;
-                int source_y = 55 + local;
-                if (local >= 38) { source_y = 93 + (local - 38) * 168 / 100; }
-                std::copy_n(original_panel.begin() + (size_t(source_y) * 640 + 8) * 4, 620 * 4,
-                    image.begin() + (size_t(y) * 640 + 8) * 4);
+                for (int column = 0; column < 4; ++column)
+                {
+                    const int left = 36 + column * 145;
+                    for (int local = 0; local < 132; ++local)
+                    {
+                        const int source_y = 55 + local * 199 / 131;
+                        std::copy_n(original_panel.begin() + (size_t(source_y) * 640 + left) * 4, 132 * 4,
+                            image.begin() + (size_t(55 + row * 138 + local) * 640 + left) * 4);
+                    }
+                }
             }
+        }
+        else
+        {
+            sprite(210, 0, 0);
         }
         text(substitute(font_.text_bytes(178), { unit_.name }), 34, 14, 186);
         const int row_height = compact ? 138 : 206;

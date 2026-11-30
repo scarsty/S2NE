@@ -50,7 +50,6 @@ ArmyEquipmentMenu::ArmyEquipmentMenu(const std::filesystem::path& root, Events e
     random_.initialize(uint32_t(std::time(nullptr)));
     closed_ = roles_.empty();
     refresh(state);
-    if (item_mode_ && choices_.empty()) { closed_ = true; }
 }
 
 auto ArmyEquipmentMenu::create(const std::filesystem::path& root, const Save::State& state, bool item_mode, Disc disc) -> Result<ArmyEquipmentMenu>

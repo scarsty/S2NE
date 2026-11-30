@@ -117,6 +117,7 @@ private:
     std::array<std::vector<uint8_t>, 4> movement_mouse_;
     std::array<Point, 4> movement_mouse_sizes_{};
     Point mouse_position_{ -1, -1 }, hovered_cell_{ -1, -1 };
+    std::optional<Point> skill_cursor_;
     Point hovered_{ -1, -1 };
 
 public:
@@ -258,7 +259,9 @@ public:
     void set_command_request_availability(std::function<bool(const Events::Unit&, int)> available);
 
 private:
-    bool moved_ = false, acted_ = false;
+    bool moved_ = false, acted_ = false, cancel_after_movement_ = false;
+    int inspected_movement_unit_ = -1;
+    HitChanceInput physical_hit_preview_input(const Events& resources, const Events::Unit& actor, const Events::Unit& defender, const Events::ActionRecord& action) const;
     Events::Unit before_move_{};
     std::vector<int> distances_, previous_;
     std::vector<uint8_t> movement_categories_;
@@ -353,7 +356,13 @@ public:
     bool player_selection_eligible(const Events::Unit& unit, unsigned context_flags = 0) const;
     bool select_unit(std::vector<Events::Unit>& units, size_t index, unsigned context_flags = 0);
     bool select_next_player_unit(std::vector<Events::Unit>& units, bool restart = false, unsigned context_flags = 0);
+    bool cycle_player_unit(std::vector<Events::Unit>& units, unsigned context_flags = 0);
     bool select_or_inspect_unit(std::vector<Events::Unit>& units, size_t index, unsigned context_flags = 0);
+    bool inspect_movement_range(const std::vector<Events::Unit>& units, size_t index);
+    void clear_movement_inspection();
+    bool movement_inspection_active() const;
+    std::optional<PhysicalActionContext> exchange_panel_context() const;
+    int physical_hit_preview(const Events& resources, const Events::Unit& actor, const Events::Unit& defender, const Events::ActionRecord& action, bool counter = false, int counter_mode = 0) const;
     const std::string& message() const;
     State state() const;
     int command_index() const;
@@ -532,6 +541,7 @@ public:
     unsigned scripted_frame_count(const Events::Unit& unit, unsigned facing) const;
     int hovered_unit(const std::vector<Events::Unit>& units) const;
     Point hovered_cell() const;
+    void set_skill_cursor(std::optional<Point> cell);
     static unsigned facing(Point from, Point to, unsigned current);
     bool step(std::vector<Events::Unit>& units, size_t index, Point to, bool allied_transit = false);
     // sub_408CB7 / sub_40A622: equal-height base arithmetic only; class/status/skill modifiers remain pending.

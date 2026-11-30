@@ -46,6 +46,7 @@ public:
     Skill94Transaction() = default;
     static s2ne::Result<Skill94Transaction> create(const std::filesystem::path& root);
     explicit Skill94Transaction(const std::filesystem::path& root);
+    s2ne::Result<int> kill_experience(const Events& resources, const Events::Unit& actor, const Events::Unit& target, int hp_snapshot) const;
     struct AreaResult
     {
         std::vector<Result> targets;

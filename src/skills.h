@@ -209,6 +209,7 @@ public:
     Result execute(Events::Unit& unit, const Events::Unit& target, const Events& events,
         s2ne::Random& random, ExecutionContext context, const AwardAdapter& award);
     bool healing1_supported() const;
+    std::optional<int> friendly_target_chance(const Events::Unit& target) const;
     bool healing1_in_range(const Events::Unit& actor, const Events::Unit& target) const;
     bool selection_cell_in_range(const Events::Unit& actor, int x, int y) const;
     Result execute_healing1(Events::Unit& actor, Events::Unit& target, const Events& events,

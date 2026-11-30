@@ -27,6 +27,12 @@ class UnitStatus
     s2ne::Result<bool> initialize();
 
 public:
+    struct ExchangeValues
+    {
+        int damage{}, chance{}, counter_damage{}, counter_chance{};
+    };
+    s2ne::Result<bool> try_draw_exchange(const Menu& font, std::vector<uint8_t>& image,
+        const Events::Unit& actor, const Events::Unit& target, int panel_y, ExchangeValues values) const;
     explicit UnitStatus(const std::filesystem::path& root);
     static s2ne::Result<std::unique_ptr<UnitStatus>> create(const std::filesystem::path& root);
 

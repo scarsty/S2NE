@@ -35,6 +35,7 @@ class Inn
     std::optional<SaveMenu> saves_;
     std::optional<Confirmation> overwrite_;
     std::optional<SaveBridge::Restored> loaded_;
+    unsigned loaded_slot_{};
     std::function<Result<Save::State>(unsigned, const Save::State&)> save_writer_;
     Settings::State settings_initial_;
     std::optional<Settings::State> settings_result_;
@@ -73,6 +74,7 @@ public:
     void settings_event(const Settings::Event& event);
     void set_save_writer(std::function<Result<Save::State>(unsigned, const Save::State&)> writer);
     std::optional<SaveBridge::Restored> take_loaded();
+    unsigned loaded_slot() const;
     bool saves_active() const;
     void save_event(const SaveMenu::Event& event, const Save::State& state);
     bool take_equipment_changed();

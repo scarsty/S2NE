@@ -1251,6 +1251,7 @@ auto Prologue::enter_stage_battle() -> void
 
 auto Prologue::prepare_briefing() -> void
 {
+    if (!deployment_completed_ && !story_stage() && !events.deployment_slots().empty()) { deployment_requested_ = true; }
     briefing_page_.clear();
     briefing_visible_ = briefing_elapsed_ = 0;
     briefing_presented_ = false;
@@ -3045,6 +3046,7 @@ auto Prologue::commit_deployment(Events events) -> void
     this->events = std::move(events);
     deployment_requested_ = false;
     deployment_completed_ = true;
+    if (phase_ == Phase::briefing) { return; }
     enter_stage_battle();
 }
 
@@ -4529,7 +4531,7 @@ auto Prologue::move(int delta) -> void
     }
     else if (in_battle())
     {
-        map_.pan(0, delta * 16);
+        map_.pan(0, delta * 48);
     }
 }
 
@@ -4557,7 +4559,7 @@ auto Prologue::edge_scroll(float x, float y) -> void
         if (y < 10 - ui_offset_y()) { dy = -32; }
         else if (y > screen_height - ui_offset_y() - 10) { dy = 32; }
         if (!dx && !dy) { return; }
-        map_.pan(dx, dy);
+        map_.pan(dx * 3, dy * 3);
         mouse(x, y, false);
     }
 }
@@ -4694,13 +4696,21 @@ auto Prologue::mouse(float x, float y, bool click) -> void
             return;
         }
         auto before = battle_->state();
+        const int previous_selection = battle_->selected();
         unsigned context = 0;
         if (events.army_modes)
         {
             context = unsigned((*events.army_modes)[0]);
         }
         if (x < -ui_offset_x() || x >= screen_width - ui_offset_x() || y < -ui_offset_y() || y >= screen_height - ui_offset_y()) { return; }
+        const auto clicked_cell = battle_->pick_surface(x, y, map_.camera_x, map_.camera_y);
+        const bool empty_click = click && battle_->occupant(events.units, clicked_cell) < 0;
         battle_->mouse(events.units, x, y, click, map_.camera_x, map_.camera_y, context);
+        if (empty_click && battle_->state() == Battle::State::command && battle_->selected() >= 0 && battle_->selected() != previous_selection)
+        {
+            const auto& selected = events.units.at(size_t(battle_->selected()));
+            map_.center(selected.x, selected.y);
+        }
         begin_finish_confirmation();
         if (!battle_->animating_movement() && battle_->state() == Battle::State::command && before != Battle::State::command && battle_->selected() >= 0)
         {
@@ -4856,7 +4866,7 @@ auto Prologue::battle_state() const -> Battle::State { return battle_ ? battle_-
 
 auto Prologue::camera() const -> std::pair<int, int> { return { map_.camera_x, map_.camera_y }; }
 
-auto Prologue::restore_battle(Events restored, unsigned turn, bool resume_story, bool interbattle) -> void
+auto Prologue::restore_battle(Events restored, unsigned turn, bool resume_story, bool interbattle, bool prebattle) -> void
 {
     travel_map_.reset();
     deployment_requested_ = false;
@@ -4915,6 +4925,21 @@ auto Prologue::restore_battle(Events restored, unsigned turn, bool resume_story,
     select_ordered_player(true);
     finished = true;
     restored_story_pending_ = resume_story && story_stage();
+    if (resume_story && !interbattle && !story_stage() && turn == 1)
+    {
+        bool opening_pending = prebattle;
+        for (size_t i = 0; i < events.event_count(); ++i)
+        {
+            opening_pending |= events.turn_trigger(i, 1);
+        }
+        if (opening_pending)
+        {
+            restored_story_pending_ = false;
+            phase_ = Phase::briefing;
+            briefing_offset_ = 0;
+            prepare_briefing();
+        }
+    }
     if (interbattle)
     {
         if (!campaign_) { campaign_.emplace(root_); }
@@ -5012,17 +5037,39 @@ auto Prologue::draw_secret_markers(std::vector<uint8_t>& image) const -> void
                 const int dy = 15 - std::abs(dx) / 2;
                 for (int sign : { -1, 1 })
                 {
-                    const int px = point.first + 32 + dx, py = point.second + 16 + sign * dy;
-                    if (px < 0 || px >= 640 || py < 0 || py >= 480) { continue; }
-                    const size_t p = (size_t(py) * 640 + px) * 4;
-                    image[p] = item ? 255 : 64;
-                    image[p + 1] = 255;
-                    image[p + 2] = item ? 64 : 255;
-                    image[p + 3] = 255;
+                    for (int thickness = -1; thickness <= 1; ++thickness)
+                    {
+                        const int px = point.first + 32 + dx, py = point.second + 16 + sign * dy + thickness;
+                        if (px < 0 || px >= 640 || py < 0 || py >= 480) { continue; }
+                        const size_t p = (size_t(py) * 640 + px) * 4;
+                        image[p] = item ? 255 : 64;
+                        image[p + 1] = 255;
+                        image[p + 2] = item ? 0 : 255;
+                        image[p + 3] = 255;
+                    }
                 }
             }
         }
     }
+}
+
+auto Prologue::draw_exchange_panel(const Menu& font, std::vector<uint8_t>& image, size_t actor, size_t target, UnitStatus::ExchangeValues values) -> Result<bool>
+{
+    if (actor >= events.units.size() || target >= events.units.size())
+    {
+        return Result<bool>::failure(make_error("Invalid exchange panel participants"));
+    }
+    auto left = events.units[actor], right = events.units[target];
+    const auto& feedback = battle_->combat_feedback();
+    if (feedback.active())
+    {
+        if (feedback.target == actor) { left.hp = feedback.hp_after; }
+        if (feedback.target == target) { right.hp = feedback.hp_after; }
+    }
+    const auto position = map_.screen_position(right.x, right.y);
+    if (position.second < 184) { status_panel_side_ = 2; }
+    else if (position.second > 344) { status_panel_side_ = 1; }
+    return unit_status_.try_draw_exchange(font, image, left, right, status_panel_side_ == 2 ? 363 : 0, values);
 }
 
 auto Prologue::pickup_at_unit(size_t index, std::vector<uint8_t>& inventory, uint8_t army_metadata) -> unsigned

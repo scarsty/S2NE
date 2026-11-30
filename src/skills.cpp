@@ -854,6 +854,18 @@ auto Skills::selection_cell_in_range(const Events::Unit& actor, int x, int y) co
     return std::max(std::abs(dx), std::abs(dy)) <= radius;
 }
 
+auto Skills::friendly_target_chance(const Events::Unit& target) const -> std::optional<int>
+{
+    if (page_ == Page::closed) { return std::nullopt; }
+    if (healing1_supported() || area_healing_supported() || selected().id == 88)
+    {
+        const unsigned status = target.action_status_runtime ? target.action_status_runtime->at(0x3E) : target.status3e;
+        return (status & 1) && selected().id != 88 ? 0 : selected().word(23);
+    }
+    if (friendly_status_supported()) { return 99; }
+    return std::nullopt;
+}
+
 auto Skills::execute_healing1(Events::Unit& actor, Events::Unit& target, const Events& events,
     s2ne::Random& random, ExecutionContext context, const AwardAdapter& award) -> Result
 {

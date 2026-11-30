@@ -2,6 +2,15 @@
 
 namespace s2ne
 {
+auto Skill94Transaction::kill_experience(const Events& resources, const Events::Unit& actor, const Events::Unit& target, int hp_snapshot) const -> s2ne::Result<int>
+{
+    auto snapshot = target;
+    snapshot.ending_combat_value = hp_snapshot;
+    const int av = resources.combat_value(actor, 1), tv = resources.combat_value(snapshot, 1);
+    if (av <= 0) { return s2ne::Result<int>::failure(make_error("Invalid skill kill experience source value")); }
+    return s2ne::Result<int>::success(std::max(1, config_[0xE2] * tv / av + 3));
+}
+
 auto Skill94Transaction::target_supported(const Events& events, const Events::Unit& target) -> bool
 {
     (void)events;
@@ -434,11 +443,17 @@ auto Skill94Transaction::execute(Skills& menu, Events::Unit& actor, Events::Unit
         int av = resources.combat_value(a, 1), tv = resources.combat_value(t, 1);
         out.raw_xp = std::max(1, out.damage * config_[0xE6] * tv / (tv + av) / config_[0xE1]);
     }
-    // 468FDF passes arg4=0 to469101. With HP0,46913D increments
-    // the XP accumulator once and returns BEFORE value/kill-bonus arithmetic.
     if (out.killed)
     {
-        out.raw_xp = 1;
+        // 469101+38 的 JNZ 是仍存活时才进入一点经验分支；HP为零继续计算击杀奖励。
+        const auto xp = kill_experience(resources, a, t, out.hp_snapshot);
+        if (!xp)
+        {
+            report_error(xp.error());
+            out.failure = Failure::award;
+            return out;
+        }
+        out.raw_xp = xp.value();
     }
     // 466082: successful targets + kill-count delta; resurrection is not a kill.
     out.proficiency = (6 + int(out.damage != 0) + int(out.killed) - int(ctx.damage.difficulty)) * 10 / 3 + 10;

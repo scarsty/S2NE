@@ -73,11 +73,9 @@ auto Battle::scripted_movement_sound_id(const Events::Unit& pose) const -> unsig
     const auto& tile = cell({ pose.x, pose.y });
     unsigned terrain = 0;
     if (tile.ground > 0 && size_t(tile.ground) <= ground_attributes_.size()) { terrain = ground_attributes_[size_t(tile.ground - 1)] >> 8; }
-    // 原45E450／461808只认42CD63返回1；不能沿用普通移动同时接受2的分支。
-    if (hostile_resources_->movement_class(pose) == 1) { return 122; }
-    if (tile.ground > 0 && tile.ground <= 4 && terrain == 1) { return 131; }
-    if (pose.movement_type == 4) { return 124; }
-    return 103;
+    // 45E450／461808也调用42CD63；剧情移动只特判飞行，不走战斗特殊移动分支。
+    const unsigned mode = hostile_resources_->movement_class(pose) == 1 ? 1u : 0u;
+    return original_movement_sound(mode, pose.movement_type, tile.ground, terrain);
 }
 
 auto Battle::scripted_effect_sound(unsigned id, unsigned channel) const -> unsigned { return effect_audio_ && id ? effect_audio_(id, channel) : 0; }
@@ -1437,6 +1435,7 @@ auto Battle::player_selection_eligible(const Events::Unit& unit, unsigned contex
 
 auto Battle::select_unit(std::vector<Events::Unit>& units, size_t index, unsigned context_flags) -> bool
 {
+    inspected_movement_unit_ = -1;
     if (hostile_side_ || hostile_actions_active_ || animating_movement() || combat_feedback_active() || state_ != State::idle || index >= units.size())
     {
         return false;
@@ -1491,6 +1490,27 @@ auto Battle::select_next_player_unit(std::vector<Events::Unit>& units, bool rest
     return false;
 }
 
+auto Battle::cycle_player_unit(std::vector<Events::Unit>& units, unsigned context_flags) -> bool
+{
+    if (units.empty() || hostile_side_ || hostile_actions_active_ || teleport_pending_ || animating_movement() || combat_feedback_active()
+        || (state_ != State::idle && state_ != State::command)) { return false; }
+    const size_t start = selected_ >= 0 ? (size_t(selected_) + 1) % units.size() : next_player_unit_;
+    for (size_t offset = 0; offset < units.size(); ++offset)
+    {
+        const size_t index = (start + offset) % units.size();
+        if (!player_selection_eligible(units[index], context_flags)) { continue; }
+        if (state_ == State::command)
+        {
+            cancel(units);
+            if (state_ == State::command) { cancel(units); }
+        }
+        if (!select_unit(units, index, context_flags)) { return false; }
+        next_player_unit_ = (index + 1) % units.size();
+        return true;
+    }
+    return false;
+}
+
 auto Battle::select_or_inspect_unit(std::vector<Events::Unit>& units, size_t index, unsigned context_flags) -> bool
 {
     if (hostile_side_ || hostile_actions_active_ || animating_movement() || combat_feedback_active() || state_ != State::idle || index >= units.size()) { return false; }
@@ -1512,6 +1532,84 @@ auto Battle::select_or_inspect_unit(std::vector<Events::Unit>& units, size_t ind
 }
 
 auto Battle::message() const -> const std::string& { return message_; }
+
+auto Battle::inspect_movement_range(const std::vector<Events::Unit>& units, size_t index) -> bool
+{
+    auto probe = *this;
+    auto staged = units;
+    if (!probe.select_or_inspect_unit(staged, index)) { return false; }
+    inspected_movement_unit_ = int(index);
+    const int saved_selection = selected_;
+    selected_ = int(index);
+    staged[index].action_points = staged[index].max_action_points;
+    build_routes(staged);
+    selected_ = saved_selection;
+    return true;
+}
+
+auto Battle::clear_movement_inspection() -> void { inspected_movement_unit_ = -1; }
+
+auto Battle::movement_inspection_active() const -> bool { return inspected_movement_unit_ >= 0; }
+
+auto Battle::exchange_panel_context() const -> std::optional<PhysicalActionContext>
+{
+    if (!physical_exchange_ || physical_exchange_->forward.empty()) { return std::nullopt; }
+    const auto& exchange = *physical_exchange_;
+    if (!exchange.reverse && exchange.cursor)
+    {
+        return exchange.forward.at(exchange.cursor - 1).context;
+    }
+    if (exchange.reverse && exchange.counter_cursor)
+    {
+        return exchange.forward.at(exchange.counter_cursor - 1).context;
+    }
+    return exchange.forward.front().context;
+}
+
+auto Battle::physical_hit_preview(const Events& resources, const Events::Unit& actor, const Events::Unit& defender, const Events::ActionRecord& action, bool counter, int counter_mode) const -> int
+{
+    auto input = physical_hit_preview_input(resources, actor, defender, action);
+    input.counter_preview = counter;
+    if (counter)
+    {
+        input.attack_mode = counter_mode;
+        input.counter_accuracy_penalty = (physical_status(actor, 0x3D) & 0x10) != 0;
+    }
+    return hit_chance(input);
+}
+
+auto Battle::physical_hit_preview_input(const Events& resources, const Events::Unit& actor, const Events::Unit& defender, const Events::ActionRecord& action) const -> HitChanceInput
+{
+    HitChanceInput hit{};
+    hit.preview = true;
+    hit.attacker_tactics = actor.tactics;
+    hit.defender_evasion = defender.strikeback;
+    hit.height_difference = terrain_height_difference(cell({ actor.x, actor.y }).elevation, cell({ defender.x, defender.y }).elevation, resources.difficulty == 1);
+    hit.attack_mode = int(attack_mode({ actor.x, actor.y }, { defender.x, defender.y }, defender.direction, resources.difficulty == 1));
+    if (defender.abilities & 0x2000) { hit.attack_mode = 1; }
+    hit.context_bonus = int(resources.action_proficiency(actor, action));
+    hit.random_multiplier = preview_multiplier(ai_config_[2], ai_config_[3]);
+    hit.player_side = !actor.hostile();
+    hit.difficulty_bonus = ai_config_[0xF3 + std::min(5u, resources.difficulty)];
+    hit.modifiers.action_type = 21;
+    hit.modifiers.action_bonus = resources.action_accuracy_bonus(actor, action);
+    hit.modifiers.defender_equipment_penalty = resources.equipment_evasion(defender);
+    hit.modifiers.defender_115 = uint8_t(defender.abilities);
+    hit.modifiers.defender_3c = defender.status3c;
+    hit.modifiers.defender_equipment_16 = resources.equipment_special(defender, 0x16);
+    hit.defender_39 = defender.status39.value_or(0);
+    hit.defender_3d = defender.status3d;
+    hit.defender_status3c_dword = defender.status3c;
+    if (defender.action_status_runtime)
+    {
+        hit.defender_39 = (*defender.action_status_runtime)[0x39];
+        hit.defender_3d = (*defender.action_status_runtime)[0x3D];
+        hit.defender_status3c_dword = 0;
+        for (unsigned i = 0; i < 4; ++i) { hit.defender_status3c_dword |= uint32_t((*defender.action_status_runtime)[0x3C + i]) << (8 * i); }
+    }
+    hit.preview_immune = (defender.abilities & 0x01000000u) != 0;
+    return hit;
+}
 
 auto Battle::state() const -> State { return state_; }
 
@@ -2188,6 +2286,7 @@ auto Battle::tick_movement(std::vector<Events::Unit>& units, unsigned millisecon
             movement_poses_.clear();
             movement_elapsed_ = 0;
             attack_animation_ = false;
+            if (std::exchange(cancel_after_movement_, false)) { cancel(units); }
             return;
         }
         movement_elapsed_ = frame * movement_interval_;
@@ -2247,6 +2346,7 @@ auto Battle::render_units(const std::vector<Events::Unit>& units) const -> std::
 
 auto Battle::cancel() -> void
 {
+    clear_movement_inspection();
     if (animating_movement() || combat_feedback_active())
     {
         return;
@@ -2266,6 +2366,11 @@ auto Battle::cancel() -> void
 
 auto Battle::cancel(std::vector<Events::Unit>& units) -> void
 {
+    if (animating_movement() && !attack_animation_ && state_ == State::command && moved_ && !acted_ && selected_ == moving_unit_)
+    {
+        cancel_after_movement_ = true;
+        return;
+    }
     if (animating_movement() || combat_feedback_active())
     {
         return;
@@ -2898,6 +3003,7 @@ auto Battle::hover(const std::vector<Events::Unit>& units, Point p) -> void
     {
         preview(p);
     }
+
     if (state_ == State::attack_target)
     {
         int hit = attack_target_at(units, p);
@@ -2907,6 +3013,8 @@ auto Battle::hover(const std::vector<Events::Unit>& units, Point p) -> void
         }
     }
 }
+
+auto Battle::set_skill_cursor(std::optional<Point> cell) -> void { skill_cursor_ = cell; }
 
 auto Battle::attack_target_at(const std::vector<Events::Unit>& units, Point p) const -> int
 {
@@ -2958,6 +3066,11 @@ auto Battle::mouse(std::vector<Events::Unit>& units, float x, float y, bool pres
             }
             return pressed ? activate(units) : false;
         }
+        if (pressed && state_ == State::command)
+        {
+            const auto p = pick_surface(x, y, cx, cy);
+            if (valid(p) && occupant(units, p) < 0) { return cycle_player_unit(units, context_flags); }
+        }
         return false;
     }
     auto p = pick_surface(x, y, cx, cy);
@@ -2969,7 +3082,8 @@ auto Battle::mouse(std::vector<Events::Unit>& units, float x, float y, bool pres
     if (state_ == State::idle)
     {
         int hit = occupant(units, p);
-        return hit >= 0 && select_or_inspect_unit(units, size_t(hit), context_flags);
+        if (hit >= 0) { return select_or_inspect_unit(units, size_t(hit), context_flags); }
+        return valid(p) && cycle_player_unit(units, context_flags);
     }
     return click(units, p);
 }
@@ -4189,37 +4303,8 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
             int previewMode = int(attack_mode({ position.x, position.y }, { defender.x, defender.y }, defender.direction, hostile_resources_->difficulty == 1));
             if (defender.abilities & 0x2000) { previewMode = 1; }
             int damage = physical_action_preview(*hostile_resources_, moved_actor, defender, action, false, previewMode);
-            s2ne::HitChanceInput hit{};
-            hit.preview = true;
-            hit.attacker_tactics = actor.tactics;
-            hit.defender_evasion = defender.strikeback;
-            hit.height_difference = s2ne::terrain_height_difference(cell({ position.x, position.y }).elevation, cell({ defender.x, defender.y }).elevation, hostile_resources_->difficulty == 1);
-            hit.attack_mode = previewMode;
-            hit.context_bonus = int(hostile_resources_->action_proficiency(actor, action));
-            hit.random_multiplier = s2ne::preview_multiplier(ai_config_[2], ai_config_[3]);
-            hit.player_side = !actor.hostile();
-            hit.difficulty_bonus = ai_config_[0xF3 + std::min(5u, hostile_resources_->difficulty)];
-            hit.modifiers.action_type = 21;
-            hit.modifiers.action_bonus = hostile_resources_->action_accuracy_bonus(actor, action);
-            hit.modifiers.defender_equipment_penalty = hostile_resources_->equipment_evasion(defender);
-            hit.modifiers.defender_115 = uint8_t(defender.abilities);
-            hit.modifiers.defender_3c = defender.status3c;
-            hit.modifiers.defender_equipment_16 = hostile_resources_->equipment_special(defender, 0x16);
-            hit.defender_39 = defender.status39.value_or(0);
-            hit.defender_3d = defender.status3d;
-            hit.defender_status3c_dword = defender.status3c;
-            if (defender.action_status_runtime)
-            {
-                hit.defender_39 = (*defender.action_status_runtime)[0x39];
-                hit.defender_3d = (*defender.action_status_runtime)[0x3D];
-                hit.defender_status3c_dword = 0;
-                for (unsigned i = 0; i < 4; ++i)
-                {
-                    hit.defender_status3c_dword |= uint32_t((*defender.action_status_runtime)[0x3C + i]) << (8 * i);
-                }
-            }
-            hit.preview_immune = (defender.abilities & 0x01000000u) != 0;
-            int chance = s2ne::hit_chance(hit);
+            const auto hit = physical_hit_preview_input(*hostile_resources_, moved_actor, defender, action);
+            int chance = hit_chance(hit);
             MeleePreview preview{};
             preview.attack_value = physical_preview_value(chance, damage);
             preview.attack_damage = damage;
@@ -4701,6 +4786,7 @@ auto Battle::reset_side(std::vector<Events::Unit>& units, bool hostile) -> void
 
 auto Battle::end_turn(std::vector<Events::Unit>& units) -> void
 {
+    clear_movement_inspection();
     if (!hostile_side_)
     {
         begin_hostile_side(units);
@@ -5505,6 +5591,7 @@ auto Battle::strike(std::vector<Events::Unit>& units, size_t a, size_t b, int sl
 
 auto Battle::click(std::vector<Events::Unit>& units, Point p) -> bool
 {
+    clear_movement_inspection();
     if (teleport_pending_ || animating_movement() || combat_feedback_active())
     {
         return false;
@@ -5516,7 +5603,8 @@ auto Battle::click(std::vector<Events::Unit>& units, Point p) -> bool
     int hit = occupant(units, p);
     if (state_ == State::idle)
     {
-        return hit >= 0 && select_or_inspect_unit(units, size_t(hit));
+        if (hit >= 0) { return select_or_inspect_unit(units, size_t(hit)); }
+        return cycle_player_unit(units);
     }
     if (state_ == State::movement)
     {
@@ -5745,7 +5833,7 @@ auto Battle::draw_skill_cells(std::vector<uint8_t>& image, int cx, int cy, unsig
                 {
                     unsigned color = pixels[size_t(row) * 64 + col];
                     int px = point.x - 32 + col, py = point.y - 16 + row;
-                    if (!color || px < 0 || px >= 640 || py < 120 || py >= 480) { continue; }
+                    if (!color || px < 0 || px >= 640 || py < 0 || py >= 480) { continue; }
                     auto dst = (size_t(py) * 640 + px) * 4;
                     for (unsigned k = 0; k < 3; ++k) { image[dst + k] = uint8_t(unsigned(effect_palette_[color * 3 + k]) * 255 / 63); }
                 }
@@ -5793,7 +5881,7 @@ auto Battle::draw_selection(std::vector<uint8_t>& image, const std::vector<Event
             }
         }
     };
-    if (state_ == State::movement && layer != 1)
+    if ((state_ == State::movement || (state_ == State::idle && inspected_movement_unit_ >= 0)) && layer != 1)
     {
         for (size_t i = 0; i < distances_.size(); ++i)
         {
@@ -5813,6 +5901,7 @@ auto Battle::draw_selection(std::vector<uint8_t>& image, const std::vector<Event
     {
         cursor = { units[selected_].x, units[selected_].y };
     }
+    if (skill_cursor_) { cursor = *skill_cursor_; }
     if (!valid(cursor))
     {
         return;
