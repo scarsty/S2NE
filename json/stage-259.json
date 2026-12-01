@@ -4,12 +4,12 @@
   "map_id": 59,
   "music": 8,
   "route": {
-    "interbattle_town_id": 59,
-    "next_stage": 260,
-    "alternate_stage": 0,
-    "mode": 1,
-    "fantasy_stage": 260
-  },
+  "interbattle_town_id": 59,
+  "next_stage": 262,
+  "alternate_stage": 0,
+  "mode": 1,
+  "fantasy_stage": 262
+},
   "units": [
     {
       "id": 1,
@@ -184,7 +184,7 @@
         165,
         183,
         199,
-        237
+        0
       ]
     },
     {
@@ -532,62 +532,100 @@
     }
   ],
   "deployment": [
-    {
-      "x": 22,
-      "y": 83,
-      "direction": 3,
-      "role_id": 11,
-      "fixed": false
-    },
-    {
-      "x": 23,
-      "y": 88,
-      "direction": 3,
-      "role_id": 15,
-      "fixed": false
-    },
-    {
-      "x": 24,
-      "y": 86,
-      "direction": 3,
-      "role_id": 13,
-      "fixed": false
-    },
-    {
-      "x": 22,
-      "y": 88,
-      "direction": 3,
-      "role_id": 18,
-      "fixed": false
-    },
-    {
-      "x": 25,
-      "y": 84,
-      "direction": 3,
-      "role_id": 31,
-      "fixed": false
-    },
-    {
-      "x": 23,
-      "y": 86,
-      "direction": 3,
-      "role_id": 16,
-      "fixed": false
-    },
-    {
-      "x": 24,
-      "y": 84,
-      "direction": 3,
-      "role_id": 17,
-      "fixed": false
-    }
-  ],
-  "deployment_rules": {
-    "mandatory_role_ids": [],
-    "source": "original deployment flow; not inferred from fixed slot flag",
-    "base_stage": 59,
-    "strength_score": 0
+  {
+    "x": 22,
+    "y": 83,
+    "direction": 3,
+    "role_id": 11,
+    "fixed": false
   },
+  {
+    "x": 23,
+    "y": 88,
+    "direction": 3,
+    "role_id": 15,
+    "fixed": false
+  },
+  {
+    "x": 24,
+    "y": 86,
+    "direction": 3,
+    "role_id": 13,
+    "fixed": false
+  },
+  {
+    "x": 22,
+    "y": 88,
+    "direction": 3,
+    "role_id": 18,
+    "fixed": false
+  },
+  {
+    "x": 25,
+    "y": 84,
+    "direction": 3,
+    "role_id": 31,
+    "fixed": false
+  },
+  {
+    "x": 23,
+    "y": 86,
+    "direction": 3,
+    "role_id": 16,
+    "fixed": false
+  },
+  {
+    "x": 24,
+    "y": 84,
+    "direction": 3,
+    "role_id": 17,
+    "fixed": false
+  },
+  {
+    "direction": 3,
+    "y": 82,
+    "fixed": false,
+    "x": 22,
+    "role_id": 0
+  },
+  {
+    "direction": 3,
+    "y": 83,
+    "fixed": false,
+    "x": 21,
+    "role_id": 0
+  },
+  {
+    "direction": 3,
+    "y": 83,
+    "fixed": false,
+    "x": 23,
+    "role_id": 0
+  },
+  {
+    "direction": 3,
+    "y": 83,
+    "fixed": false,
+    "x": 24,
+    "role_id": 0
+  },
+  {
+    "direction": 3,
+    "y": 83,
+    "fixed": false,
+    "x": 25,
+    "role_id": 0
+  }
+],
+  "deployment_rules": {
+  "mandatory_role_ids": [
+    11,
+    1
+  ],
+  "source": "12 distinct engine-validated cells; original slots retained with nearby extensions",
+  "base_stage": 59,
+  "strength_score": 0
+},
   "objects": [],
   "name": "奚族聖地",
   "briefing": "",

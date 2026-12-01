@@ -49,10 +49,9 @@ Result<bool> original_script_sound(int sound, const Play& play, const Stop& stop
 }
 // 452167: movement mode is 440F56; appearance byte18 is a separate test.
 unsigned original_movement_sound(unsigned mode, int appearanceType, int ground, unsigned terrain);
-// 原43E1FC：动作5固定127，其余使用record+0Dh的有符号WORD，不是命中声+0Fh。
+// 原43E9C0：DWORD(record+0Dh)算术右移16，读取的是+0Fh的WORD；全未命中时播放111。
 inline int original_action_pose_sound(const auto& fields)
 {
-    if (fields[0] == 5) { return 127; }
-    return int(int16_t(uint16_t(uint8_t(fields[13])) | uint16_t(uint8_t(fields[14])) << 8));
+    return int(int16_t(uint16_t(uint8_t(fields[15])) | uint16_t(uint8_t(fields[16])) << 8));
 }
 }    //namespace s2ne

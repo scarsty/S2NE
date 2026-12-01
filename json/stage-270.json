@@ -47,34 +47,100 @@
     }
   ],
   "deployment": [
-    {
-      "x": 13,
-      "y": 21,
-      "direction": 0,
-      "role_id": 11,
-      "fixed": false
-    },
-    {
-      "x": 14,
-      "y": 23,
-      "direction": 0,
-      "role_id": 14,
-      "fixed": false
-    },
-    {
-      "x": 13,
-      "y": 23,
-      "direction": 0,
-      "role_id": 15,
-      "fixed": false
-    }
-  ],
-  "deployment_rules": {
-    "mandatory_role_ids": [],
-    "source": "original deployment flow; not inferred from fixed slot flag",
-    "base_stage": 70,
-    "strength_score": 0
+  {
+    "x": 13,
+    "y": 21,
+    "direction": 0,
+    "role_id": 11,
+    "fixed": false
   },
+  {
+    "x": 14,
+    "y": 23,
+    "direction": 0,
+    "role_id": 14,
+    "fixed": false
+  },
+  {
+    "x": 13,
+    "y": 23,
+    "direction": 0,
+    "role_id": 15,
+    "fixed": false
+  },
+  {
+    "direction": 0,
+    "y": 20,
+    "fixed": false,
+    "x": 13,
+    "role_id": 0
+  },
+  {
+    "direction": 0,
+    "y": 21,
+    "fixed": false,
+    "x": 12,
+    "role_id": 0
+  },
+  {
+    "direction": 0,
+    "y": 21,
+    "fixed": false,
+    "x": 14,
+    "role_id": 0
+  },
+  {
+    "direction": 0,
+    "y": 22,
+    "fixed": false,
+    "x": 13,
+    "role_id": 0
+  },
+  {
+    "direction": 0,
+    "y": 22,
+    "fixed": false,
+    "x": 14,
+    "role_id": 0
+  },
+  {
+    "direction": 0,
+    "y": 23,
+    "fixed": false,
+    "x": 12,
+    "role_id": 0
+  },
+  {
+    "direction": 0,
+    "y": 23,
+    "fixed": false,
+    "x": 15,
+    "role_id": 0
+  },
+  {
+    "direction": 0,
+    "y": 24,
+    "fixed": false,
+    "x": 13,
+    "role_id": 0
+  },
+  {
+    "direction": 0,
+    "y": 24,
+    "fixed": false,
+    "x": 14,
+    "role_id": 0
+  }
+],
+  "deployment_rules": {
+  "mandatory_role_ids": [
+    11,
+    1
+  ],
+  "source": "12 distinct engine-validated cells; original slots retained with nearby extensions",
+  "base_stage": 70,
+  "strength_score": 0
+},
   "objects": [],
   "name": "未拼場景關",
   "briefing": "",

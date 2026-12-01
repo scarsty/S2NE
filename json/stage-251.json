@@ -169,55 +169,100 @@
     }
   ],
   "deployment": [
-    {
-      "x": 20,
-      "y": 46,
-      "direction": 3,
-      "role_id": 11,
-      "fixed": false
-    },
-    {
-      "x": 21,
-      "y": 42,
-      "direction": 3,
-      "role_id": 14,
-      "fixed": false
-    },
-    {
-      "x": 21,
-      "y": 44,
-      "direction": 3,
-      "role_id": 15,
-      "fixed": false
-    },
-    {
-      "x": 22,
-      "y": 44,
-      "direction": 3,
-      "role_id": 13,
-      "fixed": false
-    },
-    {
-      "x": 21,
-      "y": 46,
-      "direction": 3,
-      "role_id": 18,
-      "fixed": false
-    },
-    {
-      "x": 20,
-      "y": 48,
-      "direction": 3,
-      "role_id": 31,
-      "fixed": false
-    }
-  ],
-  "deployment_rules": {
-    "mandatory_role_ids": [],
-    "source": "original deployment flow; not inferred from fixed slot flag",
-    "base_stage": 51,
-    "strength_score": 0
+  {
+    "x": 20,
+    "y": 46,
+    "direction": 3,
+    "role_id": 11,
+    "fixed": false
   },
+  {
+    "x": 21,
+    "y": 42,
+    "direction": 3,
+    "role_id": 14,
+    "fixed": false
+  },
+  {
+    "x": 21,
+    "y": 44,
+    "direction": 3,
+    "role_id": 15,
+    "fixed": false
+  },
+  {
+    "x": 22,
+    "y": 44,
+    "direction": 3,
+    "role_id": 13,
+    "fixed": false
+  },
+  {
+    "x": 21,
+    "y": 46,
+    "direction": 3,
+    "role_id": 18,
+    "fixed": false
+  },
+  {
+    "x": 20,
+    "y": 48,
+    "direction": 3,
+    "role_id": 31,
+    "fixed": false
+  },
+  {
+    "direction": 3,
+    "y": 41,
+    "fixed": false,
+    "x": 21,
+    "role_id": 0
+  },
+  {
+    "direction": 3,
+    "y": 42,
+    "fixed": false,
+    "x": 20,
+    "role_id": 0
+  },
+  {
+    "direction": 3,
+    "y": 42,
+    "fixed": false,
+    "x": 22,
+    "role_id": 0
+  },
+  {
+    "direction": 3,
+    "y": 43,
+    "fixed": false,
+    "x": 21,
+    "role_id": 0
+  },
+  {
+    "direction": 3,
+    "y": 43,
+    "fixed": false,
+    "x": 22,
+    "role_id": 0
+  },
+  {
+    "direction": 3,
+    "y": 45,
+    "fixed": false,
+    "x": 20,
+    "role_id": 0
+  }
+],
+  "deployment_rules": {
+  "mandatory_role_ids": [
+    11,
+    1
+  ],
+  "source": "12 distinct engine-validated cells; original slots retained with nearby extensions",
+  "base_stage": 51,
+  "strength_score": 0
+},
   "objects": [],
   "name": "流竄的霸王",
   "briefing": "",

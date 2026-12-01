@@ -165,6 +165,12 @@ void AppCampaignAdapter::connect()
                 return std::nullopt;
             }
             auto restored = std::move(restoreResult).value();
+            auto eventStates = restored.events.try_restore_event_states(current.save_event_states());
+            if (!eventStates)
+            {
+                report_error(eventStates.error());
+                return std::nullopt;
+            }
             auto pending = std::make_shared<s2ne::Save::State>(std::move(inserted));
             return s2ne::Prologue::ArrivalTransaction{ std::move(restored.events), [this, pending]() noexcept
                 {

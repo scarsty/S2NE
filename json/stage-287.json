@@ -256,8 +256,8 @@
       "fixed": false
     },
     {
-      "x": 2,
-      "y": 79,
+      "x": 4,
+      "y": 78,
       "direction": 2,
       "role_id": 0,
       "fixed": false
@@ -285,7 +285,7 @@
     },
     {
       "x": 1,
-      "y": 77,
+      "y": 74,
       "direction": 2,
       "role_id": 0,
       "fixed": false

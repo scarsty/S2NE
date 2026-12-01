@@ -153,7 +153,7 @@
       "animation_action": 0,
       "first_turn": 1,
       "last_turn": 0,
-      "behavior": 8,
+      "behavior": 1,
       "hp": 4000,
       "max_hp": 4000,
       "equipment": [

@@ -554,6 +554,17 @@ auto Events::action_effect_code(const Unit& unit, const ActionRecord& action) co
     return action.fields[20];
 }
 
+auto Events::action_impact_sound(const Unit& unit, const ActionRecord& action) const -> unsigned
+{
+    const unsigned weapon = unit.equipment[0];
+    if (action.fields[0] >= 1 && action.fields[0] <= 7 && weapon)
+    {
+        const auto sound = items_.at(2 + size_t(weapon - 1) * 38 + 29);
+        if (sound) { return sound; }
+    }
+    return uint8_t(action.fields[21]);
+}
+
 auto Events::action_effect(const ActionRecord& action, int code) -> ActionEffect
 {
     constexpr std::array<unsigned, 9> resources{ 43, 59, 75, 91, 107, 123, 124, 125, 126 };
@@ -1960,7 +1971,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         if (source.contains("raw_operands") && source.at("raw_operands").is_object())
         {
             const auto& raw = source.at("raw_operands");
-            for (size_t operand = 0; operand < 4; ++operand)
+            for (size_t operand = 0; operand < operands.size(); ++operand)
             {
                 const auto key = "offset_" + std::to_string(operand == 0 ? 1 : operand * 2 + 1);
                 if (raw.contains(key) && raw.at(key).is_number_integer())

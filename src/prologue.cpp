@@ -328,13 +328,13 @@ auto Prologue::next_story_disappearance() -> void
         }
         auto role = std::find_if(events.units.begin(), events.units.end(), [&](const auto& u)
             {
-                return int(u.id) == id && !u.hostile();
+                return int(u.id) == id && !u.hostile() && (synchronous_death_active() || ((u.status_flags & 0xA0) == 0x80));
             });
         if (role == events.units.end())
         {
             role = std::find_if(events.units.begin(), events.units.end(), [&](const auto& u)
                 {
-                    return int(u.id) == id;
+                    return int(u.id) == id && (synchronous_death_active() || ((u.status_flags & 0xA0) == 0x80));
                 });
         }
         if (role == events.units.end())
@@ -360,7 +360,7 @@ auto Prologue::next_story_disappearance() -> void
                 report_error(make_error("Original455048 synchronous disappearance unavailable: " + disappearanceError));
                 return;
             }
-            campaign_blocker_ = "Original455048 disappearance unavailable for role " + std::to_string(id);
+            campaign_blocker_ = "Original455048 disappearance unavailable for role " + std::to_string(id) + ": " + disappearanceError;
             phase_ = Phase::campaign_blocked;
             return;
         }
@@ -1426,6 +1426,12 @@ auto Prologue::dispatch_original_flag_operations() -> bool
             continue;
         }
         int condition = events.event_word(i, 1), subject = events.event_word(i, 5);
+        if ((type == 12 && (condition == 10 || condition == 16)) || (type == 8 && (condition == 0 || condition == 4 || condition == 7)) || (type == 6 && condition == 1))
+        {
+            scripted_battle_return_ = phase_;
+            dispatch_story(true);
+            return true;
+        }
         if (type == 11 && condition == 8)
         {
             if (!begin_scripted_party_experience(i))
@@ -2708,7 +2714,7 @@ auto Prologue::begin_death_presentation(Events& source, size_t event, bool dryRu
     {
         return Result<bool>::failure(make_error("Unsupported synchronous presentation"));
     }
-    if (type == 12 && (condition <= 1 || condition == 22 || condition == 27 || condition == 28))
+    if ((type == 10 && condition == 0) || (type == 12 && (condition <= 1 || condition == 22 || condition == 27 || condition == 28)))
     {
         if (!campaign_scripted_roles_adapter_) { return Result<bool>::failure(make_error("Original461110 synchronous control adapter unavailable")); }
         if (dryRun) { return Result<bool>::success(true); }
@@ -3010,6 +3016,7 @@ auto Prologue::continue_synchronous_death() -> void
     phase_ = synchronous_death_phase_;
     battle_->lock_skill94_death(false);
     auto resume = std::move(synchronous_death_return_);
+    synchronous_death_return_ = {};
     resume();
 }
 
@@ -3734,7 +3741,10 @@ auto Prologue::enable_text_animation(unsigned delay) -> void
         return;
     }
     text_animation_ = true;
-    prepare();
+    if (phase_ == Phase::campaign_dialogue || phase_ == Phase::dialogue || phase_ == Phase::choice || phase_ == Phase::branch || phase_ == Phase::flag_dialogue)
+    {
+        prepare();
+    }
 }
 
 auto Prologue::text_revealing() const -> bool { return text_animation_ && (phase_ == Phase::campaign_dialogue || phase_ == Phase::dialogue || phase_ == Phase::branch || phase_ == Phase::flag_dialogue) && !pages_.empty() && revealed_glyphs_ < pages_.at(page_).size(); }
@@ -3907,6 +3917,7 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
                 }
             }
             auto publish = std::move(summon_publish_);
+            summon_publish_ = {};
             map_ = std::move(*summon_map_);
             summon_map_.reset();
             summon_roster_.clear();
@@ -4009,6 +4020,7 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         }
         if (!spell_transfer_publish_) { battle_->finish_teleport(); }
         auto publish = std::move(spell_transfer_publish_);
+        spell_transfer_publish_ = {};
         teleport_.reset();
         teleport_baseline_.reset();
         teleport_battle_baseline_.reset();
@@ -4100,6 +4112,7 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         if (map_.disappearance_finished())
         {
             auto commit = std::move(skill94_death_commit_);
+            skill94_death_commit_ = {};
             battle_->lock_skill94_death(false);
             commit();
         }

@@ -4,12 +4,12 @@
   "map_id": 46,
   "music": 19,
   "route": {
-    "interbattle_town_id": 46,
-    "next_stage": 247,
-    "alternate_stage": 0,
-    "mode": 1,
-    "fantasy_stage": 247
-  },
+  "interbattle_town_id": 46,
+  "next_stage": 264,
+  "alternate_stage": 0,
+  "mode": 1,
+  "fantasy_stage": 264
+},
   "units": [
     {
       "id": 1,
@@ -667,125 +667,125 @@
     "defeat": "白志超或娜塔莉雅陣亡。"
   },
   "events": [
-    {
-      "type": 1,
-      "completion_flag": 0,
-      "trigger": {
-        "kind": "turn",
-        "turn": 1
+  {
+    "type": 1,
+    "completion_flag": 0,
+    "trigger": {
+      "kind": "turn",
+      "turn": 1
+    },
+    "lines": [
+      {
+        "speaker": 6,
+        "name": "黛西",
+        "text": "這裡的駐兵不多，不像是戰略要地啊。"
       },
-      "lines": [
-        {
-          "speaker": 6,
-          "name": "黛西",
-          "text": "這裡的駐兵不多，不像是戰略要地啊。"
-        },
-        {
-          "speaker": 1,
-          "name": "娜塔莉雅",
-          "text": "....也許吧，我們自己不能大意就是了，這裡應該都是菁英部隊在把守著。"
-        },
-        {
-          "speaker": 11,
-          "name": "志超",
-          "text": "夥伴們，準備好了嗎？"
-        },
-        {
-          "speaker": 5,
-          "name": "古斯塔夫",
-          "text": "沒問題，可以動手了。"
-        }
-      ]
-    },
-    {
-      "type": 2,
-      "completion_flag": 15,
-      "lines": [
-        {
-          "speaker": 11,
-          "name": "志超",
-          "text": "搞定了，現在我們真的要炸水壩嗎？"
-        },
-        {
-          "speaker": 1,
-          "name": "娜塔莉雅",
-          "text": "....不，進攻這裡只是威嚇而已，目的是希望南方領能自行退去，如果真的炸水壩傷亡太慘重了。"
-        },
-        {
-          "speaker": 3,
-          "name": "泰普",
-          "text": "那....我們攻下這座水壩後接下來要做什麼？"
-        },
-        {
-          "speaker": 1,
-          "name": "娜塔莉雅",
-          "text": "下山，然後離開水壩。"
-        },
-        {
-          "speaker": 14,
-          "name": "飛霜",
-          "text": "什麼？"
-        },
-        {
-          "speaker": 11,
-          "name": "志超",
-          "text": "沒辦法....我們又不能真的蠻幹，下山去看看南方領的反應吧。"
-        }
-      ]
-    },
-    {
-      "type": 11,
-      "completion_flag": 0,
-      "condition": 12,
-      "raw_operands": {
-        "offset_3": 15,
-        "offset_5": 10,
-        "offset_7": 0,
-        "offset_9": 0
+      {
+        "speaker": 1,
+        "name": "娜塔莉雅",
+        "text": "....也許吧，我們自己不能大意就是了，這裡應該都是菁英部隊在把守著。"
       },
-      "raw_operands_semantics": "unconfirmed"
-    },
-    {
-      "type": 9,
-      "completion_flag": 13,
-      "condition": 7
-    },
-    {
-      "type": 10,
-      "completion_flag": 14,
-      "condition": 1,
-      "raw_operands": {
-        "offset_3": 13,
-        "offset_5": 286,
-        "offset_7": 0,
-        "offset_9": 0
+      {
+        "speaker": 11,
+        "name": "志超",
+        "text": "夥伴們，準備好了嗎？"
       },
-      "raw_operands_semantics": "unconfirmed",
-      "lines": [
-        {
-          "speaker": 1,
-          "name": "娜塔莉雅",
-          "text": "有個洞窟，看起來好深，有繩索嗎？"
-        },
-        {
-          "speaker": 11,
-          "name": "志超",
-          "text": "有啊，之前我們有撿到。"
-        }
-      ]
+      {
+        "speaker": 5,
+        "name": "古斯塔夫",
+        "text": "沒問題，可以動手了。"
+      }
+    ]
+  },
+  {
+    "type": 2,
+    "completion_flag": 15,
+    "lines": [
+      {
+        "speaker": 11,
+        "name": "志超",
+        "text": "搞定了，現在我們真的要炸水壩嗎？"
+      },
+      {
+        "speaker": 1,
+        "name": "娜塔莉雅",
+        "text": "....不，進攻這裡只是威嚇而已，目的是希望南方領能自行退去，如果真的炸水壩傷亡太慘重了。"
+      },
+      {
+        "speaker": 3,
+        "name": "泰普",
+        "text": "那....我們攻下這座水壩後接下來要做什麼？"
+      },
+      {
+        "speaker": 1,
+        "name": "娜塔莉雅",
+        "text": "下山，然後離開水壩。"
+      },
+      {
+        "speaker": 14,
+        "name": "飛霜",
+        "text": "什麼？"
+      },
+      {
+        "speaker": 11,
+        "name": "志超",
+        "text": "沒辦法....我們又不能真的蠻幹，下山去看看南方領的反應吧。"
+      }
+    ]
+  },
+  {
+    "type": 11,
+    "completion_flag": 0,
+    "condition": 12,
+    "raw_operands": {
+      "offset_3": 15,
+      "offset_5": 10,
+      "offset_7": 0,
+      "offset_9": 0
     },
-    {
-      "type": 9,
-      "completion_flag": 0,
-      "condition": 6,
-      "route_stage": 64,
-      "lines": [
-        {
-          "speaker": 1,
-          "name": "娜塔莉雅",
-          "text": "等會進去看看。"
-        }
-      ]
-    }
-  ]
+    "raw_operands_semantics": "unconfirmed"
+  },
+  {
+    "type": 9,
+    "completion_flag": 13,
+    "condition": 7
+  },
+  {
+    "type": 10,
+    "completion_flag": 14,
+    "condition": 1,
+    "raw_operands": {
+      "offset_3": 13,
+      "offset_5": 286,
+      "offset_7": 0,
+      "offset_9": 0
+    },
+    "raw_operands_semantics": "unconfirmed",
+    "lines": [
+      {
+        "speaker": 1,
+        "name": "娜塔莉雅",
+        "text": "有個洞窟，看起來好深，有繩索嗎？"
+      },
+      {
+        "speaker": 11,
+        "name": "志超",
+        "text": "有啊，之前我們有撿到。"
+      }
+    ]
+  },
+  {
+    "type": 9,
+    "completion_flag": 0,
+    "condition": 6,
+    "route_stage": 0,
+    "lines": [
+      {
+        "speaker": 1,
+        "name": "娜塔莉雅",
+        "text": "等會進去看看。"
+      }
+    ]
+  }
+]
 }

@@ -626,7 +626,11 @@ auto Initialization::try_sources(unsigned stage) const -> Result<std::vector<Sou
             const unsigned appearance = unsigned(source.bytes[16]) | (unsigned(source.bytes[17]) << 8);
             if (item.value("id", -1) == int(source.id()) && item.value("appearance", -1) == int(appearance))
             {
-                retained.push_back(source);
+                auto adjusted = source;
+                const int behavior = item.at("behavior").get<int>();
+                adjusted.bytes[49] = uint8_t(behavior);
+                adjusted.group = behavior == 2 || behavior == 3 || behavior == 8 || behavior == 9 || behavior == 10;
+                retained.push_back(adjusted);
                 ++index;
             }
         }
@@ -920,7 +924,7 @@ auto Initialization::try_learn_scripted_range(const Save::State& before, const E
                 }
                 if (!rules.learn_range(student, school, condition == 28 ? 1u : last, last))
                 {
-                    return Result<Save::State>::failure(make_error("Invalid original scripted learning range"));
+                    return Result<Save::State>::failure(make_error("Invalid original scripted learning range: school " + std::to_string(school) + " last " + std::to_string(last)));
                 }
                 for (unsigned g = 0; g < 11; ++g)
                 {

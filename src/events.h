@@ -158,6 +158,7 @@ public:
     unsigned action_proficiency(const Unit& unit, const ActionRecord& action) const;
     int action_accuracy_bonus(const Unit& unit, const ActionRecord& action) const;
     int action_effect_code(const Unit& unit, const ActionRecord& action) const;
+    unsigned action_impact_sound(const Unit& unit, const ActionRecord& action) const;
     struct ActionEffect
     {
         unsigned resource{}, mode{};

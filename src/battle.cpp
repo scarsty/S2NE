@@ -1876,6 +1876,7 @@ auto Battle::next_status_feedback(const std::vector<Events::Unit>& units) -> boo
         status_feedback_targets_.clear();
         status_feedback_cursor_ = 0;
         auto commit = std::move(status_feedback_commit_);
+        status_feedback_commit_ = {};
         commit();
     };
     if (status_feedback_blessing3_)
@@ -2141,6 +2142,7 @@ auto Battle::tick_combat_feedback(std::vector<Events::Unit>& units, unsigned mil
             feedback.phase = s2ne::Feedback::Phase::idle;
             curse33_feedback_ = skill94_feedback_ = skill94_feedback_presented_ = false;
             auto commit = std::move(skill94_feedback_commit_);
+            skill94_feedback_commit_ = {};
             commit();
             return;
         }
@@ -2165,6 +2167,7 @@ auto Battle::tick_combat_feedback(std::vector<Events::Unit>& units, unsigned mil
             feedback.phase = s2ne::Feedback::Phase::idle;
             skill94_feedback_ = false;
             auto commit = std::move(skill94_feedback_commit_);
+            skill94_feedback_commit_ = {};
             commit();
             return;
         }
@@ -4822,7 +4825,7 @@ auto Battle::end_turn(std::vector<Events::Unit>& units) -> void
     message_ = "Turn " + std::to_string(turn_) + "; enemy contact attacks " + std::to_string(responses) + "; Enter: finish side";
 }
 
-auto Battle::present_attack(const std::vector<Events::Unit>& units, size_t index, const Events::ActionRecord* chosen) -> void
+auto Battle::present_attack(const std::vector<Events::Unit>& units, size_t index, const Events::ActionRecord* chosen, bool hit) -> void
 {
     if (!movement_animation_enabled_ || !hostile_resources_)
     {
@@ -4889,7 +4892,7 @@ auto Battle::present_attack(const std::vector<Events::Unit>& units, size_t index
         attack_animation_ = true;
         if (effect_audio_)
         {
-            int sound = original_action_pose_sound(action.fields);
+            int sound = hit ? original_action_pose_sound(action.fields) : 111;
             if (sound > 0) { effect_audio_(unsigned(sound), 0); }
         }
         return;
@@ -5249,7 +5252,11 @@ auto Battle::advance_physical_exchange(std::vector<Events::Unit>& units) -> void
             if (present_group)
             {
                 exchange.group_presented = true;
-                present_attack(units, actor, &action);
+                const bool hit = std::any_of(steps.begin(), steps.end(), [](const auto& entry)
+                    {
+                        return entry.damage > 0;
+                    });
+                present_attack(units, actor, &action, hit);
                 if (std::any_of(steps.begin(), steps.end(), [](const auto& entry)
                         {
                             return entry.consecutive;
@@ -5284,11 +5291,7 @@ auto Battle::advance_physical_exchange(std::vector<Events::Unit>& units) -> void
                 damage = step.damage;
             }
             const auto& soundRecord = step.reverse ? *step.context.counter : step.context.action;
-            physical_sound_ = 111;
-            if (damage > 0)
-            {
-                physical_sound_ = int(int16_t(uint16_t(uint8_t(soundRecord.fields[15])) | uint16_t(uint8_t(soundRecord.fields[16])) << 8));
-            }
+            physical_sound_ = int(hostile_resources_->action_impact_sound(units[actor], soundRecord));
             physical_feedback(units, actor, target, damage, damage == 0);
             if (movement_animation_enabled_ || !physical_exchange_ || physical_exchange_->death) { return; }
             continue;

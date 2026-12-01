@@ -739,13 +739,101 @@
     }
   ],
   "player_party": [],
-  "deployment": [],
-  "deployment_rules": {
-    "mandatory_role_ids": [],
-    "source": "original deployment flow; not inferred from fixed slot flag",
-    "base_stage": 57,
-    "strength_score": 0
+  "deployment": [
+  {
+    "direction": 2,
+    "y": 84,
+    "fixed": false,
+    "x": 12,
+    "role_id": 0
   },
+  {
+    "direction": 2,
+    "y": 83,
+    "fixed": false,
+    "x": 12,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 84,
+    "fixed": false,
+    "x": 11,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 84,
+    "fixed": false,
+    "x": 13,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 85,
+    "fixed": false,
+    "x": 12,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 82,
+    "fixed": false,
+    "x": 12,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 83,
+    "fixed": false,
+    "x": 11,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 83,
+    "fixed": false,
+    "x": 13,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 84,
+    "fixed": false,
+    "x": 10,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 84,
+    "fixed": false,
+    "x": 14,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 85,
+    "fixed": false,
+    "x": 11,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 85,
+    "fixed": false,
+    "x": 13,
+    "role_id": 0
+  }
+],
+  "deployment_rules": {
+  "mandatory_role_ids": [
+    11,
+    1
+  ],
+  "source": "12 distinct engine-validated cells; original slots retained with nearby extensions",
+  "base_stage": 57,
+  "strength_score": 0
+},
   "objects": [],
   "name": "內鬨",
   "briefing": "",

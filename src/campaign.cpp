@@ -124,6 +124,27 @@ auto Campaign::try_stage(unsigned id) const -> Result<Stage>
         stage.id = id;
         stage.next = route.at("next_stage").get<unsigned>();
         stage.mode = route.at("mode").get<unsigned>();
+        if (json.contains("victory_conditions"))
+        {
+            const auto& conditions = json.at("victory_conditions");
+            if (!conditions.is_array() || conditions.size() != 1 || !conditions[0].is_number_integer() || conditions[0].get<int>() != 0)
+            {
+                return Result<Stage>::failure(make_error("Invalid third-route victory conditions: " + path_utf8(json_path)));
+            }
+            stage.victory[0] = { 0 };
+            stage.victory[1].clear();
+        }
+        if (json.contains("defeat_conditions"))
+        {
+            const auto& conditions = json.at("defeat_conditions");
+            if (!conditions.is_array() || conditions.empty()) { return Result<Stage>::failure(make_error("Invalid third-route defeat conditions: " + path_utf8(json_path))); }
+            stage.defeat.clear();
+            for (const auto& condition : conditions)
+            {
+                if (!condition.is_number_integer() || condition.get<int>() < 1 || condition.get<int>() > 43) { return Result<Stage>::failure(make_error("Invalid third-route defeat role: " + path_utf8(json_path))); }
+                stage.defeat.push_back(condition.get<int>());
+            }
+        }
         return Result<Stage>::success(std::move(stage));
     }
     const unsigned source_id = original_stage_id(id);
@@ -576,7 +597,7 @@ auto Campaign::evaluate(const Stage& s, std::span<const Events::Unit> allies,
         }
         return {};
     }
-    if (rt.turn > 99 || rt.forced_defeat)
+    if (rt.turn > 99 || (rt.forced_defeat && s.id < 201))
     {
         return { Outcome::defeat, 0 };
     }
@@ -587,7 +608,7 @@ auto Campaign::evaluate(const Stage& s, std::span<const Events::Unit> allies,
             return { Outcome::defeat, 0 };
         }
     }
-    if (rt.forced_victory)
+    if (rt.forced_victory && s.id < 201)
     {
         return { Outcome::victory, 0 };
     }

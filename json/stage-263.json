@@ -4,12 +4,12 @@
   "map_id": 63,
   "music": 10,
   "route": {
-    "interbattle_town_id": 63,
-    "next_stage": 264,
-    "alternate_stage": 0,
-    "mode": 1,
-    "fantasy_stage": 264
-  },
+  "interbattle_town_id": 63,
+  "next_stage": 303,
+  "alternate_stage": 0,
+  "mode": 1,
+  "fantasy_stage": 303
+},
   "units": [
     {
       "id": 48,
@@ -224,76 +224,100 @@
     }
   ],
   "deployment": [
-    {
-      "x": 2,
-      "y": 82,
-      "direction": 2,
-      "role_id": 11,
-      "fixed": false
-    },
-    {
-      "x": 1,
-      "y": 83,
-      "direction": 2,
-      "role_id": 14,
-      "fixed": false
-    },
-    {
-      "x": 2,
-      "y": 79,
-      "direction": 2,
-      "role_id": 15,
-      "fixed": false
-    },
-    {
-      "x": 3,
-      "y": 84,
-      "direction": 2,
-      "role_id": 13,
-      "fixed": false
-    },
-    {
-      "x": 3,
-      "y": 81,
-      "direction": 2,
-      "role_id": 18,
-      "fixed": false
-    },
-    {
-      "x": 3,
-      "y": 86,
-      "direction": 2,
-      "role_id": 31,
-      "fixed": false
-    },
-    {
-      "x": 4,
-      "y": 83,
-      "direction": 2,
-      "role_id": 34,
-      "fixed": false
-    },
-    {
-      "x": 2,
-      "y": 87,
-      "direction": 2,
-      "role_id": 16,
-      "fixed": false
-    },
-    {
-      "x": 1,
-      "y": 85,
-      "direction": 2,
-      "role_id": 17,
-      "fixed": false
-    }
-  ],
-  "deployment_rules": {
-    "mandatory_role_ids": [],
-    "source": "original deployment flow; not inferred from fixed slot flag",
-    "base_stage": 63,
-    "strength_score": 0
+  {
+    "x": 2,
+    "y": 82,
+    "direction": 2,
+    "role_id": 11,
+    "fixed": false
   },
+  {
+    "x": 1,
+    "y": 83,
+    "direction": 2,
+    "role_id": 14,
+    "fixed": false
+  },
+  {
+    "x": 2,
+    "y": 79,
+    "direction": 2,
+    "role_id": 15,
+    "fixed": false
+  },
+  {
+    "x": 3,
+    "y": 84,
+    "direction": 2,
+    "role_id": 13,
+    "fixed": false
+  },
+  {
+    "x": 3,
+    "y": 81,
+    "direction": 2,
+    "role_id": 18,
+    "fixed": false
+  },
+  {
+    "x": 3,
+    "y": 86,
+    "direction": 2,
+    "role_id": 31,
+    "fixed": false
+  },
+  {
+    "x": 4,
+    "y": 83,
+    "direction": 2,
+    "role_id": 34,
+    "fixed": false
+  },
+  {
+    "x": 2,
+    "y": 87,
+    "direction": 2,
+    "role_id": 16,
+    "fixed": false
+  },
+  {
+    "x": 1,
+    "y": 85,
+    "direction": 2,
+    "role_id": 17,
+    "fixed": false
+  },
+  {
+    "direction": 2,
+    "y": 78,
+    "fixed": false,
+    "x": 2,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 79,
+    "fixed": false,
+    "x": 1,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 79,
+    "fixed": false,
+    "x": 3,
+    "role_id": 0
+  }
+],
+  "deployment_rules": {
+  "mandatory_role_ids": [
+    11,
+    1
+  ],
+  "source": "12 distinct engine-validated cells; original slots retained with nearby extensions",
+  "base_stage": 63,
+  "strength_score": 0
+},
   "objects": [],
   "name": "女妖之塔",
   "briefing": "",

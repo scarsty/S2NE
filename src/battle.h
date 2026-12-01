@@ -604,7 +604,7 @@ public:
     void reset_side(std::vector<Events::Unit>& units, bool hostile);
     // Legacy contact-only test interface; production uses tick_hostile_actions.
     void end_turn(std::vector<Events::Unit>& units);
-    void present_attack(const std::vector<Events::Unit>& units, size_t index, const Events::ActionRecord* chosen = nullptr);
+    void present_attack(const std::vector<Events::Unit>& units, size_t index, const Events::ActionRecord* chosen = nullptr, bool hit = true);
     bool attack(std::vector<Events::Unit>& units, size_t a, size_t b, int slot = -1);
     void physical_feedback(std::vector<Events::Unit>& units, size_t a, size_t b, int damage, bool miss = false);
     int draw_forward_damage(const std::vector<Events::Unit>& units, size_t a, size_t b, const Events::ActionRecord& action, int attack_style, int* reverse_tactics = nullptr);

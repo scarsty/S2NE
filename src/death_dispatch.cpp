@@ -49,7 +49,7 @@ auto DeathDispatch::Stack::finish_choice(Events& e, unsigned selected) -> Result
 
 auto DeathDispatch::Stack::presentation_supported(unsigned type, unsigned condition) -> bool
 {
-    return (type == 12 && (condition <= 1 || condition == 10 || condition == 16 || condition == 22 || condition == 27 || condition == 28)) || (type == 7 && condition == 0) || (type == 6 && condition <= 1) || (type == 8 && (condition == 0 || condition == 2 || condition == 4)) || (type == 11 && condition == 7);
+    return (type == 10 && condition == 0) || (type == 12 && (condition <= 1 || condition == 10 || condition == 16 || condition == 22 || condition == 27 || condition == 28)) || (type == 7 && condition == 0) || (type == 6 && condition <= 1) || (type == 8 && (condition == 0 || condition == 2 || condition == 4)) || (type == 11 && condition == 7);
 }
 
 auto DeathDispatch::Stack::presentation_pending() const -> bool { return presentation_pending_; }

@@ -4,12 +4,12 @@
   "map_id": 61,
   "music": 32,
   "route": {
-    "interbattle_town_id": 61,
-    "next_stage": 262,
-    "alternate_stage": 0,
-    "mode": 1,
-    "fantasy_stage": 262
-  },
+  "interbattle_town_id": 61,
+  "next_stage": 0,
+  "alternate_stage": 0,
+  "mode": 1,
+  "fantasy_stage": 0
+},
   "units": [
     {
       "id": 20,
@@ -653,91 +653,91 @@
     }
   ],
   "deployment": [
-    {
-      "x": 11,
-      "y": 84,
-      "direction": 3,
-      "role_id": 11,
-      "fixed": true
-    },
-    {
-      "x": 8,
-      "y": 84,
-      "direction": 2,
-      "role_id": 1,
-      "fixed": true
-    },
-    {
-      "x": 6,
-      "y": 81,
-      "direction": 2,
-      "role_id": 14,
-      "fixed": false
-    },
-    {
-      "x": 9,
-      "y": 87,
-      "direction": 2,
-      "role_id": 15,
-      "fixed": false
-    },
-    {
-      "x": 9,
-      "y": 75,
-      "direction": 0,
-      "role_id": 13,
-      "fixed": false
-    },
-    {
-      "x": 11,
-      "y": 78,
-      "direction": 0,
-      "role_id": 2,
-      "fixed": false
-    },
-    {
-      "x": 12,
-      "y": 81,
-      "direction": 0,
-      "role_id": 3,
-      "fixed": false
-    },
-    {
-      "x": 21,
-      "y": 84,
-      "direction": 3,
-      "role_id": 4,
-      "fixed": false
-    },
-    {
-      "x": 10,
-      "y": 84,
-      "direction": 3,
-      "role_id": 0,
-      "fixed": false
-    },
-    {
-      "x": 11,
-      "y": 83,
-      "direction": 3,
-      "role_id": 0,
-      "fixed": false
-    },
-    {
-      "x": 11,
-      "y": 85,
-      "direction": 3,
-      "role_id": 0,
-      "fixed": false
-    },
-    {
-      "x": 12,
-      "y": 84,
-      "direction": 3,
-      "role_id": 0,
-      "fixed": false
-    }
-  ],
+  {
+    "x": 11,
+    "y": 84,
+    "direction": 3,
+    "role_id": 11,
+    "fixed": true
+  },
+  {
+    "x": 8,
+    "y": 84,
+    "direction": 2,
+    "role_id": 1,
+    "fixed": true
+  },
+  {
+    "x": 6,
+    "y": 81,
+    "direction": 2,
+    "role_id": 14,
+    "fixed": false
+  },
+  {
+    "x": 9,
+    "y": 87,
+    "direction": 2,
+    "role_id": 15,
+    "fixed": false
+  },
+  {
+    "x": 9,
+    "y": 75,
+    "direction": 0,
+    "role_id": 13,
+    "fixed": false
+  },
+  {
+    "x": 11,
+    "y": 78,
+    "direction": 0,
+    "role_id": 2,
+    "fixed": false
+  },
+  {
+    "x": 12,
+    "y": 81,
+    "direction": 0,
+    "role_id": 3,
+    "fixed": false
+  },
+  {
+    "x": 21,
+    "y": 84,
+    "direction": 3,
+    "role_id": 4,
+    "fixed": false
+  },
+  {
+    "x": 10,
+    "y": 84,
+    "direction": 3,
+    "role_id": 0,
+    "fixed": false
+  },
+  {
+    "x": 11,
+    "y": 83,
+    "direction": 3,
+    "role_id": 0,
+    "fixed": false
+  },
+  {
+    "x": 10,
+    "y": 85,
+    "direction": 3,
+    "role_id": 0,
+    "fixed": false
+  },
+  {
+    "x": 11,
+    "y": 82,
+    "direction": 3,
+    "role_id": 0,
+    "fixed": false
+  }
+],
   "deployment_rules": {
     "mandatory_role_ids": [
       11,

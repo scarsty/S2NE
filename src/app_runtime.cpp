@@ -767,7 +767,7 @@ int s2ne::run_application(int argc, char** argv)
                 }
                 if (prologue->battle_selected() >= 0) { skillMenu->draw(image, prologue->events.units.at(size_t(prologue->battle_selected())), &canvas); }
             }
-            if (!battleMenu && !battleReports && prologue->has_battle() && (prologue->battle_selected() >= 0 || prologue->battle().ai_skill_actor()))
+            if (!battleMenu && !battleReports && prologue->in_battle() && (prologue->battle_selected() >= 0 || prologue->battle().ai_skill_actor()))
             {
                 const size_t panelActor = prologue->battle().ai_skill_actor().value_or(size_t(prologue->battle_selected()));
                 const auto& actor = prologue->events.units.at(panelActor);
@@ -1149,6 +1149,7 @@ int s2ne::run_application(int argc, char** argv)
             spiritSightIndices.clear();
             prologue->spirit_sight_pending = false;
             auto commit = std::move(spiritSightCommit);
+            spiritSightCommit = {};
             if (commit) { commit(); }
             showPrologue();
             return true;
@@ -2740,7 +2741,9 @@ int s2ne::run_application(int argc, char** argv)
                             if (!request->contains("index") || !request->at("index").is_number_integer()) { throw std::runtime_error("command_select requires integer index"); }
                             const int index = request->at("index").get<int>();
                             if (index < 0 || index >= 6 || !prologue->battle().command_available(prologue->events.units, index)) { throw std::runtime_error("command is disabled by original rules"); }
-                            while (prologue->battle().command_index() != index) { prologue->battle().cycle_command(index > prologue->battle().command_index() ? 1 : -1); }
+                            prologue->battle().refresh_command_availability(prologue->events.units);
+                            for (unsigned step = 0; step < 6 && prologue->battle().command_index() != index; ++step) { prologue->battle().cycle_command(1); }
+                            if (prologue->battle().command_index() != index) { throw std::runtime_error("command selection could not reach requested command"); }
                             if (!prologue->battle().activate(prologue->events.units)) { throw std::runtime_error("original command activation rejected"); }
                             response["semantic"] = "command_select";
                             response["index"] = index;
@@ -3043,6 +3046,7 @@ int s2ne::run_application(int argc, char** argv)
                             std::vector<unsigned> targets;
                             if (status_skill == 78 || (DamageRecords::find(status_skill) && DamageRecords::find(status_skill)->dispatch == 9))
                             {
+                                skillMenu->set_area_camera(prologue->camera());
                                 const auto& actor = prologue->events.units.at(performer);
                                 const auto& center = prologue->events.units.at(*pendingSkillTarget);
                                 for (auto i : skillMenu->collect_targets(actor, center, prologue->events.units, prologue->battle_turn(), [&](int x, int y)

@@ -4,12 +4,12 @@
   "map_id": 33,
   "music": 11,
   "route": {
-    "interbattle_town_id": 33,
-    "next_stage": 303,
-    "alternate_stage": 0,
-    "mode": 1,
-    "fantasy_stage": 303
-  },
+  "interbattle_town_id": 33,
+  "next_stage": 263,
+  "alternate_stage": 0,
+  "mode": 1,
+  "fantasy_stage": 263
+},
   "units": [
     {
       "id": 39,

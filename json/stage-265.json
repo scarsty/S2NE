@@ -4,12 +4,12 @@
   "map_id": 65,
   "music": 6,
   "route": {
-    "interbattle_town_id": 65,
-    "next_stage": 266,
-    "alternate_stage": 0,
-    "mode": 1,
-    "fantasy_stage": 266
-  },
+  "interbattle_town_id": 65,
+  "next_stage": 306,
+  "alternate_stage": 0,
+  "mode": 1,
+  "fantasy_stage": 306
+},
   "units": [
     {
       "id": 28,
@@ -444,76 +444,100 @@
     }
   ],
   "deployment": [
-    {
-      "x": 3,
-      "y": 62,
-      "direction": 2,
-      "role_id": 11,
-      "fixed": false
-    },
-    {
-      "x": 4,
-      "y": 64,
-      "direction": 2,
-      "role_id": 14,
-      "fixed": false
-    },
-    {
-      "x": 2,
-      "y": 68,
-      "direction": 2,
-      "role_id": 15,
-      "fixed": false
-    },
-    {
-      "x": 3,
-      "y": 64,
-      "direction": 2,
-      "role_id": 13,
-      "fixed": false
-    },
-    {
-      "x": 1,
-      "y": 64,
-      "direction": 2,
-      "role_id": 18,
-      "fixed": false
-    },
-    {
-      "x": 2,
-      "y": 66,
-      "direction": 2,
-      "role_id": 31,
-      "fixed": false
-    },
-    {
-      "x": 2,
-      "y": 64,
-      "direction": 2,
-      "role_id": 34,
-      "fixed": false
-    },
-    {
-      "x": 1,
-      "y": 66,
-      "direction": 2,
-      "role_id": 16,
-      "fixed": false
-    },
-    {
-      "x": 3,
-      "y": 66,
-      "direction": 2,
-      "role_id": 17,
-      "fixed": false
-    }
-  ],
-  "deployment_rules": {
-    "mandatory_role_ids": [],
-    "source": "original deployment flow; not inferred from fixed slot flag",
-    "base_stage": 65,
-    "strength_score": 0
+  {
+    "x": 3,
+    "y": 62,
+    "direction": 2,
+    "role_id": 11,
+    "fixed": false
   },
+  {
+    "x": 4,
+    "y": 64,
+    "direction": 2,
+    "role_id": 14,
+    "fixed": false
+  },
+  {
+    "x": 2,
+    "y": 68,
+    "direction": 2,
+    "role_id": 15,
+    "fixed": false
+  },
+  {
+    "x": 3,
+    "y": 64,
+    "direction": 2,
+    "role_id": 13,
+    "fixed": false
+  },
+  {
+    "x": 1,
+    "y": 64,
+    "direction": 2,
+    "role_id": 18,
+    "fixed": false
+  },
+  {
+    "x": 2,
+    "y": 66,
+    "direction": 2,
+    "role_id": 31,
+    "fixed": false
+  },
+  {
+    "x": 2,
+    "y": 64,
+    "direction": 2,
+    "role_id": 34,
+    "fixed": false
+  },
+  {
+    "x": 1,
+    "y": 66,
+    "direction": 2,
+    "role_id": 16,
+    "fixed": false
+  },
+  {
+    "x": 3,
+    "y": 66,
+    "direction": 2,
+    "role_id": 17,
+    "fixed": false
+  },
+  {
+    "direction": 2,
+    "y": 61,
+    "fixed": false,
+    "x": 3,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 62,
+    "fixed": false,
+    "x": 2,
+    "role_id": 0
+  },
+  {
+    "direction": 2,
+    "y": 62,
+    "fixed": false,
+    "x": 4,
+    "role_id": 0
+  }
+],
+  "deployment_rules": {
+  "mandatory_role_ids": [
+    11,
+    1
+  ],
+  "source": "12 distinct engine-validated cells; original slots retained with nearby extensions",
+  "base_stage": 65,
+  "strength_score": 0
+},
   "objects": [],
   "name": "龍穴",
   "briefing": "",
