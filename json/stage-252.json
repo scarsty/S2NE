@@ -1,4 +1,6 @@
 {
+  "defeat_conditions": [11, 1],
+  "victory_conditions": [0],
   "map_id": 52,
   "music": 11,
   "route": {
@@ -296,8 +298,8 @@
   "name": "落魄的元帥",
   "briefing": "",
   "objectives": {
-    "victory": "1.擊殺貝洛元帥。",
-    "defeat": "白志超陣亡。"
+    "victory": "消滅所有敵軍。",
+    "defeat": "白志超或娜塔莉雅陣亡。"
   },
   "events": [
     {

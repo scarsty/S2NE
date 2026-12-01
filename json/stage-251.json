@@ -1,4 +1,6 @@
 {
+  "defeat_conditions": [11, 1],
+  "victory_conditions": [0],
   "map_id": 51,
   "music": 9,
   "route": {
@@ -220,8 +222,8 @@
   "name": "流竄的霸王",
   "briefing": "",
   "objectives": {
-    "victory": "1.夏普離去或返回大營。",
-    "defeat": "白志超陣亡。"
+    "victory": "消滅所有敵軍。",
+    "defeat": "白志超或娜塔莉雅陣亡。"
   },
   "events": [
     {

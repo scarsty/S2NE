@@ -1,4 +1,6 @@
 {
+  "defeat_conditions": [11, 1],
+  "victory_conditions": [0],
   "map_id": 76,
   "music": 6,
   "route": {

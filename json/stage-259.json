@@ -1,4 +1,6 @@
 {
+  "defeat_conditions": [11, 1],
+  "victory_conditions": [0],
   "map_id": 59,
   "music": 8,
   "route": {
@@ -590,8 +592,8 @@
   "name": "奚族聖地",
   "briefing": "",
   "objectives": {
-    "victory": "1.打敗大魔導師西碧拉。",
-    "defeat": "白志超陣亡或娜塔莉雅陣亡。"
+    "victory": "消滅所有敵軍。",
+    "defeat": "白志超或娜塔莉雅陣亡。"
   },
   "events": [
     {

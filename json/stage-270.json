@@ -1,4 +1,6 @@
 {
+  "defeat_conditions": [11, 1],
+  "victory_conditions": [0],
   "map_id": 26,
   "music": 1,
   "route": {
@@ -77,8 +79,8 @@
   "name": "未拼場景關",
   "briefing": "",
   "objectives": {
-    "victory": "1.無。",
-    "defeat": "白志超陣亡。"
+    "victory": "消滅所有敵軍。",
+    "defeat": "白志超或娜塔莉雅陣亡。"
   },
   "events": []
 }
