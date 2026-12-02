@@ -692,7 +692,7 @@ auto Map::try_movement_effect(unsigned movement_class, unsigned frame, unsigned 
     {
         return Result<std::vector<uint8_t>>::failure(make_error("45CADA effect requires movement class4/5"));
     }
-    auto resources = DiscResources(root_).try_dat_entry(disc_, 5);
+    auto resources = DiscResources(effect_resource_root_).try_dat_entry(disc_, 5);
     if (!resources) { return Result<std::vector<uint8_t>>::failure(resources.error()); }
     const auto& data = resources.value();
     ResourceReader reader(data);
@@ -746,7 +746,7 @@ auto Map::try_compose_reaction(unsigned w, unsigned h, std::span<const uint8_t> 
 {
     if (reaction_foot_mask_.empty())
     {
-        auto loaded = DiscResources(root_).try_dat_entry(disc_, 5);
+        auto loaded = DiscResources(effect_resource_root_).try_dat_entry(disc_, 5);
         if (!loaded) { return Result<std::vector<uint8_t>>::failure(loaded.error()); }
         auto dat = std::move(loaded).value();
         size_t base = 0;
@@ -785,10 +785,100 @@ auto Map::set_resource_domain(Disc disc) -> void
     }
 }
 
+auto Map::try_import_resources(const std::filesystem::path& directory, const std::filesystem::path& interface_root) -> Result<Map>
+{
+    auto archive = read_resource(directory / "map-resources.prg");
+    auto palette = read_resource(directory / "map-resources.pal");
+    auto names = read_resource(directory / "terrain-names.bin");
+    if (!archive) { return Result<Map>::failure(archive.error()); }
+    if (!palette) { return Result<Map>::failure(palette.error()); }
+    if (!names) { return Result<Map>::failure(names.error()); }
+    std::ifstream input(directory / "terrain.json");
+    if (!input) { return Result<Map>::failure(make_error("Cannot open imported map terrain directory")); }
+    const auto terrain = nlohmann::json::parse(input, nullptr, false);
+    if (terrain.is_discarded() || !terrain.is_object()) { return Result<Map>::failure(make_error("Invalid imported map terrain directory")); }
+    std::array<unsigned, 2> columns{};
+    for (size_t i = 0; i < columns.size(); ++i)
+    {
+        const char* key = i == 0 ? "ground_columns" : "object_columns";
+        if (!terrain.contains(key) || !terrain.at(key).is_number_unsigned() || terrain.at(key).get<uint64_t>() > 65535)
+        {
+            return Result<Map>::failure(make_error("Invalid imported map terrain names"));
+        }
+        columns[i] = terrain.at(key).get<unsigned>();
+    }
+    if (names.value().size() != size_t(columns[0] + columns[1]) * 11) { return Result<Map>::failure(make_error("Truncated imported map terrain names")); }
+    Map result;
+    result.root_ = interface_root;
+    result.effect_resource_root_ = interface_root;
+    result.prg_ = SharedBytes(std::move(archive).value());
+    result.pal_ = SharedBytes(std::move(palette).value());
+    ResourceReader p(result.pal_), r(result.prg_);
+    if (!p.extent(0, 1384)) { return Result<Map>::failure(p.error()); }
+    for (unsigned group = 1; group <= 8; ++group)
+    {
+        const unsigned offset = p.number(1320 + size_t(group - 1) * 8, 4);
+        const unsigned length = p.number(1324 + size_t(group - 1) * 8, 4);
+        if (offset < 9 + group || length < 9 + group || !r.extent(offset - 9 - group, length - 9 - group))
+        {
+            return Result<Map>::failure(make_error("Invalid imported map archive extent"));
+        }
+        const size_t base = offset - 9 - group, size = length - 9 - group;
+        if (size < 2) { return Result<Map>::failure(make_error("Truncated imported map archive")); }
+        const unsigned count = r.number(base);
+        if (group == 1)
+        {
+            if (size < 2 + size_t(count) * 208) { return Result<Map>::failure(make_error("Truncated imported map animation table")); }
+        }
+        else if (group == 7)
+        {
+            if (size < 6 || size < 6 + size_t(count + r.number(base + 2) + r.number(base + 4)) * 2)
+            {
+                return Result<Map>::failure(make_error("Truncated imported map attribute table"));
+            }
+        }
+        else
+        {
+            const size_t stride = group == 2 ? 7 : 8;
+            if (size < 2 + size_t(count) * stride) { return Result<Map>::failure(make_error("Truncated imported map image directory")); }
+            for (unsigned i = 0; i < count; ++i)
+            {
+                const size_t entry = base + 2 + size_t(i) * stride;
+                const size_t at = r.number(entry, 4), bytes = r.number(entry + 4, group == 2 ? 2 : 4);
+                if (at > size || bytes > size - at) { return Result<Map>::failure(make_error("Invalid imported map image extent")); }
+                if (group >= 3 && group <= 5)
+                {
+                    if (bytes < 4) { return Result<Map>::failure(make_error("Truncated imported map image")); }
+                    const size_t width = r.number(base + at) + 1, height = r.number(base + at + 2) + 1;
+                    if (width > 8192 || height > 8192 || width * height > bytes - 4)
+                    {
+                        return Result<Map>::failure(make_error("Invalid imported map image geometry"));
+                    }
+                }
+            }
+        }
+    }
+    const size_t attributes = result.group(7);
+    const unsigned grounds = r.number(attributes), objects = r.number(attributes + 2), scenery = r.number(attributes + 4);
+    for (unsigned i = 0; i < objects; ++i) { result.object_attributes_.push_back(r.number(attributes + 6 + size_t(grounds + i) * 2)); }
+    for (unsigned i = 0; i < scenery; ++i) { result.scenery_attributes_.push_back(r.number(attributes + 6 + size_t(grounds + objects + i) * 2)); }
+    result.terrain_ground_names_ = columns[0];
+    result.terrain_object_names_ = columns[1];
+    result.terrain_names_ = std::move(names).value();
+    result.palette_ = std::make_shared<const Palette>(result.pal_);
+    for (unsigned color = 0; color < 256; ++color)
+    {
+        result.object_shadows_[0][color] = result.palette_->map(6, color);
+        result.object_shadows_[1][color] = result.palette_->map(4, color);
+    }
+    return Result<Map>::success(std::move(result));
+}
+
 auto Map::create(const std::filesystem::path& root, Disc disc) -> Result<Map>
 {
     Map result;
     result.root_ = root;
+    result.effect_resource_root_ = root;
     result.disc_ = disc;
     auto prg = read_shared_resource(root / "SUPERSP.PRG");
     auto pal = read_shared_resource(root / "SUPERSP.PAL");
@@ -2103,7 +2193,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
                 auto& foot = invisibility_feet_[special ? 1 : 0];
                 if (foot.empty())
                 {
-                    auto resources = DiscResources(root_).try_dat_entry(disc_, 5);
+                    auto resources = DiscResources(effect_resource_root_).try_dat_entry(disc_, 5);
                     if (!resources) { return Result<bool>::failure(resources.error()); }
                     const auto& bytes = resources.value();
                     ResourceReader reader(bytes);
@@ -2185,7 +2275,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
             auto& foot = invisibility_feet_[special ? 1 : 0];
             if (foot.empty())
             {
-                auto resources = DiscResources(root_).try_dat_entry(disc_, 5);
+                auto resources = DiscResources(effect_resource_root_).try_dat_entry(disc_, 5);
                 if (!resources) { return Result<bool>::failure(resources.error()); }
                 const auto& data = resources.value();
                 ResourceReader reader(data);

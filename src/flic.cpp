@@ -30,7 +30,7 @@ auto Flic::put(int x, int y, uint8_t value) -> void
 {
     if (x < 0 || y < 0 || x >= width || y >= height)
     {
-        reject("Invalid FLIC pixel position");
+        reject("Invalid FLIC pixel position frame=" + std::to_string(frame) + " chunk=" + std::to_string(chunk_type_) + " x=" + std::to_string(x) + " y=" + std::to_string(y));
         return;
     }
     pixels[size_t(y) * width + x] = value;
@@ -45,18 +45,20 @@ auto Flic::create(std::vector<uint8_t> bytes) -> Result<Flic>
     {
         return Result<Flic>::failure(reader.error());
     }
-    if (reader.number(4) != 0xAF12)
+    const unsigned type = reader.number(4);
+    if (type != 0xAF12 && type != 0xAF11)
     {
         return Result<Flic>::failure(make_error("Unsupported FLIC type"));
     }
     result.frames = reader.number(6);
     result.width = reader.number(8);
     result.height = reader.number(10);
-    if (reader.number(12) != 8 || result.width != 640 || result.height < 1 || result.height > 480 || !result.frames)
+    if (reader.number(12) != 8 || result.width < 1 || result.width > 640 || result.height < 1 || result.height > 480 || !result.frames)
     {
         return Result<Flic>::failure(make_error("Unsupported FLIC dimensions"));
     }
     result.delay = reader.number(16, 4);
+    if (type == 0xAF11) { result.delay = (reader.number(16) * 1000 + 35) / 70; }
     if (!result.delay || result.delay > 1000)
     {
         return Result<Flic>::failure(make_error("Invalid FLIC frame delay"));
@@ -73,7 +75,7 @@ auto Flic::create(std::vector<uint8_t> bytes) -> Result<Flic>
 
 auto Flic::try_from_disc(const std::filesystem::path& root, unsigned id, Disc disc) -> Result<Flic>
 {
-    if (id < 21 || id > 25)
+    if ((!dr_resources && (id < 21 || id > 25)) || (dr_resources && (id < 9 || id > 23)))
     {
         return Result<Flic>::failure(make_error("Invalid original movie resource ID"));
     }
@@ -308,6 +310,42 @@ auto Flic::decode_next(std::vector<uint8_t>& rgba) -> Result<bool>
                 --lines;
             }
         }
+        else if (type == 12)
+        {
+            unsigned y = word(), lines = word();
+            if (y > unsigned(height) || lines > unsigned(height) - y)
+            {
+                return Result<bool>::failure(make_error("Invalid FLIC LC rows"));
+            }
+            for (unsigned row = 0; row < lines && !error_; ++row)
+            {
+                unsigned packets = byte();
+                int x = 0;
+                for (unsigned packet = 0; packet < packets && !error_; ++packet)
+                {
+                    x += byte();
+                    int count = int8_t(byte());
+                    auto write = [&](uint8_t ink)
+                    {
+                        const size_t destination = size_t(y + row) * width + unsigned(x++);
+                        if (destination >= pixels.size()) { reject("Invalid FLIC LC destination"); }
+                        else
+                        {
+                            pixels[destination] = ink;
+                        }
+                    };
+                    if (count >= 0)
+                    {
+                        while (count--) { write(byte()); }
+                    }
+                    else
+                    {
+                        const uint8_t ink = byte();
+                        while (count++) { write(ink); }
+                    }
+                }
+            }
+        }
         else if (type == 16)
         {
             if (length != 6 + size_t(width) * height && length != 4 + size_t(width) * height)
@@ -341,7 +379,7 @@ auto Flic::decode_next(std::vector<uint8_t>& rgba) -> Result<bool>
     {
         for (int x = 0; x < width; ++x)
         {
-            size_t dst = (size_t(y + (480 - height) / 2) * 640 + x) * 4;
+            size_t dst = (size_t(y + (480 - height) / 2) * 640 + x + (640 - width) / 2) * 4;
             unsigned color = pixels[size_t(y) * width + x];
             for (int c = 0; c < 3; ++c)
             {

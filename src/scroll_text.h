@@ -16,6 +16,7 @@ class ScrollText
 
 public:
     ScrollText(const std::filesystem::path& root, unsigned background, unsigned text, Disc disc);
+    ScrollText(Menu font, std::vector<uint8_t> strings, unsigned text, std::vector<uint8_t> background, std::array<uint8_t, 3> ink);
     bool done() const;
     void cancel();
     void tick(unsigned milliseconds);

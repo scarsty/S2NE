@@ -2,6 +2,56 @@
 
 namespace s2ne
 {
+auto SaveBridge::try_transfer_carried_item(Events& events, Save::State& state, size_t event) -> Result<bool>
+{
+    if (event >= events.event_count() || events.type(event) != 18 || events.condition(event) != 0)
+    {
+        return Result<bool>::failure(make_error("Invalid carried-item transfer event"));
+    }
+    const int flag = events.event_word(event, 3), item = events.event_word(event, 5);
+    if (flag < 1 || flag > 80 || item < 1 || size_t(item) > state.groups[0].inventory.size())
+    {
+        return Result<bool>::failure(make_error("Invalid carried-item transfer operands"));
+    }
+    if (!events.flags[size_t(flag - 1)]) { return Result<bool>::success(false); }
+    const auto find = [&](int id, bool mainOnly) -> Events::Unit*
+    {
+        for (bool hostile : { false, true })
+        {
+            if (mainOnly && hostile) { break; }
+            for (auto& unit : events.units)
+            {
+                if (int(unit.id) == id && unit.hostile() == hostile && (unit.status_flags & 0x80) && !(unit.status_flags & 0x20)) { return &unit; }
+            }
+        }
+        return nullptr;
+    };
+    auto* source = find(events.event_word(event, 7), false);
+    if (!source || !find(events.event_word(event, 9), true)) { return Result<bool>::success(false); }
+    if (!source->carried_items) { return Result<bool>::failure(make_error("Carried-item transfer source inventory unavailable")); }
+    const auto slot = std::find(source->carried_items->begin(), source->carried_items->end(), unsigned(item));
+    if (slot == source->carried_items->end()) { return Result<bool>::success(false); }
+    unsigned group = source->hostile() ? 1 : 0;
+    size_t index = 0;
+    for (const auto& unit : events.units)
+    {
+        if (&unit == source) { break; }
+        if (unit.hostile() == source->hostile()) { ++index; }
+    }
+    if (index >= state.groups[group].units.size() || get(state.groups[group].units[index], 2) != source->id
+        || get(state.groups[group].units[index], 4) != source->appearance || state.groups[group].carried_items.size() != state.groups[group].units.size()
+        || state.groups[group].carried_items[index] != source->carried_items
+        || state.groups[0].inventory[size_t(item - 1)] > 99)
+    {
+        return Result<bool>::failure(make_error("Carried-item transfer raw state mismatch"));
+    }
+    *slot = 0;
+    state.groups[group].carried_items[index] = source->carried_items;
+    auto& count = state.groups[0].inventory[size_t(item - 1)];
+    if (count < 99) { ++count; }
+    return Result<bool>::success(true);
+}
+
 auto SaveBridge::get(std::span<const uint8_t> b, size_t p, unsigned n) -> uint32_t
 {
     uint32_t v = 0;
@@ -45,6 +95,10 @@ auto SaveBridge::try_validate(const Save::State& raw) -> Result<bool>
         if (group.units.size() > Save::maximum_units)
         {
             return Result<bool>::failure(make_error("Original saved group exceeds runtime capacity"));
+        }
+        if (!group.carried_items.empty() && group.carried_items.size() != group.units.size())
+        {
+            return Result<bool>::failure(make_error("Saved carried inventories do not match army roster"));
         }
     }
     return Result<bool>::success(true);
@@ -312,7 +366,8 @@ auto SaveBridge::grant_scripted_item(Save::State& candidate, unsigned item) -> v
 auto SaveBridge::order_third_route_roster(Save::State& state) -> void
 {
     auto& units = state.groups[0].units;
-    if (get(state.globals_4f7cd0, 8, 4) >= 201)
+    const unsigned stage = get(state.globals_4f7cd0, 8, 4);
+    if (stage >= 201 && stage <= 312)
     {
         auto heroine = std::find_if(units.begin(), units.end(), [](const auto& record)
             {
@@ -320,6 +375,12 @@ auto SaveBridge::order_third_route_roster(Save::State& state) -> void
             });
         if (units.size() > 1 && heroine != units.end() && heroine != units.begin())
         {
+            auto& carried = state.groups[0].carried_items;
+            if (!carried.empty())
+            {
+                const size_t index = size_t(heroine - units.begin());
+                std::rotate(carried.begin() + 1, carried.begin() + index, carried.begin() + index + 1);
+            }
             std::rotate(units.begin() + 1, heroine, heroine + 1);
         }
     }
@@ -331,10 +392,16 @@ auto SaveBridge::compact_interbattle_members(Save::State& state) -> void
     if (state.battle_context()) { return; }
     auto& units = state.groups[0].units;
     // 原410478先44A4A9：WORD8==1且死亡或非离队保留者清职业，再44A662删除并重排序号。
-    std::erase_if(units, [](const auto& record)
+    for (size_t i = units.size(); i > 0; --i)
+    {
+        const auto& record = units[i - 1];
+        if (get(record, 8) == 1 && ((record[0x33] & 0x20) || !(record[0x33] & 0x40)))
         {
-            return get(record, 8) == 1 && ((record[0x33] & 0x20) || !(record[0x33] & 0x40));
-        });
+            units.erase(units.begin() + i - 1);
+            auto& carried = state.groups[0].carried_items;
+            if (!carried.empty()) { carried.erase(carried.begin() + i - 1); }
+        }
+    }
     order_third_route_roster(state);
 }
 
@@ -378,10 +445,13 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
     events.units.clear();
     for (unsigned group = 0; group < 2; ++group)
     {
+        size_t carriedIndex = 0;
         for (const auto& record : raw.groups[group].units)
         {
             Events::Unit u{};
             decode_unit(record, u);
+            if (!raw.groups[group].carried_items.empty()) { u.carried_items = raw.groups[group].carried_items.at(carriedIndex); }
+            ++carriedIndex;
             // +8 is the original AI/control class; group supplies allegiance.
             // Preserve the other role words in raw state instead of inventing stage behaviors.
             int ai = signed_word(record, 8);
@@ -509,6 +579,8 @@ auto SaveBridge::try_capture(const Events& events, unsigned turn, std::pair<int,
     size_t index = 0;
     for (unsigned group = 0; group < 2; ++group)
     {
+        std::vector<std::optional<std::array<uint16_t, 4>>> carried;
+        bool hasCarried = false;
         for (auto& record : result.groups[group].units)
         {
             if (index >= events.units.size())
@@ -516,6 +588,8 @@ auto SaveBridge::try_capture(const Events& events, unsigned turn, std::pair<int,
                 return Result<Save::State>::failure(make_error("Native unit set no longer matches raw save"));
             }
             const auto& u = events.units[index++];
+            carried.push_back(u.carried_items);
+            hasCarried |= u.carried_items.has_value();
             if (u.id != get(record, 2) || u.appearance != get(record, 4) || (group == 1) != u.hostile())
             {
                 return Result<Save::State>::failure(make_error("Native unit identity/order/group changed: slot=" + std::to_string(index - 1)
@@ -527,6 +601,11 @@ auto SaveBridge::try_capture(const Events& events, unsigned turn, std::pair<int,
             {
                 return Result<Save::State>::failure(patched.error());
             }
+        }
+        if (hasCarried) { result.groups[group].carried_items = std::move(carried); }
+        else
+        {
+            result.groups[group].carried_items.clear();
         }
     }
     if (index != events.units.size())

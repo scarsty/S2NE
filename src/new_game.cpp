@@ -75,6 +75,13 @@ NewGameSetup::NewGameSetup(const std::filesystem::path& root)
 
 auto NewGameSetup::move(int d) -> void { difficulty = std::clamp(difficulty + d, 0, 4); }
 
+auto NewGameSetup::hover(float x, float y) -> bool
+{
+    if (x < 248 || x > 437 || y < 265 || y >= 405) { return false; }
+    difficulty = int(y - 265) / 28;
+    return true;
+}
+
 auto NewGameSetup::mouse(float x, float y, bool left_click) -> bool
 {
     if (!left_click)
@@ -82,9 +89,8 @@ auto NewGameSetup::mouse(float x, float y, bool left_click) -> bool
         return false;
     }
     // 0x40EA75 handles button events only; hovering does not select a difficulty.
-    if (x >= 248 && x <= 437 && y >= 265 && y < 405)
+    if (hover(x, y))
     {
-        difficulty = int(y - 265) / 28;
         return false;
     }
     if (x >= 272 && x <= 412 && y >= 411 && y <= 438)
@@ -97,10 +103,10 @@ auto NewGameSetup::mouse(float x, float y, bool left_click) -> bool
 
 auto NewGameSetup::confirm() -> void { confirmed = unsigned(difficulty + 1); }
 
-auto NewGameSetup::draw(const std::vector<uint8_t>& background, const Menu& font) const -> std::vector<uint8_t>
+auto NewGameSetup::draw(const std::vector<uint8_t>& background, const Menu& font, bool use_background) const -> std::vector<uint8_t>
 {
     // 0x40E31E restores DAT 20, not the bright DAT 19 used by the title menu.
-    auto image = backdrop_;
+    auto image = use_background ? background : backdrop_;
     sprite(image, 4, 173, 223);
     for (int x : { 9, 169, 329, 489 })
     {
@@ -158,4 +164,5 @@ auto NewGameSetup::draw(const std::vector<uint8_t>& background, const Menu& font
     }
     return image;
 }
+
 }    //namespace s2ne

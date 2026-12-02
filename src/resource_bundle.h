@@ -15,6 +15,11 @@
 #include <vector>
 namespace s2ne
 {
+inline bool dr_resources = false;
+inline const char* resource_dat_name = "SUPERSP.DAT";
+inline const char* resource_pal_name = "SUPERSP.PAL";
+inline const char* resource_bin_name = "SUPERSP.BIN";
+inline const char* resource_cel_name = "SUPERSP.CEL";
 class SharedBytes
 {
     std::shared_ptr<std::vector<uint8_t>> bytes_;
@@ -57,6 +62,7 @@ class ResourceBundle
 
 public:
     explicit ResourceBundle(const std::filesystem::path& root);
+    Result<std::vector<uint8_t>> try_dr_entry(unsigned group, unsigned id) const;
     Result<std::vector<uint8_t>> try_dat_entry(ResourceDomain domain, unsigned id) const;
     std::vector<uint8_t> dat_entry(ResourceDomain domain, unsigned id) const;
     Result<std::vector<uint8_t>> try_prg_image(ResourceDomain domain = ResourceDomain::primary) const;

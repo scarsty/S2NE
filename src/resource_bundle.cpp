@@ -369,11 +369,64 @@ auto read_bundle(const std::filesystem::path& root, unsigned kind, ResourceDomai
 
 ResourceBundle::ResourceBundle(const std::filesystem::path& root) : root_(root) {}
 
+auto ResourceBundle::try_dr_entry(unsigned group, unsigned id) const -> Result<std::vector<uint8_t>>
+{
+    if (group > 2 || !id)
+    {
+        return Result<std::vector<uint8_t>>::failure(make_error("Invalid DOS resource group/ID"));
+    }
+    {
+        std::ifstream palette(root_ / "SUPER2.PAL", std::ios::binary);
+        if (!palette) { return Result<std::vector<uint8_t>>::failure(make_error("Cannot read DOS PAL directory")); }
+        std::vector<uint8_t> bytes{ std::istreambuf_iterator<char>(palette), {} };
+        auto number = [&](size_t at, unsigned count)
+        {
+            unsigned value = 0;
+            for (unsigned i = 0; i < count; ++i) { value |= unsigned(bytes.at(at + i)) << (8 * i); }
+            return value;
+        };
+        if (bytes.size() < 774 || number(768, 2) < 56 || number(770, 2) < 11 || number(772, 2) < 8)
+        {
+            return Result<std::vector<uint8_t>>::failure(make_error("Invalid DOS PAL directory"));
+        }
+        constexpr std::array<unsigned, 3> biases{ 56, 11, 8 };
+        const unsigned count = number(768 + group * 2, 2) - biases[group];
+        size_t table = 774;
+        for (unsigned i = 0; i < group; ++i) { table += size_t(number(768 + i * 2, 2) - biases[i]) * 8; }
+        if (id > count || table > bytes.size() || size_t(count) * 8 > bytes.size() - table)
+        {
+            return Result<std::vector<uint8_t>>::failure(make_error("Invalid DOS resource ID/directory"));
+        }
+        const unsigned bias = biases[group] + id - 1;
+        const size_t record = table + (id - 1) * 8;
+        const unsigned rawOffset = number(record, 4), rawLength = number(record + 4, 4);
+        constexpr std::array<const char*, 3> filenames{ "SUPER2.CEL", "SUPER2.BIN", "SUPER2.DAT" };
+        std::ifstream data(root_ / filenames[group], std::ios::binary | std::ios::ate);
+        const auto length = data.tellg();
+        if (!data || length < 0 || rawOffset < bias || rawLength < bias || uint64_t(rawOffset - bias) + rawLength - bias > uint64_t(length))
+        {
+            return Result<std::vector<uint8_t>>::failure(make_error("Invalid DOS resource extent"));
+        }
+        std::vector<uint8_t> output(rawLength - bias);
+        data.seekg(rawOffset - bias);
+        if (!data.read(reinterpret_cast<char*>(output.data()), std::streamsize(output.size())))
+        {
+            return Result<std::vector<uint8_t>>::failure(make_error("Cannot read DOS resource"));
+        }
+        return Result<std::vector<uint8_t>>::success(std::move(output));
+    }
+}
+
 auto ResourceBundle::try_dat_entry(ResourceDomain domain, unsigned id) const -> Result<std::vector<uint8_t>>
 {
-    if (!id)
+    if (!id || unsigned(domain) > 1)
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Invalid DAT resource ID"));
+        return Result<std::vector<uint8_t>>::failure(make_error("Invalid DAT resource ID/domain"));
+    }
+    if (dr_resources && std::filesystem::exists(root_ / resource_pal_name))
+    {
+        if (domain != ResourceDomain::primary) { return Result<std::vector<uint8_t>>::failure(make_error("DOS resources have no secondary domain")); }
+        return try_dr_entry(2, id);
     }
     return read_bundle(root_, 1, domain, id);
 }

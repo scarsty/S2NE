@@ -1262,6 +1262,215 @@ auto Battle::original_distance(Point from, Point to) -> int
     return 80;
 }
 
+auto Battle::try_import_terrain(const std::filesystem::path& directory) -> Result<bool>
+{
+    std::ifstream terrainFile(directory / "terrain.json"), classesFile(directory / "classes.json"), sequencesFile(directory / "sequences.json");
+    if (!terrainFile || !classesFile || !sequencesFile) { return Result<bool>::failure(make_error("Cannot open imported terrain resources")); }
+    const auto terrain = nlohmann::json::parse(terrainFile, nullptr, false);
+    const auto classes = nlohmann::json::parse(classesFile, nullptr, false);
+    const auto sequences = nlohmann::json::parse(sequencesFile, nullptr, false);
+    const auto number = [](const nlohmann::json& object, const char* key, unsigned maximum, unsigned& value)
+    {
+        if (!object.is_object() || !object.contains(key) || !object.at(key).is_number_unsigned()
+            || object.at(key).get<uint64_t>() > maximum) { return false; }
+        value = object.at(key).get<unsigned>();
+        return true;
+    };
+    unsigned base = 0, classBase = 0, stride = 0, grounds = 0, objects = 0;
+    if (!number(terrain, "base_class_count", 65535, base) || !number(classes, "base_class_count", 65535, classBase) || base != classBase
+        || !number(terrain, "stride", 65535, stride) || !stride || !number(terrain, "ground_columns", stride, grounds)
+        || !number(terrain, "object_columns", stride, objects) || grounds + objects != stride
+        || !terrain.contains("records") || !terrain.at("records").is_array() || terrain.at("records").empty()
+        || !classes.contains("records") || !classes.at("records").is_array()
+        || terrain.at("records").size() != classes.at("records").size() || base + terrain.at("records").size() > 65535
+        || !terrain.contains("attributes") || !terrain.at("attributes").is_array())
+    {
+        return Result<bool>::failure(make_error("Invalid imported terrain directory"));
+    }
+    const auto bytes = [](const nlohmann::json& array, std::vector<uint8_t>& output)
+    {
+        if (!array.is_array()) { return false; }
+        for (const auto& byte : array)
+        {
+            if (!byte.is_number_unsigned() || byte.get<uint64_t>() > 255) { return false; }
+            output.push_back(uint8_t(byte.get<unsigned>()));
+        }
+        return true;
+    };
+    std::vector<uint8_t> attributes;
+    std::array<int, 12> battleConfig{};
+    std::array<int, 0x110> aiConfig{};
+    for (auto [key, target] : { std::pair{ "battle_config", std::span<int>(battleConfig) }, std::pair{ "ai_config", std::span<int>(aiConfig) } })
+    {
+        if (!terrain.contains(key) || !terrain.at(key).is_array() || terrain.at(key).size() != target.size())
+        {
+            return Result<bool>::failure(make_error("Invalid imported battle configuration framing"));
+        }
+        for (size_t i = 0; i < target.size(); ++i)
+        {
+            const auto& field = terrain.at(key).at(i);
+            if (!field.is_number_integer() || (field.is_number_unsigned() && field.get<uint64_t>() > 127)
+                || field.get<int64_t>() < -128 || field.get<int64_t>() > 127)
+            {
+                return Result<bool>::failure(make_error("Invalid imported battle configuration value"));
+            }
+            target[i] = field.get<int>();
+        }
+    }
+    if (!bytes(terrain.at("attributes"), attributes)) { return Result<bool>::failure(make_error("Invalid imported terrain attribute byte")); }
+    ResourceReader reader(attributes);
+    const unsigned groundCount = reader.number(0), objectCount = reader.number(2), sceneryCount = reader.number(4);
+    if (!reader.extent(0, 6) || !reader.extent(6, size_t(groundCount + objectCount + sceneryCount) * 2))
+    {
+        return Result<bool>::failure(make_error("Invalid imported terrain attribute framing"));
+    }
+    std::vector<unsigned> groundAttributes, objectAttributes;
+    for (unsigned i = 0; i < groundCount; ++i)
+    {
+        const unsigned attribute = reader.number(6 + size_t(i) * 2);
+        if ((attribute & 255) > grounds) { return Result<bool>::failure(make_error("Invalid imported ground movement column")); }
+        groundAttributes.push_back(attribute);
+    }
+    for (unsigned i = 0; i < objectCount; ++i)
+    {
+        const unsigned attribute = reader.number(6 + size_t(groundCount + i) * 2);
+        if ((attribute & 255) > objects) { return Result<bool>::failure(make_error("Invalid imported object movement column")); }
+        objectAttributes.push_back(attribute);
+    }
+    const size_t count = base + terrain.at("records").size();
+    std::vector<uint8_t> movement(6 + size_t(base) * stride * 3, 255);
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        const unsigned value = std::array{ stride, grounds, objects }[i];
+        movement[i * 2] = uint8_t(value);
+        movement[i * 2 + 1] = uint8_t(value >> 8);
+    }
+    std::vector<int> categories(count), movementTypes(count);
+    unsigned sequenceBase = 0;
+    if (!number(sequences, "base_class_count", 65535, sequenceBase) || sequenceBase != base || action_sequences_.size() != base
+        || !sequences.contains("records") || !sequences.at("records").is_array()
+        || sequences.at("records").size() != terrain.at("records").size())
+    {
+        return Result<bool>::failure(make_error("Imported terrain sequences do not extend the current battle table"));
+    }
+    auto actionSequences = action_sequences_;
+    actionSequences.resize(count);
+    for (size_t i = 0; i < terrain.at("records").size(); ++i)
+    {
+        const auto& row = terrain.at("records").at(i);
+        const auto& kind = classes.at("records").at(i);
+        unsigned id = 0, kindId = 0;
+        if (!number(row, "id", 65535, id) || !number(kind, "id", 65535, kindId) || id != base + i + 1 || id != kindId
+            || !row.contains("ne_record") || !row.at("ne_record").is_array() || row.at("ne_record").size() != size_t(stride) * 3
+            || !bytes(row.at("ne_record"), movement) || !kind.contains("ne_record"))
+        {
+            return Result<bool>::failure(make_error("Invalid imported terrain movement row"));
+        }
+        std::vector<uint8_t> record;
+        if (!bytes(kind.at("ne_record"), record) || record.size() != 37) { return Result<bool>::failure(make_error("Invalid imported terrain class record")); }
+        categories[id - 1] = int(int8_t(record[17]));
+        movementTypes[id - 1] = int(int8_t(record[18]));
+        const auto& sequence = sequences.at("records").at(i);
+        unsigned sequenceId = 0;
+        std::vector<uint8_t> frames;
+        if (!number(sequence, "id", 65535, sequenceId) || sequenceId != id || !sequence.contains("ne_record")
+            || !bytes(sequence.at("ne_record"), frames) || frames.size() != 200)
+        {
+            return Result<bool>::failure(make_error("Invalid imported battle animation record"));
+        }
+        size_t cursor = 0;
+        for (auto& action : actionSequences[id - 1])
+        {
+            while (cursor < frames.size() && frames[cursor]) { action.push_back(frames[cursor++]); }
+            if (cursor == frames.size()) { break; }
+            ++cursor;
+        }
+    }
+    for (const auto& cell : cells_)
+    {
+        if (cell.ground < 0 || unsigned(cell.ground) > groundCount || cell.object < 0 || unsigned(cell.object) > objectCount)
+        {
+            return Result<bool>::failure(make_error("Imported map references unavailable terrain attributes"));
+        }
+    }
+    ground_attributes_ = std::move(groundAttributes);
+    object_attributes_ = std::move(objectAttributes);
+    movement_ = std::move(movement);
+    ai_kind_classes_ = std::move(categories);
+    kind_movement_types_ = std::move(movementTypes);
+    action_sequences_ = std::move(actionSequences);
+    config_ = battleConfig;
+    ai_config_ = aiConfig;
+    teleport_pads_.clear();
+    return Result<bool>::success(true);
+}
+
+auto Battle::try_import_map(const std::filesystem::path& path, unsigned map) -> Result<bool>
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { return Result<bool>::failure(make_error("Cannot open imported battle map")); }
+    const auto json = nlohmann::json::parse(input, nullptr, false);
+    if (json.is_discarded() || !json.is_object() || !json.contains("records") || !json.at("records").is_array() || !map)
+    {
+        return Result<bool>::failure(make_error("Invalid imported battle map directory"));
+    }
+    const nlohmann::json* selected = nullptr;
+    for (const auto& entry : json.at("records"))
+    {
+        if (!entry.is_object() || !entry.contains("source_id") || !entry.at("source_id").is_number_unsigned())
+        {
+            return Result<bool>::failure(make_error("Invalid imported battle map ID"));
+        }
+        if (entry.at("source_id").get<uint64_t>() == map)
+        {
+            if (selected) { return Result<bool>::failure(make_error("Duplicate imported battle map ID")); }
+            selected = &entry;
+        }
+    }
+    if (!selected || !selected->contains("ne_record") || !selected->at("ne_record").is_array())
+    {
+        return Result<bool>::failure(make_error("Missing imported battle map record"));
+    }
+    std::vector<uint8_t> bytes;
+    bytes.reserve(selected->at("ne_record").size());
+    for (const auto& byte : selected->at("ne_record"))
+    {
+        if (!byte.is_number_unsigned() || byte.get<uint64_t>() > 255) { return Result<bool>::failure(make_error("Invalid imported battle map byte")); }
+        bytes.push_back(uint8_t(byte.get<unsigned>()));
+    }
+    ResourceReader reader(bytes);
+    const unsigned width = reader.number(0), height = reader.number(2) * 2;
+    if (!reader.extent(0, 28) || !width || width > 256 || !height || height > 512 || reader.number(4) != size_t(width) * height)
+    {
+        return Result<bool>::failure(make_error("Invalid imported battle map geometry"));
+    }
+    const size_t cellCount = size_t(width) * height, sceneryCount = reader.number(12), specialCount = reader.number(14);
+    const size_t special = 28 + cellCount * 5 + sceneryCount * 10;
+    if (!reader.extent(28, cellCount * 5) || !reader.extent(special, specialCount * 6))
+    {
+        return Result<bool>::failure(reader.error());
+    }
+    std::vector<Cell> cells;
+    cells.reserve(cellCount);
+    for (size_t i = 0; i < cellCount; ++i)
+    {
+        const size_t p = 28 + i * 5;
+        cells.push_back({ int(bytes[p]), int(reader.number(p + 1)), int(reader.number(p + 3)) });
+    }
+    std::vector<Point> sealed;
+    for (size_t i = 0; i < specialCount; ++i)
+    {
+        const size_t p = special + i * 6;
+        if (reader.number(p + 4) & 0x8000) { sealed.push_back({ int(int16_t(reader.number(p))), int(int16_t(reader.number(p + 2))) }); }
+    }
+    width_ = width;
+    height_ = height;
+    cells_ = std::move(cells);
+    sealed_cells_ = std::move(sealed);
+    teleport_pads_.clear();
+    return Result<bool>::success(true);
+}
+
 auto Battle::adjacent(Point a, Point b) -> bool { return std::abs(a.y - b.y) == 1 && (b.x == a.x || b.x == a.x + ((a.y & 1) ? 1 : -1)); }
 
 auto Battle::center(Point p) -> Point { return { p.x * 64 + (p.y & 1) * 32 + 32, p.y * 16 + 16 }; }

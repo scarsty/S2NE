@@ -11,6 +11,7 @@
 
 namespace s2ne
 {
+class Battle;
 // Original 438381: dispatch pending events before calling evaluate(), and never
 // evaluate while movement, dialogue, combat feedback or death settlement is active.
 class Campaign
@@ -65,6 +66,8 @@ public:
     Campaign() = default;
     static Result<Campaign> create(const std::filesystem::path& root);
     explicit Campaign(const std::filesystem::path& root);
+    static Result<unsigned> try_fourth_campaign_entry(const std::filesystem::path& root);
+    static Result<Stage> try_imported_stage(const std::filesystem::path& path, unsigned id);
     Result<Stage> try_stage(unsigned id) const;
     Stage stage(unsigned id) const;
     struct StoryAnimationRole
@@ -99,11 +102,13 @@ public:
     static s2ne::Result<unsigned> try_completed_story_route(const Events& source, const Events& completed, unsigned header_next = 0);
     static unsigned completed_story_route(const Events& source, const Events& completed, unsigned header_next = 0);
     unsigned selected_route(const Events& completed) const;
+    s2ne::Result<bool> try_import_animation_sequences(const std::filesystem::path& path);
     s2ne::Result<unsigned> try_animation_sequence_length(unsigned appearance, unsigned sequence) const;
     unsigned animation_sequence_length(unsigned appearance, unsigned sequence) const;
     s2ne::Result<bool> try_protagonist_at_exit(const Events& events) const;
     bool protagonist_at_exit(const Events& events) const;
     static bool living(const Events::Unit& u);
+    static std::optional<bool> contact_predicate(const Events& events, const Battle& battle, size_t event);
     static bool absent(std::span<const Events::Unit> roster, int selector);
     static Decision evaluate(const Stage& s, std::span<const Events::Unit> allies,
         std::span<const Events::Unit> enemies, const Runtime& rt);

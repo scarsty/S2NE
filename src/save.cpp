@@ -77,6 +77,17 @@ auto Save::validate(const State& s, size_t items) -> void
         {
             fail();
         }
+        if (!g.carried_items.empty() && g.carried_items.size() != g.units.size()) { fail(); }
+        for (const auto& inventory : g.carried_items)
+        {
+            if (inventory && std::any_of(inventory->begin(), inventory->end(), [&](unsigned item)
+                    {
+                        return item > items;
+                    }))
+            {
+                fail();
+            }
+        }
     }
     if (s.event_states.size() > 32767 || (!s.battle_context() && !s.event_states.empty()))
     {
@@ -110,6 +121,7 @@ auto Save::try_decode(std::span<const uint8_t> bytes, size_t items) -> Result<St
         return invalid();
     }
     size_t cursor = fixed_size;
+    size_t unitCount = 0;
     for (unsigned group = 0; group < 2; ++group)
     {
         if (cursor > bytes.size() || bytes.size() - cursor < 4)
@@ -122,6 +134,7 @@ auto Save::try_decode(std::span<const uint8_t> bytes, size_t items) -> Result<St
         {
             return invalid();
         }
+        unitCount += count;
         size_t size = count * unit_size + 18 + items + 33;
         if (size > bytes.size() - cursor)
         {
@@ -137,7 +150,7 @@ auto Save::try_decode(std::span<const uint8_t> bytes, size_t items) -> Result<St
         }
         size_t count = bytes[cursor] | (unsigned(bytes[cursor + 1]) << 8);
         cursor += 2;
-        if (count > 32767 || count * 2 != bytes.size() - cursor)
+        if (count > 32767 || count * 2 > bytes.size() - cursor)
         {
             return invalid();
         }
@@ -145,7 +158,19 @@ auto Save::try_decode(std::span<const uint8_t> bytes, size_t items) -> Result<St
     }
     if (cursor != bytes.size())
     {
-        return invalid();
+        if (bytes.size() - cursor != carried_items_signature.size() + unitCount * 9
+            || !std::equal(carried_items_signature.begin(), carried_items_signature.end(), bytes.begin() + cursor)) { return invalid(); }
+        cursor += carried_items_signature.size();
+        for (size_t i = 0; i < unitCount; ++i)
+        {
+            if (bytes[cursor] > 1) { return invalid(); }
+            for (size_t slot = 0; slot < 4; ++slot)
+            {
+                const unsigned item = bytes[cursor + 1 + slot * 2] | (unsigned(bytes[cursor + 2 + slot * 2]) << 8);
+                if (item > items || (!bytes[cursor] && item)) { return invalid(); }
+            }
+            cursor += 9;
+        }
     }
     return Result<State>::success(decode_validated(bytes, items));
 }
@@ -203,7 +228,7 @@ auto Save::decode_validated(std::span<const uint8_t> bytes, size_t items) -> Sta
     if (s.battle_context())
     {
         unsigned count = r.word();
-        if (count > 32767 || size_t(count) * 2 != r.remaining())
+        if (count > 32767 || size_t(count) * 2 > r.remaining())
         {
             fail();
         }
@@ -215,7 +240,27 @@ auto Save::decode_validated(std::span<const uint8_t> bytes, size_t items) -> Sta
     }
     if (r.remaining())
     {
-        fail();
+        std::array<uint8_t, 8> magic{};
+        r.take(magic);
+        if (magic != carried_items_signature) { fail(); }
+        for (auto& group : s.groups)
+        {
+            group.carried_items.resize(group.units.size());
+            for (auto& inventory : group.carried_items)
+            {
+                std::array<uint8_t, 1> present{};
+                r.take(present);
+                if (present[0] > 1) { fail(); }
+                std::array<uint16_t, 4> carried{};
+                for (auto& item : carried)
+                {
+                    item = r.word();
+                    if (item > items || (!present[0] && item)) { fail(); }
+                }
+                if (present[0]) { inventory = carried; }
+            }
+        }
+        if (r.remaining()) { fail(); }
     }
     validate(s, items);
     return s;
@@ -232,6 +277,20 @@ auto Save::try_encode(const State& s, size_t items) -> Result<std::vector<uint8_
         if (group.units.size() > maximum_units || group.inventory.size() != items)
         {
             return Result<std::vector<uint8_t>>::failure(make_error("Invalid original save army framing"));
+        }
+        if (!group.carried_items.empty() && group.carried_items.size() != group.units.size())
+        {
+            return Result<std::vector<uint8_t>>::failure(make_error("Saved carried inventories do not match army roster"));
+        }
+        for (const auto& inventory : group.carried_items)
+        {
+            if (inventory && std::any_of(inventory->begin(), inventory->end(), [&](unsigned item)
+                    {
+                        return item > items;
+                    }))
+            {
+                return Result<std::vector<uint8_t>>::failure(make_error("Invalid saved carried item ID"));
+            }
         }
     }
     return Result<std::vector<uint8_t>>::success(encode_validated(s, items));
@@ -277,6 +336,24 @@ auto Save::encode_validated(const State& s, size_t items) -> std::vector<uint8_t
         for (auto state : s.event_states)
         {
             number(out, state, 2);
+        }
+    }
+    bool carried = false;
+    for (const auto& group : s.groups)
+    {
+        for (const auto& inventory : group.carried_items) { carried |= inventory.has_value(); }
+    }
+    if (carried)
+    {
+        append(out, carried_items_signature);
+        for (const auto& group : s.groups)
+        {
+            for (size_t i = 0; i < group.units.size(); ++i)
+            {
+                const bool present = !group.carried_items.empty() && group.carried_items.at(i).has_value();
+                number(out, present, 1);
+                for (size_t slot = 0; slot < 4; ++slot) { number(out, present ? group.carried_items.at(i)->at(slot) : 0, 2); }
+            }
         }
     }
     return out;

@@ -752,6 +752,9 @@ auto Deployment::draw(bool world_only, FullWidthCanvas* canvas) -> std::vector<u
         display[0].first_turn = 1;
         display[0].last_turn = 0;
         display[0].x = display[0].y = 1;
+        display[0].direction = 0;
+        display[0].animation_action = 0;
+        display[0].movement_pose = false;
         auto scratch = map_.draw();
         map_.draw_units(scratch, display, 1, 0);
         auto bounds = map_.unit_bitmap_bounds(0);

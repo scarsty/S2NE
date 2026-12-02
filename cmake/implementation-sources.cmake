@@ -9,6 +9,8 @@ set(S2NE_IMPLEMENTATION_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/../src/sleep2.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/special_status.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/new_game.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/dr_opening.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../src/dr_stage.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/opening_audio.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/action_audio.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../src/ai.cpp"

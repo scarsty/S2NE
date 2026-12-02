@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -20,10 +21,12 @@ public:
     static constexpr unsigned save_address = 0x4362B4, load_address = 0x4367CB;
     static constexpr size_t unit_size = 0x16A, maximum_units = 50, fixed_size = 646;
     static constexpr std::array<uint8_t, 9> signature{ 0xA5, 0x5F, 0xA4, 0xE8, 0xB1, 0x4B, 0xA8, 0xCF, 0 };
+    static constexpr std::array<uint8_t, 8> carried_items_signature{ 'S', '2', 'N', 'E', 'I', 'N', 'V', 1 };
     using UnitRecord = std::array<uint8_t, unit_size>;
     struct Group
     {
         std::vector<UnitRecord> units;
+        std::vector<std::optional<std::array<uint16_t, 4>>> carried_items;
         // Runtime +CC (4), +DE (4), +D6 (4), +D4 (2), +E2 (4), in that order.
         std::array<uint8_t, 18> metadata{};
         std::vector<uint8_t> inventory;      // ITEMSP.BIN's signed 16-bit entry count, not its file size.

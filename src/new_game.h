@@ -19,8 +19,9 @@ public:
     static Result<NewGameSetup> create(const std::filesystem::path& root);
     explicit NewGameSetup(const std::filesystem::path& root);
     void move(int d);
+    bool hover(float x, float y);
     bool mouse(float x, float y, bool left_click);
     void confirm();
-    std::vector<uint8_t> draw(const std::vector<uint8_t>& background, const Menu& font) const;
+    std::vector<uint8_t> draw(const std::vector<uint8_t>& background, const Menu& font, bool use_background = false) const;
 };
 }    //namespace s2ne

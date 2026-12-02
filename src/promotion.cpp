@@ -77,6 +77,17 @@ auto Promotion::create(const std::filesystem::path& root) -> s2ne::Result<Promot
     {
         return s2ne::Result<Promotion>::failure(bin.error());
     }
+    result.promotion_targets_.resize(result.count_);
+    for (unsigned i = 0; i < result.count_; ++i)
+    {
+        for (unsigned j = 0; j < 8; ++j)
+        {
+            const unsigned target = result.kinds_.at(result.branches_ + size_t(i) * 8 + j);
+            if (!target) { break; }
+            if (target > result.count_) { return s2ne::Result<Promotion>::failure(make_error("Invalid promotion target")); }
+            result.promotion_targets_[i].push_back(target);
+        }
+    }
     result.pal_.mutable_at(0) = result.pal_.mutable_at(1) = result.pal_.mutable_at(2) = 0;
     return s2ne::Result<Promotion>::success(std::move(result));
 }
@@ -299,7 +310,7 @@ auto Promotion::eligible(Events::Unit& unit, unsigned runtime_threshold, int gam
     {
         return false;
     }
-    if (kinds_.at(branches_ + size_t(unit.appearance - 1) * 8))
+    if (!promotion_targets_.at(unit.appearance - 1).empty())
     {
         return true;
     }
@@ -324,14 +335,8 @@ auto Promotion::candidates(const Events::Unit& unit) const -> std::vector<Candid
 {
     record(unit.appearance);
     std::vector<Candidate> result;
-    size_t p = branches_ + size_t(unit.appearance - 1) * 8;
-    for (unsigned i = 0; i < 8; ++i)
+    for (unsigned kind : promotion_targets_.at(unit.appearance - 1))
     {
-        unsigned kind = kinds_.at(p + i);
-        if (!kind)
-        {
-            break;
-        }
         if (target_allowed(unit, kind))
         {
             result.push_back(candidate(kind));

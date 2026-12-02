@@ -17,6 +17,7 @@
 #include "church.h"
 #include "confirmation.h"
 #include "deployment.h"
+#include "dr_opening.h"
 #include "flic.h"
 #include "growth_panel.h"
 #include "initialization.h"
@@ -78,6 +79,12 @@ int s2ne::run_application(int argc, char** argv)
     } textureCleanup;
     {
         const s2ne::AppOptions options(argc, argv);
+        if (options.dr)
+        {
+            auto interfaceRoot = std::filesystem::u8path(SDL_GetBasePath());
+            if (!std::filesystem::exists(interfaceRoot / "SUPERSP.PAL")) { interfaceRoot = interfaceRoot.parent_path(); }
+            return s2ne::run_dr_opening(std::filesystem::absolute(options.resource_root(argc, argv)), interfaceRoot);
+        }
 #ifdef __ANDROID__
         std::filesystem::current_path(std::filesystem::absolute(options.resource_root(argc, argv)));
         SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
@@ -1090,8 +1097,21 @@ int s2ne::run_application(int argc, char** argv)
                 showPrologue();
             }
         };
-        auto startGame = [&]
+        bool fourthCampaign = false;
+        auto startGame = [&]() -> bool
         {
+            if (fourthCampaign)
+            {
+                auto entry = s2ne::Campaign::try_fourth_campaign_entry(root);
+                std::string message = "Fourth-campaign standard runtime loading is not yet available";
+                if (!entry) { message = entry.error().message; }
+                s2ne::report_error(s2ne::make_error(message));
+                if (!diagnostics)
+                {
+                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "复仇魔神", "第四线路数据转换与运行时接入尚未完成，暂不能开始游戏。详情已记录到错误输出。", window);
+                }
+                return false;
+            }
             setup.confirm();
             rawSave.reset();
             autosaveBlocked = false;
@@ -1100,7 +1120,7 @@ int s2ne::run_application(int argc, char** argv)
             if (!created)
             {
                 s2ne::report_error(created.error());
-                return;
+                return false;
             }
             prologue = std::move(created).value();
             prologue->set_small_font(settingsState.small_font != 0);
@@ -1110,6 +1130,7 @@ int s2ne::run_application(int argc, char** argv)
             paused = true;
             showPrologue();
             std::print("Original prologue stage={}, difficulty={}\n", prologue->events.stage, setup.confirmed);
+            return true;
         };
         uint64_t next = gameTicks() + s2ne::original_ani_frame_ms(0xAF12, clips.front().delay);
         unsigned presented = 0;
@@ -1165,6 +1186,7 @@ int s2ne::run_application(int argc, char** argv)
             if (inMenu) { state["scene"] = "title"; }
             if (inSetup) { state["scene"] = "setup"; }
             if (inSetup) { state["difficulty"] = setup.difficulty + 1; }
+            if (inSetup) { state["campaign"] = fourthCampaign ? 4 : 0; }
             if (prologue)
             {
                 state["scene"] = "prologue";
@@ -2096,8 +2118,12 @@ int s2ne::run_application(int argc, char** argv)
                         else if (command == "new_game")
                         {
                             if (!inMenu || inSetup || prologue || saveMenu || settings) { throw std::runtime_error("new game requires original title menu"); }
-                            while (menu.selected != 0) { menu.move(-1); }
+                            const unsigned campaign = request->value("campaign", 0u);
+                            if (campaign != 0 && campaign != 4) { throw std::runtime_error("new game campaign must be 0 or 4"); }
+                            const int row = campaign == 4 ? 2 : 0;
+                            menu.move(row - menu.selected);
                             menu.activate();
+                            fourthCampaign = campaign == 4;
                             showSetup();
                         }
                         else if (command == "setup_difficulty")
@@ -2111,7 +2137,7 @@ int s2ne::run_application(int argc, char** argv)
                         else if (command == "setup_confirm")
                         {
                             if (!inSetup) { throw std::runtime_error("setup confirmation unavailable"); }
-                            startGame();
+                            if (!startGame()) { throw std::runtime_error("Selected campaign could not start; see error output"); }
                         }
                         else if (command == "observe") { response["state"] = stdioObserve(); }
                         else if (command == "observe_movement_graph")
@@ -3795,12 +3821,17 @@ int s2ne::run_application(int argc, char** argv)
                     }
                 }
                 float x{}, y{}, rx{}, ry{};
-                SDL_GetMouseState(&x, &y);
-                bool edgeActive = !spiritSightImage && !battleMenu && !battleReports && !promotionMenu && !itemMenu && !saveMenu && !overwriteConfirmation && prologue->in_battle() && !prologue->battle().animating_movement() && (prologue->battle_state() == s2ne::Battle::State::idle || prologue->battle_state() == s2ne::Battle::State::movement || prologue->battle_state() == s2ne::Battle::State::attack_target) && SDL_GetMouseFocus() == window && s2ne::legacy_coordinates_from_window(renderer, x, y, &rx, &ry) && rx >= -s2ne::ui_offset_x() && rx < s2ne::screen_width - s2ne::ui_offset_x() && ry >= -s2ne::ui_offset_y() && ry < s2ne::screen_height - s2ne::ui_offset_y() && (rx < 10 - s2ne::ui_offset_x() || rx > s2ne::screen_width - s2ne::ui_offset_x() - 10 || ry < 10 - s2ne::ui_offset_y() || ry > s2ne::screen_height - s2ne::ui_offset_y() - 10);
-                if (edgeScrollTiming.due(nowUi, edgeActive && pickupNotices.empty(), unsigned(std::max(0, settingsState.screen_delay)) * 10u))
+                SDL_GetGlobalMouseState(&x, &y);
+                int windowX{}, windowY{};
+                if (!SDL_GetWindowPosition(window, &windowX, &windowY)) { s2ne::fatal(SDL_GetError()); }
+                bool edgeActive = !spiritSightImage && !battleMenu && !battleReports && !promotionMenu && !itemMenu && !saveMenu && !overwriteConfirmation && prologue->in_battle() && !prologue->battle().animating_movement() && (prologue->battle_state() == s2ne::Battle::State::idle || prologue->battle_state() == s2ne::Battle::State::movement || prologue->battle_state() == s2ne::Battle::State::attack_target) && SDL_GetKeyboardFocus() == window && s2ne::legacy_coordinates_from_window(renderer, x - float(windowX), y - float(windowY), &rx, &ry) && (rx < 10 - s2ne::ui_offset_x() || rx > s2ne::screen_width - s2ne::ui_offset_x() - 10 || ry < 10 - s2ne::ui_offset_y() || ry > s2ne::screen_height - s2ne::ui_offset_y() - 10);
+                if (edgeScrollTiming.due(nowUi, edgeActive && pickupNotices.empty(), std::max(10u, unsigned(std::max(0, settingsState.screen_delay)) * 10u / 3u)))
                 {
+                    rx = std::clamp(rx, -float(s2ne::ui_offset_x()), float(s2ne::screen_width - s2ne::ui_offset_x() - 1));
+                    ry = std::clamp(ry, -float(s2ne::ui_offset_y()), float(s2ne::screen_height - s2ne::ui_offset_y() - 1));
+                    const auto before = prologue->camera();
                     prologue->edge_scroll(rx, ry);
-                    showPrologue();
+                    if (prologue->camera() != before) { showPrologue(); }
                 }
                 const bool idleBattle = prologue->in_battle()
                     && prologue->original_save_boundary_ready() && !prologue->computer_actions()
@@ -5242,6 +5273,13 @@ int s2ne::run_application(int argc, char** argv)
                         auto target = menu.activate();
                         if (menu.selected == 0)
                         {
+                            fourthCampaign = false;
+                            showSetup();
+                            continue;
+                        }
+                        if (menu.selected == 2)
+                        {
+                            fourthCampaign = true;
                             showSetup();
                             continue;
                         }
@@ -5311,6 +5349,13 @@ int s2ne::run_application(int argc, char** argv)
                         auto target = menu.activate();
                         if (menu.selected == 0)
                         {
+                            fourthCampaign = false;
+                            showSetup();
+                            continue;
+                        }
+                        if (menu.selected == 2)
+                        {
+                            fourthCampaign = true;
                             showSetup();
                             continue;
                         }

@@ -45,6 +45,7 @@ private:
 public:
     PromotionTransaction() = default;
     static Result<PromotionTransaction> create(const std::filesystem::path& root);
+    static Result<PromotionTransaction> create_dr_equipment(const std::filesystem::path& root);
     explicit PromotionTransaction(const std::filesystem::path& root);
     unsigned item_count() const;
     int item_defense(unsigned id) const;

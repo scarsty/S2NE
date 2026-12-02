@@ -1,4 +1,4 @@
-#include "initialization.h"
+﻿#include "initialization.h"
 #include "path_encoding.h"
 
 namespace s2ne
@@ -529,6 +529,7 @@ auto Initialization::try_summon_role(const Save::State& before, const Events& ev
         auto role = try_new_summon_role(source.value(), unsigned(group.units.size() + 1), control, events, map.value(), staged.groups[0].units, staged.groups[1].units, SaveBridge::get(before.globals_4f7cd0, 0, 4));
         if (!role) { return Result<Save::State>::failure(role.error()); }
         group.units.push_back(std::move(role).value());
+        if (!group.carried_items.empty()) { group.carried_items.push_back(std::nullopt); }
     }
     else
     {
@@ -797,6 +798,11 @@ auto Initialization::try_insert_arrivals(const Save::State& before, const Events
                 return Result<Save::State>::failure(granted.error());
             }
             army.units.push_back(raw);
+            if (!army.carried_items.empty() || expanded.units[i].carried_items)
+            {
+                army.carried_items.resize(army.units.size() - 1);
+                army.carried_items.push_back(expanded.units[i].carried_items);
+            }
         }
     }
     return Result<Save::State>::success(std::move(staged));
@@ -885,6 +891,7 @@ auto Initialization::try_insert_scripted_roles(const Save::State& before, const 
                 return Result<Save::State>::failure(granted.error());
             }
             army.units.push_back(role);
+            if (!army.carried_items.empty()) { army.carried_items.push_back(std::nullopt); }
         }
     }
     return Result<Save::State>::success(std::move(staged));
@@ -1134,6 +1141,11 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
                 return Result<bool>::failure(role.error());
             }
             raw.groups[0].units.push_back(std::move(role).value());
+            if (!raw.groups[0].carried_items.empty() || numeric->carried_items)
+            {
+                raw.groups[0].carried_items.resize(raw.groups[0].units.size() - 1);
+                raw.groups[0].carried_items.push_back(numeric->carried_items);
+            }
             return Result<bool>::success(true);
         };
         for (unsigned id : core_roles)
@@ -1215,12 +1227,14 @@ auto Initialization::try_transition_stage(const std::filesystem::path& root, con
         // Both 40FEE9 (battle) and 410478 (story) call44A4A9 before loading arrivals.
         auto& army = raw.groups[0];
         std::vector<Save::UnitRecord> retained;
+        std::vector<std::optional<std::array<uint16_t, 4>>> retainedCarried;
         for (size_t i = 0; i < 11; ++i)
         {
             army.status[i * 3] = 0;
         }
-        for (auto role : army.units)
+        for (size_t roleIndex = 0; roleIndex < army.units.size(); ++roleIndex)
         {
+            auto role = army.units[roleIndex];
             unsigned flags = role[0x33];
             if (SaveBridge::get(role, 8) == 1 && ((flags & 0x20) || !(flags & 0x40)))
             {
@@ -1252,8 +1266,10 @@ auto Initialization::try_transition_stage(const std::filesystem::path& root, con
                 }
             }
             retained.push_back(role);
+            if (!army.carried_items.empty()) { retainedCarried.push_back(army.carried_items.at(roleIndex)); }
         }
         army.units = std::move(retained);
+        army.carried_items = std::move(retainedCarried);
     }
     raw.groups[1] = empty_group();
     raw.flags_4f7d10 = deployed.flags;

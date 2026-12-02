@@ -128,6 +128,28 @@ void AppCampaignAdapter::connect()
                 return std::nullopt;
             }
             auto captured = std::move(captureResult).value();
+            if (current.type(eventIndex) == 18 && current.condition(eventIndex) == 0)
+            {
+                auto staged = current;
+                auto transferred = SaveBridge::try_transfer_carried_item(staged, captured, eventIndex);
+                if (!transferred)
+                {
+                    report_error(transferred.error());
+                    return std::nullopt;
+                }
+                if (!transferred.value()) { return std::nullopt; }
+                auto pending = std::make_shared<s2ne::Save::State>(std::move(captured));
+                return s2ne::Prologue::ArrivalTransaction{ std::move(staged), [this, pending]() noexcept
+                    {
+                        using std::swap;
+                        swap(*rawSave, *pending);
+                    },
+                    [this, pending]() noexcept
+                    {
+                        using std::swap;
+                        swap(*rawSave, *pending);
+                    } };
+            }
             if (current.type(eventIndex) == 10 && current.condition(eventIndex) == 0)
             {
                 SaveBridge::grant_scripted_item(captured, current.event_word(eventIndex, 5));

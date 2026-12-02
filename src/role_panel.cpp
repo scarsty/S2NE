@@ -47,6 +47,8 @@ auto RolePanel::draw(std::vector<uint8_t>& image, const Events& events, std::spa
     units[0].status_flags |= 0x80;
     units[0].status_flags &= ~0x20u;
     units[0].animation_action = 0;
+    units[0].direction = 0;
+    units[0].movement_pose = false;
     units[0].action_state = 0;
     units[0].x = 1;
     units[0].y = 1;

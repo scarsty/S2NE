@@ -214,6 +214,15 @@ auto Events::try_action_records(const Unit& unit) const -> Result<std::vector<Ac
         {
             action.fields[n] = int(int8_t(kinds_.at(records + size_t(first + i) * 23 + n)));
         }
+        if (dos_rules || (imported_class_base_ && unit.appearance > imported_class_base_))
+        {
+            const int type = action.fields[0];
+            if (type == 2 || type == 3) { continue; }
+            if (type == 1 || type == 4)
+            {
+                action.fields[0] = unit.equipment[0] ? 1 + items_.at(2 + size_t(unit.equipment[0] - 1) * 38 + 14) : 1;
+            }
+        }
         result.push_back(action);
     }
     return Result<std::vector<ActionRecord>>::success(std::move(result));
@@ -777,6 +786,28 @@ auto Events::equipment_accuracy(const Unit& unit) const -> int
 
 auto Events::try_class_matchup(const Unit& attacker, const Unit& defender) const -> Result<int>
 {
+    if (imported_class_base_ && (attacker.appearance > imported_class_base_ || defender.appearance > imported_class_base_))
+    {
+        if (attacker.appearance <= imported_class_base_ || defender.appearance <= imported_class_base_)
+        {
+            return Result<int>::failure(make_error("Class matchup across imported rulesets is not defined"));
+        }
+        ResourceReader reader(kinds_);
+        const unsigned classes = reader.number(22);
+        const size_t records = reader.number(18, 4);
+        if (!attacker.appearance || !defender.appearance || attacker.appearance > classes || defender.appearance > classes
+            || !reader.extent(records, size_t(classes) * 37))
+        {
+            return Result<int>::failure(make_error("Invalid imported matchup appearance"));
+        }
+        const unsigned a = kinds_.at(records + size_t(attacker.appearance - 1) * 37 + 17);
+        const unsigned d = kinds_.at(records + size_t(defender.appearance - 1) * 37 + 17);
+        if (!a || !d || a > imported_category_count_ || d > imported_category_count_)
+        {
+            return Result<int>::failure(make_error("Invalid imported class matchup category"));
+        }
+        return Result<int>::success(int(int8_t(imported_class_matchup_.at(size_t(a - 1) * imported_category_count_ + d - 1))));
+    }
     ResourceReader reader(kinds_);
     if (!reader.extent(0, 30))
     {
@@ -963,6 +994,8 @@ Events::Events(const std::filesystem::path& root, unsigned level)
 
 auto Events::try_load_stage(unsigned id) -> Result<bool>
 {
+    if (is_fourth_stage(id)) { return Result<bool>::failure(make_error("Fourth-campaign roster and resource registration is not yet available")); }
+    if (id > 400) { return Result<bool>::failure(make_error("Invalid campaign stage ID")); }
     if (json_stage_loaded_ && stage == id)
     {
         return Result<bool>::success(false);
@@ -1625,7 +1658,7 @@ auto Events::line_count(size_t event) const -> unsigned
     {
         return unsigned(event == 0 ? opening_dialogue_override_.size() : opening_choice_override_.size());
     }
-    if (event < json_line_overrides_.size() && !json_line_overrides_[event].empty())
+    if (event < json_line_overrides_.size() && (json_stage_loaded_ || !json_line_overrides_[event].empty()))
     {
         return unsigned(json_line_overrides_[event].size());
     }
@@ -1634,8 +1667,14 @@ auto Events::line_count(size_t event) const -> unsigned
 
 auto Events::turn_trigger(size_t event, unsigned current_turn) const -> bool
 {
-    size_t p = record(event);
-    return type(event) == 1 && word(p + 1) == 0 && turn(event) == current_turn;
+    return type(event) == 1 && condition(event) == 0 && turn(event) == current_turn;
+}
+
+auto Events::set_external_dialogue(Line line) -> void
+{
+    json_stage_loaded_ = true;
+    json_event_turns_ = { 0 };
+    json_line_overrides_ = { { std::move(line) } };
 }
 
 auto Events::try_line(size_t event, size_t index) const -> Result<Line>
@@ -1703,15 +1742,324 @@ auto Events::try_line(size_t event, size_t index) const -> Result<Line>
     return Result<Line>::success(std::move(result));
 }
 
+auto Events::try_import_items(const std::filesystem::path& path) -> Result<bool>
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { return Result<bool>::failure(make_error("Cannot open imported items: " + path_utf8(path))); }
+    auto json = nlohmann::json::parse(input, nullptr, false);
+    ResourceReader original(items_);
+    const unsigned count = original.number(0);
+    if (!original || !json.is_object() || !json.contains("base_item_count") || !json.at("base_item_count").is_number_unsigned()
+        || json.at("base_item_count").get<uint64_t>() != count || !json.contains("records") || !json.at("records").is_array()
+        || json.at("records").empty() || json.at("records").size() > 65535 - count || !original.extent(2, size_t(count) * 38))
+    {
+        return Result<bool>::failure(make_error("Imported items do not extend the current item table: " + path_utf8(path)));
+    }
+    std::vector<uint8_t> combined(items_.begin(), items_.begin() + 2 + size_t(count) * 38);
+    size_t index = count;
+    for (const auto& entry : json.at("records"))
+    {
+        ++index;
+        if (!entry.is_object() || !entry.contains("id") || !entry.at("id").is_number_unsigned() || entry.at("id").get<uint64_t>() != index
+            || !entry.contains("ne_record") || !entry.at("ne_record").is_array() || entry.at("ne_record").size() != 38)
+        {
+            return Result<bool>::failure(make_error("Invalid imported item index=" + std::to_string(index)));
+        }
+        for (const auto& byte : entry.at("ne_record"))
+        {
+            if (!byte.is_number_unsigned() || byte.get<uint64_t>() > 255) { return Result<bool>::failure(make_error("Invalid imported item byte index=" + std::to_string(index))); }
+            combined.push_back(uint8_t(byte.get<unsigned>()));
+        }
+    }
+    combined[0] = uint8_t(index);
+    combined[1] = uint8_t(index >> 8);
+    items_ = SharedBytes(std::move(combined));
+    return Result<bool>::success(true);
+}
+
+auto Events::try_import_classes(const std::filesystem::path& directory) -> Result<bool>
+{
+    const auto read = [&](const char* name) -> Result<nlohmann::json>
+    {
+        const auto path = directory / name;
+        std::ifstream input(path, std::ios::binary);
+        if (!input) { return Result<nlohmann::json>::failure(make_error("Cannot open imported class data: " + path_utf8(path))); }
+        auto json = nlohmann::json::parse(input, nullptr, false);
+        if (json.is_discarded() || !json.is_object() || !json.contains("records") || !json.at("records").is_array())
+        {
+            return Result<nlohmann::json>::failure(make_error("Invalid imported class data: " + path_utf8(path)));
+        }
+        return Result<nlohmann::json>::success(std::move(json));
+    };
+    auto classes = read("classes.json"), actions = read("actions.json");
+    if (!classes) { return Result<bool>::failure(classes.error()); }
+    if (!actions) { return Result<bool>::failure(actions.error()); }
+    ResourceReader original(kinds_);
+    const unsigned count = original.number(22);
+    const size_t records = original.number(18, 4), actionDirectory = original.number(30, 4);
+    const auto& imported = classes.value();
+    const auto& importedActions = actions.value().at("records");
+    const size_t added = imported.at("records").size();
+    if (imported_class_base_ || !imported.contains("matchup") || !imported.at("matchup").is_object())
+    {
+        return Result<bool>::failure(make_error("Missing or already registered imported class matchup table"));
+    }
+    const auto& matchup = imported.at("matchup");
+    if (!matchup.contains("category_count") || !matchup.at("category_count").is_number_unsigned()
+        || matchup.at("category_count").get<uint64_t>() < 1 || matchup.at("category_count").get<uint64_t>() > 127
+        || !matchup.contains("ne_record") || !matchup.at("ne_record").is_array())
+    {
+        return Result<bool>::failure(make_error("Invalid imported class matchup directory"));
+    }
+    const unsigned categories = matchup.at("category_count").get<unsigned>();
+    if (matchup.at("ne_record").size() != size_t(categories) * categories)
+    {
+        return Result<bool>::failure(make_error("Invalid imported class matchup extent"));
+    }
+    std::vector<uint8_t> matchupData;
+    for (const auto& byte : matchup.at("ne_record"))
+    {
+        if (!byte.is_number_unsigned() || byte.get<uint64_t>() > 255) { return Result<bool>::failure(make_error("Invalid imported class matchup byte")); }
+        matchupData.push_back(uint8_t(byte.get<unsigned>()));
+    }
+    if (!original || !count || !imported.contains("base_class_count") || !imported.at("base_class_count").is_number_unsigned()
+        || imported.at("base_class_count").get<uint64_t>() != count || !added || added > 65535 - count
+        || !original.extent(records, size_t(count) * 37) || !original.extent(actionDirectory, size_t(count) * 4))
+    {
+        return Result<bool>::failure(make_error("Imported classes do not extend the current class table"));
+    }
+    std::vector<uint8_t> classRecords(kinds_.begin() + records, kinds_.begin() + records + size_t(count) * 37);
+    std::vector<std::array<unsigned, 2>> ranges;
+    size_t originalActionCount = 0;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const unsigned first = original.number(actionDirectory + size_t(i) * 4), length = original.number(actionDirectory + size_t(i) * 4 + 2);
+        ranges.push_back({ first, length });
+        originalActionCount = std::max(originalActionCount, size_t(first) + length);
+    }
+    const size_t actionRecords = actionDirectory + size_t(count) * 4;
+    if (!original.extent(actionRecords, originalActionCount * 23) || originalActionCount + importedActions.size() > 32767)
+    {
+        return Result<bool>::failure(make_error("Imported action table exceeds the supported range"));
+    }
+    const auto appendRecord = [](const nlohmann::json& entry, size_t length, std::vector<uint8_t>& output) -> bool
+    {
+        if (!entry.is_object() || !entry.contains("ne_record") || !entry.at("ne_record").is_array() || entry.at("ne_record").size() != length) { return false; }
+        for (const auto& byte : entry.at("ne_record"))
+        {
+            if (!byte.is_number_unsigned() || byte.get<uint64_t>() > 255) { return false; }
+            output.push_back(uint8_t(byte.get<unsigned>()));
+        }
+        return true;
+    };
+    for (size_t i = 0; i < added; ++i)
+    {
+        const auto& entry = imported.at("records").at(i);
+        if (!entry.is_object() || !entry.contains("id") || !entry.at("id").is_number_unsigned()
+            || entry.at("id").get<uint64_t>() != count + i + 1 || !entry.contains("action_start") || !entry.at("action_start").is_number_unsigned()
+            || !entry.contains("action_count") || !entry.at("action_count").is_number_unsigned()
+            || !appendRecord(entry, 37, classRecords))
+        {
+            return Result<bool>::failure(make_error("Invalid imported class record index=" + std::to_string(i)));
+        }
+        const auto first = entry.at("action_start").get<uint64_t>(), length = entry.at("action_count").get<uint64_t>();
+        const unsigned category = classRecords.at((size_t(count) + i) * 37 + 17);
+        if (!category || category > categories) { return Result<bool>::failure(make_error("Invalid imported class category")); }
+        if (first > importedActions.size() || length > importedActions.size() - first)
+        {
+            return Result<bool>::failure(make_error("Invalid imported class action range index=" + std::to_string(i)));
+        }
+        ranges.push_back({ unsigned(originalActionCount + first), unsigned(length) });
+    }
+    std::vector<uint8_t> actionData(kinds_.begin() + actionRecords, kinds_.begin() + actionRecords + originalActionCount * 23);
+    for (const auto& action : importedActions)
+    {
+        if (!appendRecord(action, 23, actionData)) { return Result<bool>::failure(make_error("Invalid imported action record")); }
+    }
+    std::vector<uint8_t> combined(kinds_.begin(), kinds_.end());
+    const auto put = [&](size_t offset, uint32_t value, unsigned length)
+    {
+        for (unsigned i = 0; i < length; ++i) { combined.at(offset + i) = uint8_t(value >> (i * 8)); }
+    };
+    put(18, uint32_t(combined.size()), 4);
+    combined.insert(combined.end(), classRecords.begin(), classRecords.end());
+    put(22, unsigned(count + added), 2);
+    put(30, uint32_t(combined.size()), 4);
+    for (const auto& range : ranges)
+    {
+        const size_t offset = combined.size();
+        combined.resize(offset + 4);
+        put(offset, range[0], 2);
+        put(offset + 2, range[1], 2);
+    }
+    combined.insert(combined.end(), actionData.begin(), actionData.end());
+    kinds_ = SharedBytes(std::move(combined));
+    imported_class_matchup_ = std::move(matchupData);
+    imported_class_base_ = count;
+    imported_category_count_ = categories;
+    return Result<bool>::success(true);
+}
+
+auto Events::try_import_roster(const std::filesystem::path& path) -> Result<bool>
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { return Result<bool>::failure(make_error("Cannot open imported roster: " + path_utf8(path))); }
+    const auto json = nlohmann::json::parse(input, nullptr, false);
+    if (json.is_discarded() || !json.is_object() || !json.contains("units") || !json.at("units").is_array() || !imported_class_base_)
+    {
+        return Result<bool>::failure(make_error("Imported roster requires registered classes and a unit array"));
+    }
+    ResourceReader classes(kinds_), items(items_);
+    const size_t records = classes.number(18, 4);
+    const unsigned classCount = classes.number(22), itemCount = items.number(0);
+    if (!classes.extent(records, size_t(classCount) * 37) || !items.extent(2, size_t(itemCount) * 38))
+    {
+        return Result<bool>::failure(make_error("Invalid imported roster resource tables"));
+    }
+    std::vector<Unit> roster;
+    const auto number = [](const nlohmann::json& entry, const char* key, int minimum, int maximum, int& value) -> bool
+    {
+        if (!entry.contains(key) || !entry.at(key).is_number_integer()) { return false; }
+        const auto& field = entry.at(key);
+        if (field.is_number_unsigned() && field.get<uint64_t>() > uint64_t(maximum)) { return false; }
+        const int64_t n = field.get<int64_t>();
+        if (n < minimum || n > maximum) { return false; }
+        value = int(n);
+        return true;
+    };
+    for (const auto& source : json.at("units"))
+    {
+        Unit unit{};
+        int id = 0, appearance = 0, direction = 0, action = 0;
+        if (!source.is_object() || !number(source, "id", 0, 65535, id)
+            || !number(source, "appearance", int(imported_class_base_ + 1), int(classCount), appearance)
+            || !number(source, "level", 1, 32767, unit.level) || !number(source, "x", -32768, 32767, unit.x)
+            || !number(source, "y", -32768, 32767, unit.y) || !number(source, "direction", 0, 3, direction)
+            || !number(source, "animation_action", 0, 63, action) || !number(source, "behavior", -128, 127, unit.behavior)
+            || !number(source, "first_turn", -128, 127, unit.first_turn) || !number(source, "last_turn", -128, 127, unit.last_turn)
+            || !source.contains("name") || !read_json_text(source.at("name"), unit.name))
+        {
+            return Result<bool>::failure(make_error("Invalid imported roster identity or deployment index=" + std::to_string(roster.size())));
+        }
+        unit.id = unsigned(id);
+        unit.appearance = unsigned(appearance);
+        unit.direction = unsigned(direction);
+        unit.animation_action = unsigned(action);
+        int allegiance = 0, physicalXp = 0;
+        if (!number(source, "allegiance_tag", 0, 15, allegiance) || !number(source, "ai_role10", -128, 127, unit.ai_role10)
+            || !number(source, "persistent_role6", -128, 127, unit.persistent_role6) || !number(source, "retreat_role14", -128, 127, unit.retreat_role14)
+            || !number(source, "physical_kill_xp", 0, 65535, physicalXp) || !source.contains("learned")
+            || !source.at("learned").is_array() || source.at("learned").size() != unit.learned.size())
+        {
+            return Result<bool>::failure(make_error("Invalid imported roster role metadata"));
+        }
+        unit.allegiance_tag = unsigned(allegiance);
+        unit.physical_kill_xp = unsigned(physicalXp);
+        for (size_t i = 0; i < unit.learned.size(); ++i)
+        {
+            const auto& learned = source.at("learned").at(i);
+            if (!learned.is_number_unsigned() || learned.get<uint64_t>() > 65535) { return Result<bool>::failure(make_error("Invalid imported roster proficiency")); }
+            unit.learned[i] = learned.get<unsigned>();
+        }
+        unit.runtime_role_selector = unit.behavior == 3 ? 1 : 0;
+        if (unit.behavior == 4) { unit.status_flags |= 0x40; }
+        for (auto [key, target] : { std::pair{ "hp", &unit.hp }, { "mp", &unit.mp }, { "st", &unit.st }, { "sp", &unit.sp },
+                 { "strikeback", &unit.strikeback }, { "attack", &unit.attack }, { "defense", &unit.defense }, { "fencing", &unit.fencing }, { "tactics", &unit.tactics } })
+        {
+            if (!number(source, key, -32768, 32767, *target)) { return Result<bool>::failure(make_error("Invalid imported roster stat: " + std::string(key))); }
+        }
+        const size_t kind = records + size_t(unit.appearance - 1) * 37;
+        unit.max_hp = unit.hp;
+        unit.max_mp = unit.mp;
+        unit.max_st = unit.st;
+        unit.max_sp = unit.sp;
+        unit.attack_limit = unit.attack;
+        unit.defense_limit = unit.defense;
+        unit.base_tactics = unit.tactics;
+        unit.experience_threshold = classes.number(kind + 14);
+        unit.kind_attribute = kinds_.at(kind + 26);
+        unit.base_action_points = int(int8_t(kinds_.at(kind + 21)));
+        if (!try_restore_unit_resources(unit)) { return Result<bool>::failure(make_error("Invalid imported roster profession")); }
+        const unsigned ability = kinds_.at(kind + 19);
+        if (ability) { unit.abilities = uint32_t(1) << ((ability - 1) & 31); }
+        if (!source.contains("runtime_equipment") || !source.at("runtime_equipment").is_array() || source.at("runtime_equipment").size() != 6
+            || !source.contains("runtime_inventory") || !source.at("runtime_inventory").is_array() || source.at("runtime_inventory").size() != 4)
+        {
+            return Result<bool>::failure(make_error("Invalid imported roster inventory framing"));
+        }
+        unit.carried_items.emplace();
+        for (size_t i = 0; i < 4; ++i)
+        {
+            const auto& item = source.at("runtime_inventory").at(i);
+            if (!item.is_number_unsigned() || item.get<uint64_t>() > itemCount) { return Result<bool>::failure(make_error("Invalid imported carried item")); }
+            unit.carried_items->at(i) = uint16_t(item.get<unsigned>());
+        }
+        for (const auto& item : source.at("runtime_equipment"))
+        {
+            if (!item.is_number_unsigned() || item.get<uint64_t>() > itemCount) { return Result<bool>::failure(make_error("Invalid imported equipment item")); }
+            const unsigned id = item.get<unsigned>();
+            if (!id) { continue; }
+            const unsigned type = items_.at(2 + size_t(id - 1) * 38 + 14);
+            if (type >= 1 && type <= 6) { unit.equipment[0] = id; }
+            else if (type >= 7 && type <= 11) { unit.equipment[type - 6] = id; }
+            else if (type != 12) { return Result<bool>::failure(make_error("Unsupported imported equipment type")); }
+        }
+        for (unsigned id : unit.equipment)
+        {
+            if (!id) { continue; }
+            const size_t p = 2 + size_t(id - 1) * 38;
+            const int attack = int(int16_t(items.number(p + 17))), defense = int(int8_t(items_.at(p + 21))), ap = int(int8_t(items_.at(p + 24)));
+            unit.attack += attack;
+            unit.attack_limit += attack;
+            unit.defense += defense;
+            unit.defense_limit += defense;
+            unit.base_action_points += ap;
+            unit.equipment_stat_deltas[0] += attack;
+            unit.equipment_stat_deltas[1] += defense;
+            unit.equipment_stat_deltas[3] += ap;
+        }
+        unit.action_points = unit.max_action_points = unit.base_action_points;
+        roster.push_back(std::move(unit));
+    }
+    units = std::move(roster);
+    return Result<bool>::success(true);
+}
+
 auto Events::try_load_stage_json(unsigned id) -> Result<bool>
 {
-    const auto path = root_ / "json" / ("stage-" + std::to_string(id) + ".json");
+    const bool imported = is_fourth_stage(id);
+    auto path = root_ / "json" / ("stage-" + std::to_string(id) + ".json");
+    if (imported) { path = root_ / "json" / "dr" / ("stage-" + std::to_string(id - 400) + ".json"); }
+    return try_load_imported_script(path, id);
+}
+
+auto Events::try_load_imported_script(const std::filesystem::path& path, unsigned id) -> Result<bool>
+{
+    if (id == 0 || id > 502) { return Result<bool>::failure(make_error("Invalid stage script ID")); }
+    auto candidate = *this;
+    auto loaded = candidate.try_load_script_json(path, id);
+    if (!loaded || !loaded.value()) { return loaded; }
+    if (is_fourth_stage(id))
+    {
+        candidate.stage = id;
+        candidate.opening_dialogue_override_.clear();
+        candidate.opening_choice_override_.clear();
+    }
+    using std::swap;
+    swap(*this, candidate);
+    return loaded;
+}
+
+auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id) -> Result<bool>
+{
+    const bool imported = is_fourth_stage(id);
     if (id != 140 && id < 201)
     {
         return Result<bool>::success(false);
     }
     if (!std::filesystem::exists(path))
     {
+        if (imported) { return Result<bool>::failure(make_error("Missing imported stage script: " + path_utf8(path))); }
         return Result<bool>::success(false);
     }
     static std::mutex parsed_stage_json_mutex;
@@ -1744,7 +2092,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
             return Result<bool>::failure(make_error("Invalid fantasy stage route: " + path_utf8(path)));
         }
     }
-    if (id >= 201 && json.contains("player_party") && json.at("player_party").is_array())
+    if (id >= 201 && !imported && json.contains("player_party") && json.at("player_party").is_array())
     {
         if (json.contains("route") && json.at("route").is_object() && json.at("route").contains("interbattle_town_id")
             && json.at("route").at("interbattle_town_id").is_number_unsigned())
@@ -1793,6 +2141,35 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
     {
         return Result<bool>::failure(make_error("Invalid stage JSON events: " + path_utf8(path)));
     }
+    if (imported)
+    {
+        if (json.contains("initial_flags"))
+        {
+            if (!json.at("initial_flags").is_array()) { return Result<bool>::failure(make_error("Invalid imported initial flags: " + path_utf8(path))); }
+            for (const auto& flag : json.at("initial_flags"))
+            {
+                if (!flag.is_number_unsigned() || flag.get<uint64_t>() < 1 || flag.get<uint64_t>() > flags.size())
+                {
+                    return Result<bool>::failure(make_error("Invalid imported initial flag: " + path_utf8(path)));
+                }
+                flags[size_t(flag.get<unsigned>() - 1)] = 1;
+            }
+        }
+        for (size_t i = 0; i < json.at("events").size(); ++i)
+        {
+            const auto& event = json.at("events")[i];
+            if (!event.is_object() || !event.contains("type") || !event.at("type").is_number_unsigned()
+                || event.at("type").get<uint64_t>() > 255 || !event.contains("completion_flag")
+                || !event.at("completion_flag").is_number_unsigned() || event.at("completion_flag").get<uint64_t>() > 80)
+            {
+                return Result<bool>::failure(make_error("Unmapped or invalid imported event stage=" + std::to_string(id) + " event=" + std::to_string(i)));
+            }
+        }
+        if (imported && (!json.at("map_id").is_number_unsigned() || !json.at("music").is_number_unsigned()))
+        {
+            return Result<bool>::failure(make_error("Invalid imported script header: " + path_utf8(path)));
+        }
+    }
     if (id == 140 || id >= 201)
     {
         const auto& events = json.at("events");
@@ -1804,7 +2181,7 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
         event_types_.assign(events.size(), std::nullopt);
         json_stage_loaded_ = true;
     }
-    if (id >= 201)
+    if (id >= 201 && !imported)
     {
         if (!json.contains("units") || !json.at("units").is_array())
         {
@@ -1904,17 +2281,11 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
     }
     auto read_text = [&](const nlohmann::json& item, const char* key, std::vector<uint8_t>& output) -> bool
     {
-        if (!item.contains(key) || !item.at(key).is_string())
+        if (!item.contains(key))
         {
             return false;
         }
-        const auto utf8 = item.at(key).get<std::string>();
-        if (utf8.empty())
-        {
-            output.clear();
-            return true;
-        }
-        return utf8_to_big5(utf8, output);
+        return read_json_text(item.at(key), output);
     };
     auto read_optional_text = [&](const nlohmann::json& item, const char* key, std::vector<uint8_t>& output) -> bool
     {
@@ -2182,10 +2553,10 @@ auto Events::try_load_opening_dialogue_override(const std::filesystem::path& pat
 
 auto Events::complete(size_t event) -> void
 {
-    size_t p = record(event);
+    try_record(event).value();
+    const unsigned flag = completion_flag(event);
     if (event_types_.size() < event_count()) { event_types_.resize(event_count()); }
     event_types_[event] = 0;
-    unsigned flag = bin_.at(p + 11);
     if (flag >= 1 && flag <= 80)
     {
         flags[flag - 1] = 1;

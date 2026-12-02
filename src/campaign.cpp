@@ -1,8 +1,31 @@
 ﻿#include "campaign.h"
+#include "battle.h"
 #include "path_encoding.h"
 
 namespace s2ne
 {
+auto Campaign::contact_predicate(const Events& events, const Battle& battle, size_t event) -> std::optional<bool>
+{
+    if (events.type(event) != 17 || events.condition(event) != 0) { return std::nullopt; }
+    const auto find = [&](int id) -> const Events::Unit*
+    {
+        for (bool hostile : { false, true })
+        {
+            for (const auto& unit : events.units)
+            {
+                if (int(unit.id) == id && unit.hostile() == hostile && (unit.status_flags & 0x80) && !(unit.status_flags & 0x20)) { return &unit; }
+            }
+        }
+        return nullptr;
+    };
+    const auto* first = find(events.event_word(event, 5));
+    const auto* second = find(events.event_word(event, 7));
+    if (!first || !second) { return false; }
+    const Battle::Point a{ first->x, first->y }, b{ second->x, second->y };
+    if (!battle.valid(a) || !battle.valid(b) || !Battle::adjacent(a, b)) { return false; }
+    return std::abs(battle.cell(a).elevation - battle.cell(b).elevation) <= 3;
+}
+
 auto Campaign::table() const -> size_t { return dword(pal_, 848) - 11; }
 
 auto Campaign::try_header(unsigned stage) const -> s2ne::Result<size_t>
@@ -92,8 +115,99 @@ Campaign::Campaign(const std::filesystem::path& root)
     *this = std::move(result).value();
 }
 
+auto Campaign::try_fourth_campaign_entry(const std::filesystem::path& root) -> Result<unsigned>
+{
+    const auto path = root / "json" / "dr" / "manifest.json";
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { return Result<unsigned>::failure(make_error("Cannot open fourth-campaign manifest: " + path_utf8(path))); }
+    auto manifest = nlohmann::json::parse(input, nullptr, false);
+    if (manifest.is_discarded() || !manifest.is_object() || !manifest.contains("route") || manifest.at("route") != 4
+        || !manifest.contains("schema_version") || manifest.at("schema_version") != 1
+        || !manifest.contains("runtime_ready") || !manifest.at("runtime_ready").is_boolean())
+    {
+        return Result<unsigned>::failure(make_error("Invalid fourth-campaign manifest: " + path_utf8(path)));
+    }
+    if (!manifest.at("runtime_ready").get<bool>())
+    {
+        return Result<unsigned>::failure(make_error("Fourth campaign is not runtime-ready; finish data conversion and resource registration: " + path_utf8(path)));
+    }
+    if (!manifest.contains("entry_stage") || !manifest.at("entry_stage").is_number_unsigned()
+        || manifest.at("entry_stage").get<uint64_t>() > 502)
+    {
+        return Result<unsigned>::failure(make_error("Missing fourth-campaign entry stage: " + path_utf8(path)));
+    }
+    const unsigned entry = manifest.at("entry_stage").get<unsigned>();
+    if (entry < 401 || entry > 502) { return Result<unsigned>::failure(make_error("Invalid fourth-campaign entry stage")); }
+    return Result<unsigned>::success(entry);
+}
+
+auto Campaign::try_imported_stage(const std::filesystem::path& path, unsigned id) -> Result<Stage>
+{
+    if (!is_fourth_stage(id)) { return Result<Stage>::failure(make_error("Invalid imported campaign stage ID")); }
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { return Result<Stage>::failure(make_error("Cannot open fourth-campaign stage: " + path_utf8(path))); }
+    auto json = nlohmann::json::parse(input, nullptr, false);
+    if (json.is_discarded() || !json.is_object() || !json.contains("route") || !json.at("route").is_object())
+    {
+        return Result<Stage>::failure(make_error("Missing fourth-campaign stage route: " + path_utf8(path)));
+    }
+    const auto& route = json.at("route");
+    if (!route.contains("next_stage") || !route.at("next_stage").is_number_unsigned()
+        || !route.contains("mode") || !route.at("mode").is_number_unsigned()
+        || !json.contains("name"))
+    {
+        return Result<Stage>::failure(make_error("Incomplete fourth-campaign stage: " + path_utf8(path)));
+    }
+    Stage stage;
+    stage.id = id;
+    const auto next = route.at("next_stage").get<uint64_t>();
+    const auto mode = route.at("mode").get<uint64_t>();
+    if ((next != 0 && (next < 401 || next > 502)) || mode > 3 || !read_json_text(json.at("name"), stage.name))
+    {
+        return Result<Stage>::failure(make_error("Invalid fourth-campaign route or name: " + path_utf8(path)));
+    }
+    stage.next = unsigned(next);
+    stage.mode = unsigned(mode);
+    const auto read_conditions = [](const nlohmann::json& source, std::vector<int>& output) -> bool
+    {
+        if (!source.is_array()) { return false; }
+        for (const auto& value : source)
+        {
+            if (!value.is_number_integer()) { return false; }
+            if (value.is_number_unsigned() && value.get<uint64_t>() > 32767) { return false; }
+            const auto number = value.get<int64_t>();
+            if (number < -32768 || number > 32767) { return false; }
+            output.push_back(int(number));
+        }
+        return true;
+    };
+    if (!json.contains("victory_conditions") || !json.at("victory_conditions").is_array() || json.at("victory_conditions").size() != 2
+        || !read_conditions(json.at("victory_conditions")[0], stage.victory[0])
+        || !read_conditions(json.at("victory_conditions")[1], stage.victory[1])
+        || !json.contains("defeat_conditions") || !read_conditions(json.at("defeat_conditions"), stage.defeat)
+        || !json.contains("rewards") || !json.at("rewards").is_array())
+    {
+        return Result<Stage>::failure(make_error("Invalid fourth-campaign conditions or rewards: " + path_utf8(path)));
+    }
+    for (const auto& source : json.at("rewards"))
+    {
+        if (!source.is_object() || !source.contains("type") || !source.at("type").is_number_unsigned()
+            || source.at("type").get<uint64_t>() < 1 || source.at("type").get<uint64_t>() > 4 || !source.contains("values"))
+        {
+            return Result<Stage>::failure(make_error("Invalid fourth-campaign reward: " + path_utf8(path)));
+        }
+        Reward reward;
+        reward.type = source.at("type").get<unsigned>();
+        if (!read_conditions(source.at("values"), reward.values)) { return Result<Stage>::failure(make_error("Invalid fourth-campaign reward values")); }
+        stage.rewards.push_back(std::move(reward));
+    }
+    return Result<Stage>::success(std::move(stage));
+}
+
 auto Campaign::try_stage(unsigned id) const -> Result<Stage>
 {
+    if (is_fourth_stage(id)) { return try_imported_stage(root_ / "json" / "dr" / ("stage-" + std::to_string(id - 400) + ".json"), id); }
+    if (id > 400) { return Result<Stage>::failure(make_error("Invalid campaign stage ID")); }
     if (id >= 201)
     {
         const auto json_path = root_ / "json" / ("stage-" + std::to_string(id) + ".json");
@@ -456,6 +570,65 @@ auto Campaign::selected_route(const Events& completed) const -> unsigned
     source.load_stage(completed.stage);
     unsigned route = completed_story_route(source, completed);
     return route ? route : stage(completed.stage).next;
+}
+
+auto Campaign::try_import_animation_sequences(const std::filesystem::path& path) -> s2ne::Result<bool>
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { return Result<bool>::failure(make_error("Cannot open imported animation sequences: " + path_utf8(path))); }
+    const auto json = nlohmann::json::parse(input, nullptr, false);
+    ResourceReader palette(pal_), data(prg_);
+    const unsigned raw = palette.number(808 + 8 * 64, 4);
+    if (!palette || raw < 10) { return Result<bool>::failure(make_error("Invalid animation sequence table address")); }
+    const size_t original = raw - 10;
+    const unsigned count = data.number(original);
+    if (json.is_discarded() || !json.is_object() || !json.contains("base_class_count") || !json.at("base_class_count").is_number_unsigned()
+        || json.at("base_class_count").get<uint64_t>() != count || !json.contains("records") || !json.at("records").is_array()
+        || json.at("records").empty() || json.at("records").size() > 65535 - count || !data.extent(original + 2, size_t(count) * 208))
+    {
+        return Result<bool>::failure(make_error("Imported sequences do not extend the current animation table"));
+    }
+    const size_t added = json.at("records").size(), total = count + added;
+    std::vector<uint8_t> table(2 + total * 208);
+    const auto put = [](std::vector<uint8_t>& bytes, size_t offset, uint32_t value, unsigned length)
+    {
+        for (unsigned i = 0; i < length; ++i) { bytes.at(offset + i) = uint8_t(value >> (i * 8)); }
+    };
+    put(table, 0, unsigned(total), 2);
+    std::copy_n(prg_.begin() + original + 2, size_t(count) * 8, table.begin() + 2);
+    std::copy_n(prg_.begin() + original + 2 + size_t(count) * 8, size_t(count) * 200, table.begin() + 2 + total * 8);
+    for (size_t i = 0; i < added; ++i)
+    {
+        const auto& record = json.at("records").at(i);
+        if (!record.is_object() || !record.contains("id") || !record.at("id").is_number_unsigned() || record.at("id").get<uint64_t>() != count + i + 1)
+        {
+            return Result<bool>::failure(make_error("Invalid imported animation sequence ID index=" + std::to_string(i)));
+        }
+        for (const auto& field : { std::pair{ "directory_record", size_t(8) }, std::pair{ "ne_record", size_t(200) } })
+        {
+            if (!record.contains(field.first) || !record.at(field.first).is_array() || record.at(field.first).size() != field.second)
+            {
+                return Result<bool>::failure(make_error("Invalid imported animation sequence record index=" + std::to_string(i)));
+            }
+            const size_t offset = field.second == 8 ? 2 + (count + i) * 8 : 2 + total * 8 + (count + i) * 200;
+            for (size_t j = 0; j < field.second; ++j)
+            {
+                const auto& byte = record.at(field.first).at(j);
+                if (!byte.is_number_unsigned() || byte.get<uint64_t>() > 255)
+                {
+                    return Result<bool>::failure(make_error("Invalid imported animation sequence byte index=" + std::to_string(i)));
+                }
+                table[offset + j] = uint8_t(byte.get<unsigned>());
+            }
+        }
+    }
+    if (prg_.size() > UINT32_MAX - table.size() - 10) { return Result<bool>::failure(make_error("Imported animation table exceeds address range")); }
+    std::vector<uint8_t> combined(prg_.begin(), prg_.end()), paletteBytes(pal_.begin(), pal_.end());
+    put(paletteBytes, 808 + 8 * 64, uint32_t(combined.size() + 10), 4);
+    combined.insert(combined.end(), table.begin(), table.end());
+    prg_ = SharedBytes(std::move(combined));
+    pal_ = SharedBytes(std::move(paletteBytes));
+    return Result<bool>::success(true);
 }
 
 auto Campaign::try_animation_sequence_length(unsigned appearance, unsigned sequence) const -> s2ne::Result<unsigned>

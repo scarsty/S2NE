@@ -49,6 +49,9 @@ auto Interbattle::initialize(const std::filesystem::path& root, Disc disc, unsig
     wide_background_ = external.value().pixels;
     set_fixed_page_background(wide_background_);
     background_ = fixed_page_center();
+    const auto first = option_rectangle(0);
+    pointer_x_ = (first.left + first.right) / 2;
+    pointer_y_ = (first.top + first.bottom) / 2;
     return s2ne::Result<bool>::success(true);
 }
 
@@ -144,11 +147,18 @@ auto Interbattle::closed() const -> bool { return closed_; }
 
 auto Interbattle::pending() const -> bool { return pending_; }
 
+auto Interbattle::option_rectangle(unsigned index) -> Rect
+{
+    const auto r = rectangles.at(index);
+    return { r.left * screen_width / 768 - ui_offset_x(), r.top * screen_height / 480 - ui_offset_y(),
+        r.right * screen_width / 768 - ui_offset_x(), r.bottom * screen_height / 480 - ui_offset_y() };
+}
+
 auto Interbattle::hit(int x, int y) -> int
 {
     for (unsigned i = 0; i < rectangles.size(); ++i)
     {
-        auto r = rectangles[i];
+        auto r = option_rectangle(i);
         if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
         {
             return int(i) + 1;
@@ -194,7 +204,7 @@ auto Interbattle::scan(unsigned code) -> void
     if (code == 0x4B || code == 0x4D || code == 0x0F)
     {
         selected_ = selected_ % 4 + 1;
-        auto r = rectangles[size_t(selected_ - 1)];
+        auto r = option_rectangle(unsigned(selected_ - 1));
         pointer_x_ = (r.left + r.right) / 2;
         pointer_y_ = (r.top + r.bottom) / 2;
     }
@@ -243,7 +253,7 @@ auto Interbattle::draw(bool all_captions) const -> std::vector<uint8_t>
         for (size_t i = 0; i < labels.size(); ++i)
         {
             if (i < 3 && !services_allowed_) { continue; }
-            auto r = rectangles[i];
+            auto r = option_rectangle(unsigned(i));
             auto t = font_.text_bytes(labels[i]);
             int x = std::clamp((r.left + r.right) / 2 - int(t.size()) * 4, 0, 639 - int(t.size()) * 8);
             caption(image, labels[i], x, (r.top + r.bottom) / 2);

@@ -30,8 +30,13 @@
 
 namespace s2ne
 {
+class DrBattleScript;
 class Prologue
 {
+    std::shared_ptr<DrBattleScript> dr_script_;
+    std::vector<uint8_t> dr_portraits_, dr_palette_;
+    bool dr_dialogue_{};
+    bool dr_story_{};
     SharedBytes cel_;
     std::vector<uint8_t> pal_, caption_items_;
     mutable std::optional<Palette> palette_effects_;
@@ -389,6 +394,9 @@ public:
     Prologue(const std::filesystem::path& root, unsigned difficulty, InitializationTag);
     Result<bool> initialize(const std::filesystem::path& root);
     static Result<std::unique_ptr<Prologue>> create(const std::filesystem::path& root, unsigned difficulty);
+    static Result<std::unique_ptr<Prologue>> create_dr(const std::filesystem::path& root, const std::filesystem::path& interface_root, unsigned difficulty, unsigned stage);
+    bool dr_story_finished() const;
+    bool dr_script_busy() const;
     explicit Prologue(const std::filesystem::path& root, unsigned difficulty);
     bool choosing() const;
     bool in_battle() const;

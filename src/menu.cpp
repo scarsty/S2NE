@@ -1,4 +1,5 @@
 #include "menu.h"
+#include "text_encoding.h"
 
 namespace s2ne
 {
@@ -740,12 +741,23 @@ auto Menu::draw_banner_ascii(std::vector<uint8_t>& image, const std::vector<uint
     }
 }
 
+auto Menu::title_row_text(unsigned row) const -> std::vector<uint8_t>
+{
+    if (row == 2)
+    {
+        std::vector<uint8_t> text;
+        if (!utf8_to_big5("\xE5\xBE\xA9\xE4\xBB\x87\xE9\xAD\x94\xE7\xA5\x9E", text)) { fatal(make_error("Cannot encode fourth-campaign menu label")); }
+        return text;
+    }
+    return text_bytes(ids.at(row));
+}
+
 auto Menu::draw(std::vector<uint8_t>& image) const -> void
 {
     // 40DFD6/40E057: both normal and selected rows use style1, edge3.
     for (unsigned row = 0; row < 5; ++row)
     {
-        const auto text = SimpleCC::big5_to_utf8(text_bytes(ids[row]));
+        const auto text = SimpleCC::big5_to_utf8(title_row_text(row));
         const unsigned palette_index = row == static_cast<unsigned>(selected) ? 2 : 15;
         const SDL_Color color{ title_palette_[palette_index * 3], title_palette_[palette_index * 3 + 1], title_palette_[palette_index * 3 + 2], 255 };
         auto drawn = texture_resources.draw_large_text(image, SimpleCC::enabled() ? SimpleCC::shared().convert(text) : text, 278, 286 + int(row) * 30, color);

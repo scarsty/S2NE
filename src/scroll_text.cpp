@@ -22,6 +22,7 @@ ScrollText::ScrollText(const std::filesystem::path& root, unsigned background, u
             units = 0;
             continue;
         }
+
         rows_.back().push_back(uint8_t(c));
         if (c > 128)
         {
@@ -52,6 +53,51 @@ ScrollText::ScrollText(const std::filesystem::path& root, unsigned background, u
             for (unsigned c = 0; c < 3; ++c) { ink_[c] = pcx.at(pcx.size() - 768 + 255 * 3 + c); }
         }
     }
+}
+
+ScrollText::ScrollText(Menu font, std::vector<uint8_t> strings, unsigned text, std::vector<uint8_t> background, std::array<uint8_t, 3> ink) : font_(std::move(font)), background_(std::move(background)), ink_(ink)
+{
+    ResourceReader reader(strings);
+    const unsigned count = reader.number(0);
+    if (!text || text > count || !reader.extent(4, size_t(count) * 6) || background_.size() != 640 * 480 * 4)
+    {
+        fatal("Invalid scroll text directory/background");
+    }
+    const size_t entry = 4 + size_t(text - 1) * 6;
+    size_t p = reader.number(entry, 4);
+    const size_t length = reader.number(entry + 4);
+    if (!length || !reader.extent(p, length)) { fatal("Invalid scroll text extent"); }
+    const size_t end = p + length;
+    rows_.emplace_back();
+    unsigned units = 0;
+    while (p < end && strings[p] && strings[p] != 10)
+    {
+        const unsigned c = strings[p++];
+        if (c == '*')
+        {
+            rows_.emplace_back();
+            units = 0;
+            continue;
+        }
+        rows_.back().push_back(uint8_t(c));
+        if (c > 128)
+        {
+            if (p == end) { fatal("Truncated scroll text character"); }
+            rows_.back().push_back(strings[p++]);
+            units += 2;
+        }
+        else
+        {
+            ++units;
+        }
+        if (units >= 42)
+        {
+            rows_.emplace_back();
+            units -= 42;
+        }
+    }
+    if (p == end && strings[end - 1] != 0 && strings[end - 1] != 10) { fatal("Unterminated scroll text"); }
+    remaining_ = int(rows_.size() * 28 + 2);
 }
 
 auto ScrollText::done() const -> bool { return done_; }

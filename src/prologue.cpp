@@ -1,4 +1,5 @@
-﻿#include "prologue.h"
+#include "prologue.h"
+#include "dr_stage.h"
 
 namespace s2ne
 {
@@ -1251,7 +1252,7 @@ auto Prologue::enter_stage_battle() -> void
 
 auto Prologue::prepare_briefing() -> void
 {
-    if (!deployment_completed_ && !story_stage() && !events.deployment_slots().empty()) { deployment_requested_ = true; }
+    if (!dr_script_ && !deployment_completed_ && !story_stage() && !events.deployment_slots().empty()) { deployment_requested_ = true; }
     briefing_page_.clear();
     briefing_visible_ = briefing_elapsed_ = 0;
     briefing_presented_ = false;
@@ -1401,6 +1402,17 @@ auto Prologue::dispatch_original_flag_operations() -> bool
     for (size_t i = 0; i < events.event_count(); ++i)
     {
         unsigned type = events.type(i);
+        if (auto contact = Campaign::contact_predicate(events, *battle_, i))
+        {
+            if (!*contact) { continue; }
+            if (events.line_count(i))
+            {
+                script_queue_.push_back(i);
+                return start_campaign_script();
+            }
+            events.complete(i);
+            return dispatch_original_flag_operations();
+        }
         // 原41B9A3按记录顺序执行；先提交无对白旗标链，再处理后面的选择。
         if (auto predicate = original_flag_predicate(events, i))
         {
@@ -1416,7 +1428,7 @@ auto Prologue::dispatch_original_flag_operations() -> bool
             events.complete(i);
             return dispatch_original_flag_operations();
         }
-        if (type != 6 && type != 7 && type != 8 && type != 10 && type != 11 && type != 12 && type != 14)
+        if (type != 6 && type != 7 && type != 8 && type != 10 && type != 11 && type != 12 && type != 14 && type != 18)
         {
             continue;
         }
@@ -1426,6 +1438,34 @@ auto Prologue::dispatch_original_flag_operations() -> bool
             continue;
         }
         int condition = events.event_word(i, 1), subject = events.event_word(i, 5);
+        if (type == 18)
+        {
+            if (condition != 0)
+            {
+                campaign_blocker_ = "Unsupported carried-item transfer condition";
+                phase_ = Phase::campaign_blocked;
+                return true;
+            }
+            Events::Unit* source = nullptr;
+            bool receiver = false;
+            for (bool hostile : { false, true })
+            {
+                for (auto& unit : events.units)
+                {
+                    if (unit.hostile() != hostile || !(unit.status_flags & 0x80) || (unit.status_flags & 0x20)) { continue; }
+                    if (!source && int(unit.id) == events.event_word(i, 7)) { source = &unit; }
+                    if (!hostile && int(unit.id) == events.event_word(i, 9)) { receiver = true; }
+                }
+            }
+            if (!source || !receiver) { continue; }
+            if (!source->carried_items)
+            {
+                campaign_blocker_ = "Carried-item transfer inventory unavailable";
+                phase_ = Phase::campaign_blocked;
+                return true;
+            }
+            if (std::find(source->carried_items->begin(), source->carried_items->end(), subject) == source->carried_items->end()) { continue; }
+        }
         if ((type == 12 && (condition == 10 || condition == 16)) || (type == 8 && (condition == 0 || condition == 4 || condition == 7)) || (type == 6 && condition == 1))
         {
             scripted_battle_return_ = phase_;
@@ -1505,7 +1545,7 @@ auto Prologue::dispatch_original_flag_operations() -> bool
             swap(events, transaction->events);
             swap(*battle_, prepared);
         }
-        else if (type == 6 && condition == 0)
+        else if ((type == 6 || type == 18) && condition == 0)
         {
             if (!prepare_campaign_transaction_pose())
             {
@@ -1653,6 +1693,23 @@ auto Prologue::begin_scripted_party_experience(size_t event, size_t cursor) -> b
 
 auto Prologue::dispatch_campaign() -> bool
 {
+    if (dr_script_)
+    {
+        if (dr_dialogue_) { return true; }
+        auto advanced = dr_script_->tick(events, *battle_, 0);
+        if (!advanced) { fatal(advanced.error()); }
+        if (const auto* line = dr_script_->dialogue())
+        {
+            events.set_external_dialogue(Events::Line{ line->speaker, line->name, line->text, line->music_before, line->music_after });
+            event_ = line_ = 0;
+            script_return_ = phase_;
+            phase_ = Phase::campaign_dialogue;
+            dr_dialogue_ = true;
+            prepare();
+            return true;
+        }
+        return dr_story_ || dr_script_->busy();
+    }
     if (growth_active() || !battle_ || battle_->animating_movement() || battle_->combat_feedback_active())
     {
         return false;
@@ -2567,9 +2624,57 @@ Prologue::Prologue(const std::filesystem::path& root, unsigned difficulty) : Pro
     }
 }
 
+auto Prologue::create_dr(const std::filesystem::path& root, const std::filesystem::path& interface_root, unsigned difficulty, unsigned stage) -> Result<std::unique_ptr<Prologue>>
+{
+    auto host = create(interface_root, difficulty);
+    if (!host) { return host; }
+    auto source = DrStage::load(root, stage);
+    auto roster = Events::create_dr(root, difficulty, stage);
+    auto map = Map::create_dr(root, interface_root);
+    auto portraits = ResourceBundle(root).try_dr_entry(0, 4);
+    auto palette = read_resource(root / "SUPER2.PAL");
+    if (!source) { return Result<std::unique_ptr<Prologue>>::failure(source.error()); }
+    if (!roster) { return Result<std::unique_ptr<Prologue>>::failure(roster.error()); }
+    if (!map) { return Result<std::unique_ptr<Prologue>>::failure(map.error()); }
+    if (!portraits) { return Result<std::unique_ptr<Prologue>>::failure(portraits.error()); }
+    if (!palette) { return Result<std::unique_ptr<Prologue>>::failure(palette.error()); }
+    auto battle = Battle::try_load_dr(root, interface_root, roster.value());
+    if (!battle) { return Result<std::unique_ptr<Prologue>>::failure(battle.error()); }
+    auto& result = *host.value();
+    result.events = std::move(roster).value();
+    result.map_ = std::move(map).value();
+    result.map_.try_load(result.events.map_id).value();
+    result.map_.center(result.events.units.front().x, result.events.units.front().y);
+    result.battle_.emplace(std::move(battle).value());
+    result.battle_->enable_movement_animation();
+    result.dr_script_ = std::make_shared<DrBattleScript>(source.value());
+    result.dr_story_ = stage >= 101;
+    result.dr_portraits_ = std::move(portraits).value();
+    result.dr_palette_ = std::move(palette).value();
+    result.dialogue_camera_target_.reset();
+    result.phase_ = Phase::battle;
+    result.first_banner_ = false;
+    result.finished = true;
+    if (stage == 1 && !result.events.briefing.empty())
+    {
+        result.phase_ = Phase::briefing;
+        result.briefing_offset_ = 0;
+        result.prepare_briefing();
+    }
+    else
+    {
+        result.dispatch_campaign();
+    }
+    return host;
+}
+
+auto Prologue::dr_story_finished() const -> bool { return dr_story_ && dr_script_ && dr_script_->finished(); }
+
 auto Prologue::choosing() const -> bool { return phase_ == Phase::choice; }
 
 auto Prologue::in_battle() const -> bool { return phase_ == Phase::battle; }
+
+auto Prologue::dr_script_busy() const -> bool { return dr_script_ && dr_script_->busy(); }
 
 auto Prologue::idle_pose_time() const -> uint64_t { return idle_clock_.pose_time(); }
 
@@ -3787,6 +3892,18 @@ auto Prologue::tick(unsigned milliseconds) -> void
 
 auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
 {
+    if (dr_script_ && !dr_dialogue_ && phase_ == Phase::battle)
+    {
+        auto advanced = dr_script_->tick(events, *battle_, milliseconds);
+        if (!advanced) { return advanced; }
+        if (dr_story_ || dr_script_->busy())
+        {
+            dispatch_campaign();
+            sync_event_flags();
+            animation_elapsed_ += milliseconds;
+            return Result<bool>::success(true);
+        }
+    }
     if (travel_map_ && !travel_map_->travel_done())
     {
         if (!presentation_driven_) { travel_map_->travel_presented(); }
@@ -4572,7 +4689,7 @@ auto Prologue::edge_scroll(float x, float y) -> void
         if (y < 10 - ui_offset_y()) { dy = -32; }
         else if (y > screen_height - ui_offset_y() - 10) { dy = 32; }
         if (!dx && !dy) { return; }
-        map_.pan(dx * 3, dy * 3);
+        map_.pan(dx, dy);
         mouse(x, y, false);
     }
 }
@@ -5177,6 +5294,33 @@ auto Prologue::advance() -> void
 
 auto Prologue::try_advance() -> Result<bool>
 {
+    if (dr_script_ && phase_ == Phase::briefing)
+    {
+        if (briefing_offset_ < events.briefing.size()) { prepare_briefing(); }
+        else
+        {
+            phase_ = Phase::battle;
+            dispatch_campaign();
+        }
+        return Result<bool>::success(true);
+    }
+    if (dr_dialogue_ && !dialogue_scrolling())
+    {
+        if (text_revealing()) { reveal_text(); }
+        else if (page_ + 1 < pages_.size())
+        {
+            ++page_;
+            revealed_glyphs_ = 0;
+        }
+        else
+        {
+            dr_script_->confirm(events);
+            dr_dialogue_ = false;
+            phase_ = script_return_;
+            dispatch_campaign();
+        }
+        return Result<bool>::success(true);
+    }
     if (travel_map_ && !travel_map_->travel_done()) { return Result<bool>::success(true); }
     if (growth_active()) { return Result<bool>::success(true); }
     if (deployment_requested_) { return Result<bool>::success(true); }
@@ -6390,9 +6534,21 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
         const auto& layout = *dialogue_layout;
         sprite(image, sprite_offset(2, layout.arrow_resource - 142), false, layout.arrow_x, layout.arrow_y);
     }
-    size_t portrait = sprite_offset(3, unsigned(line.speaker - 1) * 2);
-    int portrait_width = int(word(cel_, portrait + 1)) + 1;
-    sprite(image, portrait, true, 80 - portrait_width / 2, frame_y + 29);
+    if (dr_script_)
+    {
+        ResourceReader portraits(dr_portraits_);
+        const unsigned index = unsigned(line.speaker - 1) * 2;
+        if (line.speaker <= 0 || index >= portraits.number(0)) { fatal("Invalid DOS dialogue portrait"); }
+        const size_t portrait = portraits.number(2 + size_t(index) * 8, 4);
+        const int width = int(portraits.number(portrait + 1)) + 1;
+        draw_original_sprite(image, dr_portraits_, dr_palette_, portrait, true, 80 - width / 2, frame_y + 29, ZeroRun::transparent).value();
+    }
+    else
+    {
+        size_t portrait = sprite_offset(3, unsigned(line.speaker - 1) * 2);
+        int portrait_width = int(word(cel_, portrait + 1)) + 1;
+        sprite(image, portrait, true, 80 - portrait_width / 2, frame_y + 29);
+    }
     font.draw_original_large(image, line.name, 80 - int(line.name.size()) * 6, frame_y + 168, 54);
     if (choosing())
     {

@@ -1,4 +1,5 @@
 #include "text_encoding.h"
+#include <nlohmann/json.hpp>
 
 namespace s2ne
 {
@@ -84,6 +85,31 @@ auto utf8_to_big5(const std::string& input, std::vector<uint8_t>& output) -> boo
     auto result = convert_text({ reinterpret_cast<const uint8_t*>(input.data()), input.size() }, true);
     if (!result) { return false; }
     output = std::move(*result);
+    return true;
+}
+
+auto read_json_text(const nlohmann::json& input, std::vector<uint8_t>& output) -> bool
+{
+    if (input.is_string()) { return utf8_to_big5(input.get<std::string>(), output); }
+    if (!input.is_object() || !input.contains("encoding") || input.at("encoding") != "big5" || !input.contains("bytes") || !input.at("bytes").is_array()) { return false; }
+    std::vector<uint8_t> bytes;
+    for (const auto& value : input.at("bytes"))
+    {
+        if (!value.is_number_integer()) { return false; }
+        if (value.is_number_unsigned())
+        {
+            const auto number = value.get<uint64_t>();
+            if (!number || number > 255) { return false; }
+            bytes.push_back(uint8_t(number));
+        }
+        else
+        {
+            const auto number = value.get<int64_t>();
+            if (number < 1 || number > 255) { return false; }
+            bytes.push_back(uint8_t(number));
+        }
+    }
+    output = std::move(bytes);
     return true;
 }
 }    //namespace s2ne

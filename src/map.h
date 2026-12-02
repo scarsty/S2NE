@@ -18,6 +18,7 @@ namespace s2ne
 class Map
 {
     SharedBytes prg_, pal_;
+    std::filesystem::path effect_resource_root_;
     std::shared_ptr<const Palette> palette_;
     std::vector<uint8_t> pixels_, terrain_names_;
     unsigned terrain_ground_names_{}, terrain_object_names_{};
@@ -146,6 +147,8 @@ public:
     void set_resource_domain(Disc disc);
     Map() = default;
     static Result<Map> create(const std::filesystem::path& root, Disc disc = Disc::one);
+    static Result<Map> try_import_resources(const std::filesystem::path& directory, const std::filesystem::path& interface_root);
+    static Result<Map> create_dr(const std::filesystem::path& root, const std::filesystem::path& interface_root = {});
     explicit Map(const std::filesystem::path& root, Disc disc = Disc::one);
     Result<bool> try_load(unsigned id);
     void load(unsigned id);

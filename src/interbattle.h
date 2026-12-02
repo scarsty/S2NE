@@ -15,7 +15,7 @@ class Interbattle
     Menu font_;
     std::vector<uint8_t> background_, caption_palette_;
     std::vector<uint8_t> wide_background_;
-    int selected_{ 1 }, pointer_x_{ 298 }, pointer_y_{ 253 };
+    int selected_{ 1 }, pointer_x_{}, pointer_y_{};
     bool pending_{}, closed_{}, services_allowed_{ true };
     void caption(std::vector<uint8_t>& image, unsigned id, int x, int y) const;
 
@@ -38,7 +38,8 @@ public:
     // 4EA600 begins with screen title88. Four options use subsequent entries.
     static constexpr std::array<unsigned, 4> labels{ 89, 90, 91, 92 };
     static constexpr std::array<unsigned, 4> targets{ 0x410EEE, 0x410DC0, 0x41115D, 0x416333 };
-    static constexpr std::array<Rect, 4> rectangles{ { { 226, 211, 370, 296 }, { 97, 277, 206, 366 }, { 421, 272, 584, 402 }, { 79, 419, 296, 479 } } };
+    static constexpr std::array<Rect, 4> rectangles{ { { 30, 70, 265, 335 }, { 280, 75, 480, 310 }, { 550, 55, 740, 375 }, { 35, 350, 140, 455 } } };
+    static Rect option_rectangle(unsigned index);
     struct InitializationTag
     {
     };
