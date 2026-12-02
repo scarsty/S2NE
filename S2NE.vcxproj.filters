@@ -67,8 +67,6 @@
     <ClCompile Include="src\wide_viewport.cpp"><Filter>Source</Filter></ClCompile>
     <ClCompile Include="src\prologue.cpp"><Filter>Source</Filter></ClCompile>
     <ClCompile Include="src\new_game.cpp"><Filter>Source</Filter></ClCompile>
-    <ClCompile Include="src\dr_opening.cpp"><Filter>Source</Filter></ClCompile>
-    <ClCompile Include="src\dr_stage.cpp"><Filter>Source</Filter></ClCompile>
     <ClCompile Include="src\effect_audio.cpp"><Filter>Source</Filter></ClCompile>
     <ClCompile Include="src\music.cpp"><Filter>Source</Filter></ClCompile>
     <ClCompile Include="src\xmi.cpp"><Filter>Source</Filter></ClCompile>

@@ -37,7 +37,8 @@ public:
     };
     // Camera is not in sub_4362B4's serialized fields. Original map reload resets it.
     static constexpr std::pair<int, int> restored_camera{ 32, 16 };
-    static Result<Restored> try_restore(const std::filesystem::path& root, const Save::State& input);
+    static Result<Restored> try_restore(const std::filesystem::path& root, const Save::State& input,
+        const std::optional<std::filesystem::path>& imported_directory = std::nullopt);
     static Restored restore(const std::filesystem::path& root, const Save::State& raw);
     static Result<Save::State> try_capture_promotion(const Events& events, unsigned turn, std::pair<int, int> camera,
         const Save::State& baseline, size_t selected, unsigned source_kind,

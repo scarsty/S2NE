@@ -70,8 +70,6 @@
     <ClCompile Include="src\sleep2.cpp" />
     <ClCompile Include="src\special_status.cpp" />
     <ClCompile Include="src\new_game.cpp" />
-    <ClCompile Include="src\dr_opening.cpp" />
-    <ClCompile Include="src\dr_stage.cpp" />
     <ClCompile Include="src\opening_audio.cpp" />
     <ClCompile Include="src\action_audio.cpp" />
     <ClCompile Include="src\ai.cpp" />

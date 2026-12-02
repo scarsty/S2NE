@@ -12,7 +12,8 @@
 *.til
 /tests/
 tools/__pycache__
-tools/*
+!tests/content_binary_test.cpp
 *.sf2
 analysis
 *.png
+tools/opening.idc

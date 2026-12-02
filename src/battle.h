@@ -275,7 +275,7 @@ private:
 public:
     Battle(unsigned w, unsigned h, std::vector<Cell> cells);
     static Result<Battle> try_load(const std::filesystem::path& root, unsigned map, Disc disc = Disc::one);
-    static Result<Battle> try_load_dr(const std::filesystem::path& root, const std::filesystem::path& interface_root, const Events& events);
+    static Result<Battle> try_load_imported(const std::filesystem::path& root, const std::filesystem::path& directory, const Events& events);
     Result<bool> try_import_terrain(const std::filesystem::path& directory);
     static Battle load(const std::filesystem::path& root, unsigned map, Disc disc = Disc::one);
     Result<bool> try_import_map(const std::filesystem::path& path, unsigned map);

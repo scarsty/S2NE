@@ -29,6 +29,6 @@ auto original_music_path(const std::filesystem::path& root, unsigned id, Resourc
     }
     char name[32];
     std::snprintf(name, sizeof(name), "SUPERSP_%c%02u.mp3", disc, number);
-    return Result<std::filesystem::path>::success(root / "MP3" / name);
+    return Result<std::filesystem::path>::success(resolve_content_file(root, std::filesystem::path("MP3") / name));
 }
 }    //namespace s2ne

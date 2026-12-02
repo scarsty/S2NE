@@ -3,6 +3,14 @@
 
 namespace s2ne
 {
+auto resolve_content_file(const std::filesystem::path& root, const std::filesystem::path& relative) -> std::filesystem::path
+{
+    const auto local = root / relative;
+    if (std::filesystem::exists(local)) { return local; }
+    const auto shared = root.parent_path() / relative;
+    return std::filesystem::exists(shared) ? shared : local;
+}
+
 auto read_resource(const std::filesystem::path& path) -> Result<std::vector<uint8_t>>
 {
     StartupTrace trace("Resource");

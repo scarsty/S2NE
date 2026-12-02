@@ -11,6 +11,8 @@ namespace s2ne
 class UnitStatus
 {
     SharedBytes cel_, pal_;
+    SharedBytes imported_portraits_, imported_palette_;
+    std::filesystem::path imported_png_directory_;
     size_t heads_{};
     mutable std::vector<uint8_t> cached_input_, cached_output_;
     mutable std::vector<uint8_t> cached_name_, cached_profession_;
@@ -35,6 +37,9 @@ public:
         const Events::Unit& actor, const Events::Unit& target, int panel_y, ExchangeValues values) const;
     explicit UnitStatus(const std::filesystem::path& root);
     static s2ne::Result<std::unique_ptr<UnitStatus>> create(const std::filesystem::path& root);
+    Result<bool> try_import_portraits(const std::filesystem::path& directory);
+    Result<bool> try_import_png_portraits(const std::filesystem::path& directory);
+    Result<bool> try_draw_imported_portrait(std::vector<uint8_t>& image, unsigned id, int x, int y, bool small) const;
 
     // Returns the missing right-hand segment, exactly as IDIV in 4573A1 (no ratio clamp).
     static int missing_bar(int current, int limit);

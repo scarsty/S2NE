@@ -10,6 +10,7 @@ namespace s2ne
 {
 inline unsigned word(const auto& bytes, size_t position) { return unsigned(bytes.at(position)) | (unsigned(bytes.at(position + 1)) << 8); }
 inline unsigned dword(const auto& bytes, size_t position) { return word(bytes, position) | (word(bytes, position + 2) << 16); }
+std::filesystem::path resolve_content_file(const std::filesystem::path& root, const std::filesystem::path& relative);
 Result<std::vector<uint8_t>> read_resource(const std::filesystem::path& path);
 Result<SharedBytes> read_shared_resource(const std::filesystem::path& path, ResourceDomain domain = ResourceDomain::primary);
 class ResourceReader

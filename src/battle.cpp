@@ -446,6 +446,23 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
     return Result<Battle>::success(std::move(result));
 }
 
+auto Battle::try_load_imported(const std::filesystem::path& root, const std::filesystem::path& directory, const Events& events) -> Result<Battle>
+{
+    if (!is_fourth_stage(events.stage))
+    {
+        return Result<Battle>::failure(make_error("Imported battle requires a fourth-campaign stage"));
+    }
+    auto loaded = try_load(root, 1);
+    if (!loaded) { return loaded; }
+    auto& battle = loaded.value();
+    auto map = battle.try_import_map(directory / "maps.json", events.map_id);
+    if (!map) { return Result<Battle>::failure(map.error()); }
+    auto terrain = battle.try_import_terrain(directory);
+    if (!terrain) { return Result<Battle>::failure(terrain.error()); }
+    battle.set_hostile_resources(events);
+    return loaded;
+}
+
 auto Battle::load(const std::filesystem::path& root, unsigned map, Disc disc) -> Battle
 {
     auto result = try_load(root, map, disc);

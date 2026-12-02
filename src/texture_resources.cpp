@@ -31,7 +31,7 @@ auto TextureResources::decode_image(const std::filesystem::path& path) -> Result
 
 auto TextureResources::read_resource(const std::string& relative) const -> Result<std::vector<char>>
 {
-    const auto file = root_ / std::filesystem::path(relative);
+    const auto file = resolve_content_file(root_.parent_path(), std::filesystem::path("texture") / relative);
     std::ifstream input(file, std::ios::binary);
     if (!input) { return Result<std::vector<char>>::failure(make_error("Cannot read " + path_utf8(file))); }
     return Result<std::vector<char>>::success({ std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() });
@@ -64,7 +64,9 @@ auto TextureResources::load_image(const std::string& group, unsigned id) -> Resu
     if (!active()) { return Result<Image>::failure(make_error("Texture resources are not active")); }
     const auto relative = group + "/" + std::to_string(id) + ".png";
     if (auto cached = images_.find(relative); cached != images_.end()) { return Result<Image>::success(cached->second); }
-    auto loaded = decode_image(root_ / std::filesystem::path(relative));
+    auto path = resolve_content_file(root_.parent_path(), std::filesystem::path("texture") / relative);
+    if (group == "portraits" && (id & 1) && std::filesystem::exists(root_ / group / (std::to_string(id - 1) + ".png"))) { path = root_ / relative; }
+    auto loaded = decode_image(path);
     if (!loaded) { return Result<Image>::failure(loaded.error()); }
     auto result = std::move(loaded).value();
     images_.emplace(relative, result);
@@ -76,6 +78,8 @@ auto TextureResources::load_image_scaled(const std::string& group, unsigned id, 
     auto loaded = load_image(group, id);
     return scale_image(std::move(loaded), width, height);
 }
+
+auto TextureResources::load_file(const std::filesystem::path& path) -> Result<Image> { return decode_image(path); }
 
 auto TextureResources::load_file_scaled(const std::filesystem::path& path, int width, int height) -> Result<Image>
 {
@@ -161,7 +165,9 @@ auto TextureResources::load(const std::string& group, unsigned frame) -> Result<
     if (!resolved) { return Result<SDL_Texture*>::failure(resolved.error()); }
     const auto key = std::move(resolved).value();
     if (auto found = textures_.find(key); found != textures_.end()) { return Result<SDL_Texture*>::success(found->second.get()); }
-    auto loaded = load_png(root_ / (key + ".png"));
+    auto path = resolve_content_file(root_.parent_path(), std::filesystem::path("texture") / (key + ".png"));
+    if (group == "portraits" && (frame & 1) && std::filesystem::exists(root_ / group / (std::to_string(frame - 1) + ".png"))) { path = root_ / (key + ".png"); }
+    auto loaded = load_png(path);
     if (!loaded) { return Result<SDL_Texture*>::failure(loaded.error()); }
     std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(loaded.value(), SDL_DestroySurface);
     std::shared_ptr<SDL_Texture> texture(SDL_CreateTextureFromSurface(renderer_, surface.get()), SDL_DestroyTexture);
@@ -383,7 +389,7 @@ auto TextureResources::clear() -> void
 auto TextureResources::configure(const std::filesystem::path& working) -> void
 {
     clear();
-    const auto path = working / "texture";
+    const auto path = resolve_content_file(working, "texture");
     if (!std::filesystem::exists(path)) { return; }
     if (!std::filesystem::is_directory(path)) { throw std::runtime_error("texture is not a directory"); }
     root_ = path;
@@ -405,7 +411,7 @@ auto TextureResources::group_available(const std::string& group) -> Result<bool>
     if (!active()) { return Result<bool>::success(false); }
     if (auto found = groups_.find(group); found != groups_.end()) { return Result<bool>::success(found->second); }
     std::error_code error;
-    const auto path = root_ / group;
+    const auto path = resolve_content_file(root_.parent_path(), std::filesystem::path("texture") / group);
     const bool present = std::filesystem::exists(path, error);
     if (error) { return Result<bool>::failure(make_error(path_utf8(path) + ": " + error.message())); }
     if (present && !std::filesystem::is_directory(path, error)) { return Result<bool>::failure(make_error("Invalid texture group directory: " + path_utf8(path))); }
@@ -595,7 +601,7 @@ auto TextureResources::has_ui(unsigned id) -> Result<bool>
     if (!resolved) { return Result<bool>::failure(resolved.error()); }
     if (auto found = available_ui_.find(resolved.value()); found != available_ui_.end()) { return Result<bool>::success(found->second); }
     std::error_code error;
-    bool exists = std::filesystem::exists(root_ / (resolved.value() + ".png"), error);
+    bool exists = std::filesystem::exists(resolve_content_file(root_.parent_path(), std::filesystem::path("texture") / (resolved.value() + ".png")), error);
     if (error) { return Result<bool>::failure(make_error(error.message())); }
     if (!exists && cycles_.at("ui").contains(id)) { return Result<bool>::failure(make_error("Missing declared animation frame: " + resolved.value())); }
     available_ui_.emplace(resolved.value(), exists);

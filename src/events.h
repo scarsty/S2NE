@@ -23,6 +23,7 @@ class Events
     SharedBytes bin_, pal_, kinds_, items_;
     std::vector<uint8_t> imported_class_matchup_;
     unsigned imported_class_base_{}, imported_category_count_{};
+    std::vector<std::pair<unsigned, unsigned>> imported_role_portraits_;
     std::vector<std::optional<uint8_t>> event_types_;
     std::vector<unsigned> json_event_turns_, json_event_flags_, json_event_conditions_, json_event_completion_flags_;
     std::vector<std::array<int, 5>> json_event_operands_;
@@ -34,7 +35,7 @@ class Events
     size_t entry(unsigned id) const;
     Result<size_t> try_record(size_t event) const;
     size_t record(size_t event) const;
-    Result<bool> try_load_script_json(const std::filesystem::path& path, unsigned id);
+    Result<bool> try_load_script_json(const std::filesystem::path& path, unsigned id, bool runtime_identities = false);
 
 public:
     struct Line
@@ -42,6 +43,7 @@ public:
         int speaker;
         std::vector<uint8_t> name, text;
         int music_before{}, music_after{};
+        unsigned imported_portrait{};
     };
     struct JsonEventOverride
     {
@@ -192,7 +194,6 @@ public:
     std::array<uint8_t, 80> flags{};
     Events() = default;
     static Result<Events> create(const std::filesystem::path& root, unsigned level);
-    static Result<Events> create_dr(const std::filesystem::path& root, unsigned level, unsigned stage);
     explicit Events(const std::filesystem::path& root, unsigned level);
     Result<bool> try_load_stage(unsigned id);
     void load_stage(unsigned id);
@@ -221,10 +222,11 @@ public:
     bool turn_trigger(size_t event, unsigned current_turn) const;
     Result<Line> try_line(size_t event, size_t index) const;
     Result<bool> try_load_stage_json(unsigned id);
-    Result<bool> try_load_imported_script(const std::filesystem::path& path, unsigned id);
+    Result<bool> try_load_imported_script(const std::filesystem::path& path, unsigned id, bool runtime_identities = false);
     Result<bool> try_import_classes(const std::filesystem::path& directory);
     Result<bool> try_import_items(const std::filesystem::path& path);
-    Result<bool> try_import_roster(const std::filesystem::path& path);
+    Result<bool> try_import_roster(const std::filesystem::path& path, bool runtime_identities = false);
+    Result<bool> try_import_stage(const std::filesystem::path& directory, unsigned id);
     Line line(size_t event, size_t index) const;
     Result<bool> try_load_opening_dialogue_override(const std::filesystem::path& path);
     void complete(size_t event);

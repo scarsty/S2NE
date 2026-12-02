@@ -82,6 +82,39 @@ auto Menu::create(const std::filesystem::path& root) -> Result<Menu>
     return Result<Menu>::success(std::move(result));
 }
 
+auto Menu::try_import_dialogue_font(const std::filesystem::path& directory) -> Result<bool>
+{
+    auto ascii = read_resource(directory / "dialogue-ascii.bin"), indices = read_resource(directory / "dialogue-index.bin"),
+         glyphData = read_resource(directory / "dialogue-glyphs.bin");
+    if (!ascii) { return Result<bool>::failure(ascii.error()); }
+    if (!indices) { return Result<bool>::failure(indices.error()); }
+    if (!glyphData) { return Result<bool>::failure(glyphData.error()); }
+    if (ascii.value().size() != 256 * 48 || indices.value().size() != 30284 || glyphData.value().empty() || glyphData.value().size() % 72)
+    {
+        return Result<bool>::failure(make_error("Invalid imported dialogue font framing"));
+    }
+    ResourceReader reader(indices.value());
+    for (size_t p = 0; p < indices.value().size(); p += 2)
+    {
+        if (reader.number(p) > glyphData.value().size() / 72)
+        {
+            return Result<bool>::failure(make_error("Invalid imported dialogue glyph reference"));
+        }
+    }
+    std::vector<uint8_t> bytes(bin.begin(), bin.end());
+    const size_t asciiAt = bytes.size();
+    bytes.insert(bytes.end(), ascii.value().begin(), ascii.value().end());
+    const size_t indexAt = bytes.size();
+    bytes.insert(bytes.end(), indices.value().begin(), indices.value().end());
+    const size_t glyphAt = bytes.size();
+    bytes.insert(bytes.end(), glyphData.value().begin(), glyphData.value().end());
+    bin = SharedBytes(std::move(bytes));
+    imported_dialogue_ascii_ = asciiAt;
+    imported_dialogue_index_ = indexAt;
+    imported_dialogue_glyphs_ = glyphAt;
+    return Result<bool>::success(true);
+}
+
 Menu::Menu(const std::filesystem::path& root)
 {
     auto result = create(root);
@@ -356,7 +389,7 @@ auto Menu::try_draw_big5_validated(std::vector<uint8_t>& image, const std::vecto
         unsigned lead = text.at(p++), code = 0;
         if (lead <= 0x80)
         {
-            size_t bits = entry(16) + std::max(30u, lead) * 48;
+            size_t bits = imported_dialogue_ascii_.value_or(entry(16)) + std::max(30u, lead) * 48;
             if (texture_resources.active())
             {
                 auto drawn = texture_resources.draw_glyph(image, std::span<const uint8_t>(bin).subspan(bits, 48), 16, 24, x, y, pal, color, indexed);
@@ -430,12 +463,14 @@ auto Menu::try_draw_big5_validated(std::vector<uint8_t>& image, const std::vecto
             }
             code = base + (lead - first) * 157 + trail - (trail <= 0x7E ? 0x40 : 0x62);
         }
-        unsigned glyph = word(index + (code - 0x8000) * 2);
+        const size_t dialogueIndex = imported_dialogue_ascii_ ? imported_dialogue_index_ : index;
+        unsigned glyph = word(dialogueIndex + (code - 0x8000) * 2);
         if (!glyph)
         {
             return s2ne::Result<bool>::failure(make_error("Missing original dialogue glyph"));
         }
-        size_t bits = glyphs + (glyph - 1) * 72;
+        const size_t dialogueGlyphs = imported_dialogue_ascii_ ? imported_dialogue_glyphs_ : glyphs;
+        size_t bits = dialogueGlyphs + (glyph - 1) * 72;
         if (texture_resources.active())
         {
             auto drawn = texture_resources.draw_glyph(image, std::span<const uint8_t>(bin).subspan(bits, 72), 24, 24, x, y, pal, color, indexed);

@@ -17,7 +17,6 @@
 #include "church.h"
 #include "confirmation.h"
 #include "deployment.h"
-#include "dr_opening.h"
 #include "flic.h"
 #include "growth_panel.h"
 #include "initialization.h"
@@ -57,7 +56,9 @@
 #include <stdexcept>
 #include <vector>
 
-int s2ne::run_application(int argc, char** argv)
+namespace s2ne
+{
+static int run_content_session(int argc, char** argv, const std::optional<std::filesystem::path>& contentRoot, std::optional<std::filesystem::path>& nextContent, unsigned& contentDifficulty)
 {
     s2ne::StartupTrace startup;
     startup.mark("entry");
@@ -79,18 +80,13 @@ int s2ne::run_application(int argc, char** argv)
     } textureCleanup;
     {
         const s2ne::AppOptions options(argc, argv);
-        if (options.dr)
-        {
-            auto interfaceRoot = std::filesystem::u8path(SDL_GetBasePath());
-            if (!std::filesystem::exists(interfaceRoot / "SUPERSP.PAL")) { interfaceRoot = interfaceRoot.parent_path(); }
-            return s2ne::run_dr_opening(std::filesystem::absolute(options.resource_root(argc, argv)), interfaceRoot);
-        }
 #ifdef __ANDROID__
         std::filesystem::current_path(std::filesystem::absolute(options.resource_root(argc, argv)));
         SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
 #endif
         s2ne::Progression::initialize_cheat(std::filesystem::current_path());
-        s2ne::texture_resources.configure(std::filesystem::current_path());
+        const auto activeRoot = contentRoot.value_or(options.resource_root(argc, argv));
+        s2ne::texture_resources.configure(activeRoot);
         const bool diagnostics = options.stdio;
         s2ne::configure_terminal_output(diagnostics);
         uint64_t headlessTicks = 1;
@@ -105,11 +101,12 @@ int s2ne::run_application(int argc, char** argv)
         std::optional<std::filesystem::path> isolatedSaveRoot;
         if (options.stdio)
         {
-            if (!std::filesystem::create_directory(options.stdioSaveRoot)) { throw std::runtime_error("stdio save-root must be a new directory"); }
             isolatedSaveRoot = options.stdioSaveRoot;
+            if (contentRoot) { *isolatedSaveRoot /= "content"; }
+            if (!std::filesystem::create_directory(*isolatedSaveRoot)) { throw std::runtime_error("stdio save-root must be a new directory"); }
         }
 
-        auto root = options.resource_root(argc, argv);
+        auto root = activeRoot;
         const auto displaySettings = s2ne::Settings::load_state(root);
         s2ne::screen_width = displaySettings.screen_width;
         s2ne::Promotion::protagonist_class_tree = displaySettings.protagonist_class_tree;
@@ -177,9 +174,9 @@ int s2ne::run_application(int argc, char** argv)
         texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, 640, 480);
         ownedPresentationTexture = texture;
         s2ne::texture_resources.bind(renderer);
-        auto font = s2ne::texture_resources.initialize_font(root / "chinese.ttf");
+        auto font = s2ne::texture_resources.initialize_font(s2ne::resolve_content_file(root, "chinese.ttf"));
         if (!font) { s2ne::fatal(font.error()); }
-        auto smallFont = s2ne::texture_resources.initialize_small_font(root / "chinese.ttf");
+        auto smallFont = s2ne::texture_resources.initialize_small_font(s2ne::resolve_content_file(root, "chinese.ttf"));
         if (!smallFont) { s2ne::fatal(smallFont.error()); }
         auto setupCheck = setup.draw(title, menu);
         auto menuCheck = title;
@@ -1097,20 +1094,21 @@ int s2ne::run_application(int argc, char** argv)
                 showPrologue();
             }
         };
-        bool fourthCampaign = false;
+        bool drContentRequested = false;
         auto startGame = [&]() -> bool
         {
-            if (fourthCampaign)
+            if (drContentRequested)
             {
-                auto entry = s2ne::Campaign::try_fourth_campaign_entry(root);
-                std::string message = "Fourth-campaign standard runtime loading is not yet available";
-                if (!entry) { message = entry.error().message; }
-                s2ne::report_error(s2ne::make_error(message));
-                if (!diagnostics)
+                const auto directory = root / "dr";
+                if (!std::filesystem::is_regular_file(directory / "content.json"))
                 {
-                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "复仇魔神", "第四线路数据转换与运行时接入尚未完成，暂不能开始游戏。详情已记录到错误输出。", window);
+                    s2ne::report_error(s2ne::make_error("Missing converted DR content directory: " + directory.string()));
+                    return false;
                 }
-                return false;
+                nextContent = std::filesystem::absolute(directory);
+                contentDifficulty = unsigned(setup.difficulty);
+                running = false;
+                return true;
             }
             setup.confirm();
             rawSave.reset();
@@ -1123,6 +1121,38 @@ int s2ne::run_application(int argc, char** argv)
                 return false;
             }
             prologue = std::move(created).value();
+            if (std::filesystem::exists(root / "content.json"))
+            {
+                std::ifstream file(root / "content.json");
+                const auto content = nlohmann::json::parse(file);
+                SDL_SetWindowTitle(window, "S2NE - DR (first-battle playtest)");
+                const unsigned entry = content.at("entry_stage").get<unsigned>();
+                auto initialization = s2ne::Initialization::create(root);
+                if (!initialization)
+                {
+                    s2ne::report_error(initialization.error());
+                    return false;
+                }
+                std::array<uint8_t, 80> flags{};
+                auto fresh = initialization.value().try_fresh(root, entry, setup.confirmed, flags, s2ne::Initialization::Setup{ 0 });
+                if (!fresh)
+                {
+                    s2ne::report_error(fresh.error());
+                    return false;
+                }
+                auto restored = s2ne::SaveBridge::try_restore(root, fresh.value());
+                if (!restored)
+                {
+                    s2ne::report_error(restored.error());
+                    return false;
+                }
+                auto applied = restoreCampaign(*prologue, std::move(restored).value(), false);
+                if (!applied)
+                {
+                    s2ne::report_error(applied.error());
+                    return false;
+                }
+            }
             prologue->set_small_font(settingsState.small_font != 0);
             prologue->enable_text_animation(unsigned(settingsState.message_delay));
             inMenu = false;
@@ -1132,6 +1162,11 @@ int s2ne::run_application(int argc, char** argv)
             std::print("Original prologue stage={}, difficulty={}\n", prologue->events.stage, setup.confirmed);
             return true;
         };
+        if (contentRoot)
+        {
+            setup.difficulty = int(contentDifficulty);
+            if (!startGame()) { return EXIT_FAILURE; }
+        }
         uint64_t next = gameTicks() + s2ne::original_ani_frame_ms(0xAF12, clips.front().delay);
         unsigned presented = 0;
         uint64_t lastUiTick = gameTicks();
@@ -1186,7 +1221,7 @@ int s2ne::run_application(int argc, char** argv)
             if (inMenu) { state["scene"] = "title"; }
             if (inSetup) { state["scene"] = "setup"; }
             if (inSetup) { state["difficulty"] = setup.difficulty + 1; }
-            if (inSetup) { state["campaign"] = fourthCampaign ? 4 : 0; }
+            if (inSetup) { state["campaign"] = drContentRequested ? 4 : 0; }
             if (prologue)
             {
                 state["scene"] = "prologue";
@@ -2123,7 +2158,7 @@ int s2ne::run_application(int argc, char** argv)
                             const int row = campaign == 4 ? 2 : 0;
                             menu.move(row - menu.selected);
                             menu.activate();
-                            fourthCampaign = campaign == 4;
+                            drContentRequested = campaign == 4;
                             showSetup();
                         }
                         else if (command == "setup_difficulty")
@@ -2907,7 +2942,7 @@ int s2ne::run_application(int argc, char** argv)
                 else if (stdio->eof()) { running = false; }
             }
             presentedPrologue = nullptr;
-            if (prologue && connectedCampaign != prologue.get())
+            if (prologue && !prologue->imported_preview() && connectedCampaign != prologue.get())
             {
                 campaignAdapter.connect();
                 connectedCampaign = prologue.get();
@@ -3898,6 +3933,30 @@ int s2ne::run_application(int argc, char** argv)
                     if (!running)
                     {
                         break;
+                    }
+                    continue;
+                }
+                if (prologue && prologue->imported_preview())
+                {
+                    if (event.type == SDL_EVENT_KEY_DOWN)
+                    {
+                        switch (event.key.key)
+                        {
+                        case SDLK_LEFT: prologue->pan(-32, 0); break;
+                        case SDLK_RIGHT: prologue->pan(32, 0); break;
+                        case SDLK_UP: prologue->pan(0, -32); break;
+                        case SDLK_DOWN: prologue->pan(0, 32); break;
+                        case SDLK_ESCAPE:
+                            prologue.reset();
+                            connectedCampaign = nullptr;
+                            inMenu = true;
+                            inSetup = false;
+                            prologueRedraw = false;
+                            showMenu();
+                            SDL_SetWindowTitle(window, "S2NE");
+                            break;
+                        default: break;
+                        }
                     }
                     continue;
                 }
@@ -5273,13 +5332,13 @@ int s2ne::run_application(int argc, char** argv)
                         auto target = menu.activate();
                         if (menu.selected == 0)
                         {
-                            fourthCampaign = false;
+                            drContentRequested = false;
                             showSetup();
                             continue;
                         }
                         if (menu.selected == 2)
                         {
-                            fourthCampaign = true;
+                            drContentRequested = true;
                             showSetup();
                             continue;
                         }
@@ -5349,13 +5408,13 @@ int s2ne::run_application(int argc, char** argv)
                         auto target = menu.activate();
                         if (menu.selected == 0)
                         {
-                            fourthCampaign = false;
+                            drContentRequested = false;
                             showSetup();
                             continue;
                         }
                         if (menu.selected == 2)
                         {
-                            fourthCampaign = true;
+                            drContentRequested = true;
                             showSetup();
                             continue;
                         }
@@ -5943,4 +6002,19 @@ int s2ne::run_application(int argc, char** argv)
     }
 }
 
+}    //namespace s2ne
+
 #include "terminal_output.h"
+
+int s2ne::run_application(int argc, char** argv)
+{
+    std::optional<std::filesystem::path> contentRoot;
+    unsigned contentDifficulty{};
+    for (;;)
+    {
+        std::optional<std::filesystem::path> nextContent;
+        const int result = run_content_session(argc, argv, contentRoot, nextContent, contentDifficulty);
+        if (!nextContent || result != 0) { return result; }
+        contentRoot = std::move(nextContent);
+    }
+}

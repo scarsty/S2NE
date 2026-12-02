@@ -29,6 +29,14 @@ auto UnitStatus::rectangle(std::vector<uint8_t>& image, int x, int y, int right,
 
 auto UnitStatus::try_portrait(std::vector<uint8_t>& image, unsigned id, int x, int y) const -> s2ne::Result<bool>
 {
+    if (!imported_png_directory_.empty()) { return try_draw_imported_portrait(image, id, x, y, true); }
+    if (!imported_portraits_.empty())
+    {
+        ResourceReader reader(imported_portraits_);
+        if (!id || size_t(id) * 2 > reader.number(0)) { return Result<bool>::failure(make_error("Invalid imported status portrait ID")); }
+        const size_t offset = reader.number(2 + (size_t(id) * 2 - 1) * 8, 4);
+        return draw_original_sprite(image, imported_portraits_, imported_palette_, offset, true, x, y, ZeroRun::transparent);
+    }
     if (!id || size_t(id) * 2 > word(cel_, heads_))
     {
         return s2ne::Result<bool>::failure(make_error("Invalid original portrait ID"));
@@ -36,6 +44,88 @@ auto UnitStatus::try_portrait(std::vector<uint8_t>& image, unsigned id, int x, i
     // 4461D5/445D38 select the second (small) image of each portrait pair.
     size_t p = heads_ + dword(cel_, heads_ + 2 + (size_t(id) * 2 - 1) * 8);
     return draw_original_sprite(image, cel_, pal_, p, true, x, y, ZeroRun::transparent);
+}
+
+auto UnitStatus::try_import_png_portraits(const std::filesystem::path& directory) -> Result<bool>
+{
+    std::ifstream input(directory / "manifest.json");
+    const auto manifest = nlohmann::json::parse(input, nullptr, false);
+    if (!manifest.is_object() || !manifest.contains("count") || !manifest.at("count").is_number_unsigned()
+        || manifest.at("count").get<uint64_t>() == 0 || manifest.at("count").get<uint64_t>() > 65535)
+    {
+        return Result<bool>::failure(make_error("Invalid imported PNG portrait manifest"));
+    }
+    for (unsigned i = 0; i < manifest.at("count").get<unsigned>(); ++i)
+    {
+        auto loaded = TextureResources::load_file_scaled(directory / (std::to_string(i * 2) + ".png"), 92, 111);
+        if (!loaded) { return Result<bool>::failure(loaded.error()); }
+    }
+    imported_png_directory_ = directory;
+    cached_input_.clear();
+    cached_output_.clear();
+    return Result<bool>::success(true);
+}
+
+auto UnitStatus::try_draw_imported_portrait(std::vector<uint8_t>& image, unsigned id, int x, int y, bool small) const -> Result<bool>
+{
+    if (!id || imported_png_directory_.empty()) { return Result<bool>::failure(make_error("Missing imported PNG portrait identity")); }
+    const auto path = imported_png_directory_ / (std::to_string((id - 1) * 2) + ".png");
+    auto loaded = small ? TextureResources::load_file_scaled(path, 92, 111) : TextureResources::load_file(path);
+    if (!loaded) { return Result<bool>::failure(loaded.error()); }
+    const auto& source = loaded.value();
+    const int stride = framebuffer_width(image), height = framebuffer_height(image);
+    if (!stride) { return Result<bool>::failure(make_error("Invalid portrait framebuffer")); }
+    for (int row = 0; row < source.height; ++row)
+    {
+        for (int col = 0; col < source.width; ++col)
+        {
+            if (x + col < 0 || x + col >= stride || y + row < 0 || y + row >= height) { continue; }
+            const size_t from = (size_t(row) * source.width + col) * 4;
+            const size_t to = (size_t(y + row) * stride + x + col) * 4;
+            const unsigned alpha = source.pixels[from + 3];
+            for (unsigned channel = 0; channel < 3; ++channel)
+            {
+                image[to + channel] = uint8_t((unsigned(source.pixels[from + channel]) * alpha + unsigned(image[to + channel]) * (255 - alpha) + 127) / 255);
+            }
+            image[to + 3] = uint8_t(alpha + unsigned(image[to + 3]) * (255 - alpha) / 255);
+        }
+    }
+    return Result<bool>::success(true);
+}
+
+auto UnitStatus::try_import_portraits(const std::filesystem::path& directory) -> Result<bool>
+{
+    auto portraits = read_resource(directory / "portraits.bin"), palette = read_resource(directory / "portraits.pal");
+    if (!portraits) { return Result<bool>::failure(portraits.error()); }
+    if (!palette) { return Result<bool>::failure(palette.error()); }
+    ResourceReader reader(portraits.value());
+    const unsigned count = reader.number(0);
+    if (!count || (count & 1) || palette.value().size() < 768 || !reader.extent(2, size_t(count) * 8))
+    {
+        return Result<bool>::failure(make_error("Invalid imported portrait directory or palette"));
+    }
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const size_t offset = reader.number(2 + size_t(i) * 8, 4), length = reader.number(6 + size_t(i) * 8, 4);
+        if (offset < 2 + size_t(count) * 8 || length < 5 || !reader.extent(offset, length))
+        {
+            return Result<bool>::failure(make_error("Invalid imported portrait extent index=" + std::to_string(i)));
+        }
+        const unsigned type = reader.number(offset, 1), width = reader.number(offset + 1) + 1, height = reader.number(offset + 3) + 1;
+        if (type > 1 || width > 640 || height > 480)
+        {
+            return Result<bool>::failure(make_error("Invalid imported portrait geometry index=" + std::to_string(i)));
+        }
+        std::vector<uint8_t> image(640 * 480 * 4);
+        auto decoded = draw_original_sprite(image, std::span<const uint8_t>(portraits.value()).subspan(offset, length),
+            palette.value(), 0, true, 0, 0, ZeroRun::transparent);
+        if (!decoded) { return decoded; }
+    }
+    imported_portraits_ = SharedBytes(std::move(portraits).value());
+    imported_palette_ = SharedBytes(std::move(palette).value());
+    cached_input_.clear();
+    cached_output_.clear();
+    return Result<bool>::success(true);
 }
 
 auto UnitStatus::portrait(std::vector<uint8_t>& image, unsigned id, int x, int y) const -> void

@@ -1,5 +1,4 @@
 #include "prologue.h"
-#include "dr_stage.h"
 
 namespace s2ne
 {
@@ -1252,7 +1251,7 @@ auto Prologue::enter_stage_battle() -> void
 
 auto Prologue::prepare_briefing() -> void
 {
-    if (!dr_script_ && !deployment_completed_ && !story_stage() && !events.deployment_slots().empty()) { deployment_requested_ = true; }
+    if (!deployment_completed_ && !story_stage() && !events.deployment_slots().empty()) { deployment_requested_ = true; }
     briefing_page_.clear();
     briefing_visible_ = briefing_elapsed_ = 0;
     briefing_presented_ = false;
@@ -1693,23 +1692,6 @@ auto Prologue::begin_scripted_party_experience(size_t event, size_t cursor) -> b
 
 auto Prologue::dispatch_campaign() -> bool
 {
-    if (dr_script_)
-    {
-        if (dr_dialogue_) { return true; }
-        auto advanced = dr_script_->tick(events, *battle_, 0);
-        if (!advanced) { fatal(advanced.error()); }
-        if (const auto* line = dr_script_->dialogue())
-        {
-            events.set_external_dialogue(Events::Line{ line->speaker, line->name, line->text, line->music_before, line->music_after });
-            event_ = line_ = 0;
-            script_return_ = phase_;
-            phase_ = Phase::campaign_dialogue;
-            dr_dialogue_ = true;
-            prepare();
-            return true;
-        }
-        return dr_story_ || dr_script_->busy();
-    }
     if (growth_active() || !battle_ || battle_->animating_movement() || battle_->combat_feedback_active())
     {
         return false;
@@ -2624,57 +2606,55 @@ Prologue::Prologue(const std::filesystem::path& root, unsigned difficulty) : Pro
     }
 }
 
-auto Prologue::create_dr(const std::filesystem::path& root, const std::filesystem::path& interface_root, unsigned difficulty, unsigned stage) -> Result<std::unique_ptr<Prologue>>
+auto Prologue::imported_preview() const -> bool { return imported_preview_; }
+
+auto Prologue::create_imported_preview(const std::filesystem::path& root, unsigned difficulty) -> Result<std::unique_ptr<Prologue>>
 {
-    auto host = create(interface_root, difficulty);
+    auto host = create(root, difficulty);
     if (!host) { return host; }
-    auto source = DrStage::load(root, stage);
-    auto roster = Events::create_dr(root, difficulty, stage);
-    auto map = Map::create_dr(root, interface_root);
-    auto portraits = ResourceBundle(root).try_dr_entry(0, 4);
-    auto palette = read_resource(root / "SUPER2.PAL");
-    if (!source) { return Result<std::unique_ptr<Prologue>>::failure(source.error()); }
+    const auto directory = root / "json" / "dr";
+    auto roster = Events::create(root, difficulty);
     if (!roster) { return Result<std::unique_ptr<Prologue>>::failure(roster.error()); }
+    auto stage = roster.value().try_import_stage(directory, 401);
+    if (!stage) { return Result<std::unique_ptr<Prologue>>::failure(stage.error()); }
+    auto map = Map::try_import_resources(directory, root);
     if (!map) { return Result<std::unique_ptr<Prologue>>::failure(map.error()); }
-    if (!portraits) { return Result<std::unique_ptr<Prologue>>::failure(portraits.error()); }
-    if (!palette) { return Result<std::unique_ptr<Prologue>>::failure(palette.error()); }
-    auto battle = Battle::try_load_dr(root, interface_root, roster.value());
+    auto loaded = map.value().try_load(roster.value().map_id);
+    if (!loaded) { return Result<std::unique_ptr<Prologue>>::failure(loaded.error()); }
+    auto battle = Battle::try_load_imported(root, directory, roster.value());
     if (!battle) { return Result<std::unique_ptr<Prologue>>::failure(battle.error()); }
     auto& result = *host.value();
+    auto portraits = result.unit_status_.try_import_png_portraits(directory / "portraits");
+    if (!portraits) { return Result<std::unique_ptr<Prologue>>::failure(portraits.error()); }
+    result.imported_png_portraits_ = true;
     result.events = std::move(roster).value();
     result.map_ = std::move(map).value();
-    result.map_.try_load(result.events.map_id).value();
+    result.map_.set_viewport_extension(ui_offset_x(), ui_offset_y());
     result.map_.center(result.events.units.front().x, result.events.units.front().y);
     result.battle_.emplace(std::move(battle).value());
-    result.battle_->enable_movement_animation();
-    result.dr_script_ = std::make_shared<DrBattleScript>(source.value());
-    result.dr_story_ = stage >= 101;
-    result.dr_portraits_ = std::move(portraits).value();
-    result.dr_palette_ = std::move(palette).value();
-    result.dialogue_camera_target_.reset();
+    result.imported_preview_ = true;
     result.phase_ = Phase::battle;
-    result.first_banner_ = false;
     result.finished = true;
-    if (stage == 1 && !result.events.briefing.empty())
-    {
-        result.phase_ = Phase::briefing;
-        result.briefing_offset_ = 0;
-        result.prepare_briefing();
-    }
-    else
-    {
-        result.dispatch_campaign();
-    }
     return host;
 }
 
-auto Prologue::dr_story_finished() const -> bool { return dr_story_ && dr_script_ && dr_script_->finished(); }
+auto Prologue::try_import_dialogue_resources(const std::filesystem::path& directory) -> Result<bool>
+{
+    auto portraits = read_resource(directory / "portraits.bin"), palette = read_resource(directory / "portraits.pal");
+    if (!portraits) { return Result<bool>::failure(portraits.error()); }
+    if (!palette) { return Result<bool>::failure(palette.error()); }
+    auto status = unit_status_;
+    auto imported = status.try_import_portraits(directory);
+    if (!imported) { return imported; }
+    unit_status_ = std::move(status);
+    dr_portraits_ = std::move(portraits).value();
+    dr_palette_ = std::move(palette).value();
+    return Result<bool>::success(true);
+}
 
 auto Prologue::choosing() const -> bool { return phase_ == Phase::choice; }
 
 auto Prologue::in_battle() const -> bool { return phase_ == Phase::battle; }
-
-auto Prologue::dr_script_busy() const -> bool { return dr_script_ && dr_script_->busy(); }
 
 auto Prologue::idle_pose_time() const -> uint64_t { return idle_clock_.pose_time(); }
 
@@ -3892,17 +3872,10 @@ auto Prologue::tick(unsigned milliseconds) -> void
 
 auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
 {
-    if (dr_script_ && !dr_dialogue_ && phase_ == Phase::battle)
+    if (imported_preview_)
     {
-        auto advanced = dr_script_->tick(events, *battle_, milliseconds);
-        if (!advanced) { return advanced; }
-        if (dr_story_ || dr_script_->busy())
-        {
-            dispatch_campaign();
-            sync_event_flags();
-            animation_elapsed_ += milliseconds;
-            return Result<bool>::success(true);
-        }
+        animation_elapsed_ += milliseconds;
+        return Result<bool>::success(true);
     }
     if (travel_map_ && !travel_map_->travel_done())
     {
@@ -4753,6 +4726,7 @@ auto Prologue::movement_contexts(const Events& events, const Map& map) -> std::v
 
 auto Prologue::mouse(float x, float y, bool click) -> void
 {
+    if (imported_preview_) { return; }
     if (campaign_travel_active()) { return; }
     if (interbattle_active())
     {
@@ -5294,33 +5268,6 @@ auto Prologue::advance() -> void
 
 auto Prologue::try_advance() -> Result<bool>
 {
-    if (dr_script_ && phase_ == Phase::briefing)
-    {
-        if (briefing_offset_ < events.briefing.size()) { prepare_briefing(); }
-        else
-        {
-            phase_ = Phase::battle;
-            dispatch_campaign();
-        }
-        return Result<bool>::success(true);
-    }
-    if (dr_dialogue_ && !dialogue_scrolling())
-    {
-        if (text_revealing()) { reveal_text(); }
-        else if (page_ + 1 < pages_.size())
-        {
-            ++page_;
-            revealed_glyphs_ = 0;
-        }
-        else
-        {
-            dr_script_->confirm(events);
-            dr_dialogue_ = false;
-            phase_ = script_return_;
-            dispatch_campaign();
-        }
-        return Result<bool>::success(true);
-    }
     if (travel_map_ && !travel_map_->travel_done()) { return Result<bool>::success(true); }
     if (growth_active()) { return Result<bool>::success(true); }
     if (deployment_requested_) { return Result<bool>::success(true); }
@@ -6018,6 +5965,12 @@ auto Prologue::draw_visual(const Map& map_, const std::vector<uint8_t>& skill32_
 
 auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vector<uint8_t>&)>& groundOverlay, bool commandOverlay, bool worldOnly, FullWidthCanvas* canvas) const -> std::vector<uint8_t>
 {
+    if (imported_preview_)
+    {
+        auto image = map_.draw();
+        map_.draw_units(image, events.units, 1, animation_elapsed_);
+        return image;
+    }
     if (travel_map_ && !travel_map_->travel_done()) { return travel_map_->draw(font); }
     if (texture_resources.active()) { texture_resources.set_elapsed(animation_elapsed_); }
     if (!worldOnly && temporary_text_) { return temporary_text_->draw(); }
@@ -6534,11 +6487,17 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
         const auto& layout = *dialogue_layout;
         sprite(image, sprite_offset(2, layout.arrow_resource - 142), false, layout.arrow_x, layout.arrow_y);
     }
-    if (dr_script_)
+    if (imported_png_portraits_ && line.imported_portrait)
+    {
+        unit_status_.try_draw_imported_portrait(image, line.imported_portrait, 10, frame_y + 29, false).value();
+    }
+    else if (line.imported_portrait)
     {
         ResourceReader portraits(dr_portraits_);
-        const unsigned index = unsigned(line.speaker - 1) * 2;
-        if (line.speaker <= 0 || index >= portraits.number(0)) { fatal("Invalid DOS dialogue portrait"); }
+        unsigned portraitId = line.imported_portrait;
+        if (!portraitId && line.speaker > 0) { portraitId = unsigned(line.speaker); }
+        const size_t index = portraitId ? size_t(portraitId - 1) * 2 : portraits.number(0);
+        if (!portraitId || index >= portraits.number(0)) { fatal("Invalid imported dialogue portrait"); }
         const size_t portrait = portraits.number(2 + size_t(index) * 8, 4);
         const int width = int(portraits.number(portrait + 1)) + 1;
         draw_original_sprite(image, dr_portraits_, dr_palette_, portrait, true, 80 - width / 2, frame_y + 29, ZeroRun::transparent).value();

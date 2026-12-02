@@ -1129,6 +1129,31 @@ auto Events::try_load_stage(unsigned id) -> Result<bool>
     }
     auto candidate = *this;
     candidate.load_stage_validated(id);
+    const auto inventory_path = root_ / "inventory" / ("stage-" + std::to_string(id) + ".json");
+    if (std::filesystem::exists(inventory_path))
+    {
+        std::ifstream input(inventory_path);
+        const auto inventory = nlohmann::json::parse(input, nullptr, false);
+        if (!inventory.is_array() || inventory.size() != candidate.units.size())
+        {
+            return Result<bool>::failure(make_error("Invalid stage carried inventory table"));
+        }
+        for (size_t i = 0; i < candidate.units.size(); ++i)
+        {
+            const auto& slots = inventory.at(i);
+            if (!slots.is_array() || slots.size() != 4) { return Result<bool>::failure(make_error("Invalid stage carried inventory slots")); }
+            std::array<uint16_t, 4> values{};
+            for (size_t j = 0; j < values.size(); ++j)
+            {
+                if (!slots.at(j).is_number_unsigned() || slots.at(j).get<uint64_t>() > items.number(0))
+                {
+                    return Result<bool>::failure(make_error("Invalid stage carried inventory item"));
+                }
+                values[j] = slots.at(j).get<uint16_t>();
+            }
+            candidate.units[i].carried_items = values;
+        }
+    }
     auto json = candidate.try_load_stage_json(id);
     if (!json)
     {
@@ -1485,6 +1510,11 @@ auto Events::try_restore_unit_resources(Unit& unit) const -> Result<bool>
         unit.profession.push_back(kinds_.at(p));
     }
     unit.portrait = unit.id > 0 && unit.id < 200 ? unit.id : kinds_.at(kind + 13);
+    const auto importedPortrait = std::find_if(imported_role_portraits_.begin(), imported_role_portraits_.end(), [&](const auto& entry)
+        {
+            return entry.first == unit.id;
+        });
+    if (importedPortrait != imported_role_portraits_.end()) { unit.portrait = importedPortrait->second; }
     return Result<bool>::success(true);
 }
 
@@ -1900,7 +1930,27 @@ auto Events::try_import_classes(const std::filesystem::path& directory) -> Resul
     return Result<bool>::success(true);
 }
 
-auto Events::try_import_roster(const std::filesystem::path& path) -> Result<bool>
+auto Events::try_import_stage(const std::filesystem::path& directory, unsigned id) -> Result<bool>
+{
+    if (!is_fourth_stage(id)) { return Result<bool>::failure(make_error("Invalid imported stage ID")); }
+    auto created = create(root_, difficulty);
+    if (!created) { return Result<bool>::failure(created.error()); }
+    auto candidate = std::move(created).value();
+    auto classes = candidate.try_import_classes(directory);
+    if (!classes) { return classes; }
+    auto items = candidate.try_import_items(directory / "items.json");
+    if (!items) { return items; }
+    const auto path = directory / ("stage-" + std::to_string(id - 400) + ".json");
+    auto roster = candidate.try_import_roster(path, true);
+    if (!roster) { return roster; }
+    auto script = candidate.try_load_imported_script(path, id, true);
+    if (!script) { return script; }
+    using std::swap;
+    swap(*this, candidate);
+    return Result<bool>::success(true);
+}
+
+auto Events::try_import_roster(const std::filesystem::path& path, bool runtime_identities) -> Result<bool>
 {
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<bool>::failure(make_error("Cannot open imported roster: " + path_utf8(path))); }
@@ -1917,6 +1967,9 @@ auto Events::try_import_roster(const std::filesystem::path& path) -> Result<bool
         return Result<bool>::failure(make_error("Invalid imported roster resource tables"));
     }
     std::vector<Unit> roster;
+    std::unordered_map<unsigned, unsigned> rolePortraits;
+    std::unordered_map<unsigned, std::string> runtimeRoles;
+    std::unordered_map<std::string, unsigned> runtimeKeys;
     const auto number = [](const nlohmann::json& entry, const char* key, int minimum, int maximum, int& value) -> bool
     {
         if (!entry.contains(key) || !entry.at(key).is_number_integer()) { return false; }
@@ -1940,6 +1993,24 @@ auto Events::try_import_roster(const std::filesystem::path& path) -> Result<bool
             || !source.contains("name") || !read_json_text(source.at("name"), unit.name))
         {
             return Result<bool>::failure(make_error("Invalid imported roster identity or deployment index=" + std::to_string(roster.size())));
+        }
+        if (runtime_identities)
+        {
+            int sourceId = 0, runtimeId = 0;
+            if (!number(source, "source_id", 0, 65535, sourceId) || sourceId != id
+                || !number(source, "runtime_id", 16384, 32767, runtimeId)
+                || !source.contains("role_key") || !source.at("role_key").is_string() || source.at("role_key").get<std::string>().empty())
+            {
+                return Result<bool>::failure(make_error("Invalid imported runtime role identity index=" + std::to_string(roster.size())));
+            }
+            const auto roleKey = source.at("role_key").get<std::string>();
+            const auto [byId, newId] = runtimeRoles.emplace(unsigned(runtimeId), roleKey);
+            const auto [byKey, newKey] = runtimeKeys.emplace(roleKey, unsigned(runtimeId));
+            if ((!newId && byId->second != roleKey) || (!newKey && byKey->second != unsigned(runtimeId)))
+            {
+                return Result<bool>::failure(make_error("Conflicting imported runtime role identity index=" + std::to_string(roster.size())));
+            }
+            id = runtimeId;
         }
         unit.id = unsigned(id);
         unit.appearance = unsigned(appearance);
@@ -1980,6 +2051,9 @@ auto Events::try_import_roster(const std::filesystem::path& path) -> Result<bool
         unit.kind_attribute = kinds_.at(kind + 26);
         unit.base_action_points = int(int8_t(kinds_.at(kind + 21)));
         if (!try_restore_unit_resources(unit)) { return Result<bool>::failure(make_error("Invalid imported roster profession")); }
+        const unsigned sourceId = source.at("id").get<unsigned>();
+        unit.portrait = sourceId > 0 && sourceId < 200 ? sourceId : kinds_.at(kind + 13);
+        rolePortraits[unit.id] = unit.portrait;
         const unsigned ability = kinds_.at(kind + 19);
         if (ability) { unit.abilities = uint32_t(1) << ((ability - 1) & 31); }
         if (!source.contains("runtime_equipment") || !source.at("runtime_equipment").is_array() || source.at("runtime_equipment").size() != 6
@@ -2022,6 +2096,7 @@ auto Events::try_import_roster(const std::filesystem::path& path) -> Result<bool
         roster.push_back(std::move(unit));
     }
     units = std::move(roster);
+    imported_role_portraits_.assign(rolePortraits.begin(), rolePortraits.end());
     return Result<bool>::success(true);
 }
 
@@ -2033,11 +2108,11 @@ auto Events::try_load_stage_json(unsigned id) -> Result<bool>
     return try_load_imported_script(path, id);
 }
 
-auto Events::try_load_imported_script(const std::filesystem::path& path, unsigned id) -> Result<bool>
+auto Events::try_load_imported_script(const std::filesystem::path& path, unsigned id, bool runtime_identities) -> Result<bool>
 {
     if (id == 0 || id > 502) { return Result<bool>::failure(make_error("Invalid stage script ID")); }
     auto candidate = *this;
-    auto loaded = candidate.try_load_script_json(path, id);
+    auto loaded = candidate.try_load_script_json(path, id, runtime_identities);
     if (!loaded || !loaded.value()) { return loaded; }
     if (is_fourth_stage(id))
     {
@@ -2050,7 +2125,7 @@ auto Events::try_load_imported_script(const std::filesystem::path& path, unsigne
     return loaded;
 }
 
-auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id) -> Result<bool>
+auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id, bool runtime_identities) -> Result<bool>
 {
     const bool imported = is_fourth_stage(id);
     if (id != 140 && id < 201)
@@ -2083,6 +2158,36 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
     if (json.is_discarded() || !json.is_object())
     {
         return Result<bool>::failure(make_error("Invalid stage JSON format: " + path_utf8(path)));
+    }
+    std::unordered_map<int, int> runtimeRoles;
+    std::unordered_map<int, int> runtimeSources;
+    if (runtime_identities)
+    {
+        if (!imported || !json.contains("role_references") || !json.at("role_references").is_array())
+        {
+            return Result<bool>::failure(make_error("Missing imported script role references: " + path_utf8(path)));
+        }
+        for (const auto& reference : json.at("role_references"))
+        {
+            if (!reference.is_object() || !reference.contains("source_id") || !reference.at("source_id").is_number_integer()
+                || !reference.contains("runtime_id") || !reference.at("runtime_id").is_number_integer())
+            {
+                return Result<bool>::failure(make_error("Invalid imported script role reference: " + path_utf8(path)));
+            }
+            const auto& sourceField = reference.at("source_id");
+            const auto& targetField = reference.at("runtime_id");
+            if ((sourceField.is_number_unsigned() && sourceField.get<uint64_t>() > 65535)
+                || (targetField.is_number_unsigned() && targetField.get<uint64_t>() > 32767))
+            {
+                return Result<bool>::failure(make_error("Invalid imported script role range: " + path_utf8(path)));
+            }
+            const auto source = sourceField.get<int64_t>(), target = targetField.get<int64_t>();
+            if (source < 1 || source > 65535 || target < 16384 || target > 32767 || !runtimeRoles.emplace(int(source), int(target)).second
+                || !runtimeSources.emplace(int(target), int(source)).second)
+            {
+                return Result<bool>::failure(make_error("Conflicting imported script role reference: " + path_utf8(path)));
+            }
+        }
     }
     if (id == 140)
     {
@@ -2351,6 +2456,47 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
                 }
             }
         }
+        if (runtime_identities)
+        {
+            std::vector<size_t> actors;
+            switch (event_types_[event].value_or(0))
+            {
+            case 1:
+            case 9:
+                if (operands[0] != 0) { return Result<bool>::failure(make_error("Unmapped imported dialogue role operands")); }
+                break;
+            case 2:
+                if (operands[0] < 0 || operands[0] > 2) { return Result<bool>::failure(make_error("Unmapped imported victory role operands")); }
+                break;
+            case 3:
+                if (operands[0] != 2) { return Result<bool>::failure(make_error("Unmapped imported death role operands")); }
+                actors = { 1 };
+                break;
+            case 7:
+                if (operands[0] != 0) { return Result<bool>::failure(make_error("Unmapped imported movement role operands")); }
+                actors = { 2 };
+                break;
+            case 12:
+                if (operands[0] != 10 && operands[0] != 16) { return Result<bool>::failure(make_error("Unmapped imported action role operands")); }
+                actors = { 2 };
+                break;
+            case 17:
+                if (operands[0] != 0) { return Result<bool>::failure(make_error("Unmapped imported contact role operands")); }
+                actors = { 2, 3 };
+                break;
+            case 18:
+                if (operands[0] != 0) { return Result<bool>::failure(make_error("Unmapped imported transfer role operands")); }
+                actors = { 3, 4 };
+                break;
+            default: return Result<bool>::failure(make_error("Unmapped imported script role operands"));
+            }
+            for (const auto index : actors)
+            {
+                const auto role = runtimeRoles.find(operands[index]);
+                if (role == runtimeRoles.end()) { return Result<bool>::failure(make_error("Unresolved imported script actor=" + std::to_string(operands[index]))); }
+                operands[index] = role->second;
+            }
+        }
         if (source.contains("trigger") && source.at("trigger").is_object())
         {
             const auto& trigger = source.at("trigger");
@@ -2414,6 +2560,27 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
                 return Result<bool>::failure(make_error("Invalid stage JSON dialogue line: " + path_utf8(path)));
             }
             Line line{ item.at("speaker").get<int>(), {}, {}, item.value("music_before", 0), item.value("music_after", 0) };
+            if (runtime_identities && line.speaker > 0)
+            {
+                if (!item.contains("runtime_speaker") || !item.at("runtime_speaker").is_number_integer())
+                {
+                    return Result<bool>::failure(make_error("Missing imported dialogue identity"));
+                }
+                const auto& speakerField = item.at("runtime_speaker");
+                if (speakerField.is_number_unsigned() && speakerField.get<uint64_t>() > 32767)
+                {
+                    return Result<bool>::failure(make_error("Invalid imported dialogue identity"));
+                }
+                const auto speaker = speakerField.get<int64_t>();
+                if (speaker < 16384 || speaker > 32767) { return Result<bool>::failure(make_error("Invalid imported dialogue identity")); }
+                const auto local = runtimeRoles.find(line.speaker);
+                if (local != runtimeRoles.end() && local->second != speaker)
+                {
+                    return Result<bool>::failure(make_error("Conflicting imported dialogue identity"));
+                }
+                line.imported_portrait = unsigned(line.speaker);
+                line.speaker = int(speaker);
+            }
             if (!read_text(item, "name", line.name) || !read_text(item, "text", line.text))
             {
                 return Result<bool>::failure(make_error("Invalid stage JSON dialogue encoding: " + path_utf8(path)));

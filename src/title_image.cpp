@@ -4,7 +4,7 @@ namespace s2ne
 {
 auto try_load_title(const std::filesystem::path& root, unsigned resource) -> Result<std::vector<uint8_t>>
 {
-    const auto external = root / "texture" / "opening" / (std::to_string(resource == 20 ? 19 : resource) + ".png");
+    const auto external = resolve_content_file(root, std::filesystem::path("texture") / "opening" / (std::to_string(resource == 20 ? 19 : resource) + ".png"));
     static std::filesystem::path cached_path;
     static int cached_width{}, cached_height{};
     static std::vector<uint8_t> cached_image;

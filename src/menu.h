@@ -16,6 +16,8 @@ class Menu
     SharedBytes bin, pal;
     std::array<uint8_t, 768> title_palette_{};
     size_t strings{}, index{}, glyphs{};
+    std::optional<size_t> imported_dialogue_ascii_;
+    size_t imported_dialogue_index_{}, imported_dialogue_glyphs_{};
     unsigned count{};
     std::vector<std::vector<uint8_t>> texts_;
     unsigned word(size_t p) const;
@@ -31,6 +33,7 @@ public:
     static constexpr std::array<unsigned, 5> targets{ 0x40E53C, 0x4371E6, 0x40EBF3, 0x434103, 0x43183B };
     Menu() = default;
     static Result<Menu> create(const std::filesystem::path& root);
+    Result<bool> try_import_dialogue_font(const std::filesystem::path& directory);
     explicit Menu(const std::filesystem::path& root);
     void move(int delta);
     int hit(float x, float y) const;

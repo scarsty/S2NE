@@ -11,17 +11,6 @@ AppOptions::AppOptions(int argc, char** argv)
     resource_pal_name = "SUPERSP.PAL";
     resource_bin_name = "SUPERSP.BIN";
     resource_cel_name = "SUPERSP.CEL";
-    dr = argc > 1 && std::string_view(argv[1]) == "--dr";
-    if (dr)
-    {
-        if (argc > 3) { throw std::runtime_error("Usage: S2NE --dr [resources]"); }
-        dr_resources = true;
-        resource_dat_name = "SUPER2.DAT";
-        resource_pal_name = "SUPER2.PAL";
-        resource_bin_name = "SUPER2.BIN";
-        resource_cel_name = "SUPER2.CEL";
-        return;
-    }
     stdio = argc > 1 && std::string_view(argv[1]) == "--stdio";
     if (!stdio)
     {
@@ -52,7 +41,7 @@ AppOptions::AppOptions(int argc, char** argv)
 }
 std::filesystem::path AppOptions::resource_root(int argc, char** argv) const
 {
-    const int resourceArgument = (stdio || dr) ? 2 : 1;
+    const int resourceArgument = stdio ? 2 : 1;
     if (argc > resourceArgument) { return std::filesystem::u8path(argv[resourceArgument]); }
     auto root = std::filesystem::current_path();
     if (std::filesystem::exists(root / resource_pal_name)) { return root; }

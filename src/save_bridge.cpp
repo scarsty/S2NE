@@ -405,7 +405,8 @@ auto SaveBridge::compact_interbattle_members(Save::State& state) -> void
     order_third_route_roster(state);
 }
 
-auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::State& input) -> Result<Restored>
+auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::State& input,
+    const std::optional<std::filesystem::path>& imported_directory) -> Result<Restored>
 {
     auto raw = input;
     auto valid = try_validate(raw);
@@ -420,7 +421,12 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
         return Result<Restored>::failure(created.error());
     }
     auto events = std::move(created).value();
-    auto loaded = events.try_load_stage(get(raw.globals_4f7cd0, 8, 4));
+    const unsigned stage = get(raw.globals_4f7cd0, 8, 4);
+    if (imported_directory && !is_fourth_stage(stage))
+    {
+        return Result<Restored>::failure(make_error("Imported save restoration requires a fourth-campaign stage"));
+    }
+    auto loaded = imported_directory ? events.try_import_stage(*imported_directory, stage) : events.try_load_stage(stage);
     if (!loaded)
     {
         return Result<Restored>::failure(loaded.error());
