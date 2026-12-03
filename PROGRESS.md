@@ -5,6 +5,55 @@
 <a id="current-status"></a>
 ## 当前状态
 
+### 标题切换退出与纯BAT发布修复（2026-12-03）
+
+- 复现标题点击DR后以`Unsupported FLIC type`退出：切换会重新初始化内容会话，却仍将DR DAT21/22（三图剧情图片）当作NE开场影片。切换会话及直接指定转换内容目录时跳过NE开场加载，进入对应标题；首次正常NE启动仍播放原开场。影片循环同时增加索引边界保护。
+- 新增`tools/test-content-switch.ps1`，真实鼠标输入验证NE→DR→NE→DR三次切换后仍在标题，开始游戏能进入难度页并载入DR103开场，正常退出。Release构建、clang-format校验和编辑器诊断通过。
+- 根目录及源码发布BAT移除全部PowerShell调用，直接执行7z打包和`7z t`，使用CMD系统日期生成带日期文件名，保留存档／转换报告／成长源数据排除。发布资源完整性检查工具仍可独立执行。
+- 实际执行根目录BAT生成`S2NE-game-win64-2026-12-03.7z`，974文件、526123835字节，7z完整性和独立根／DR资源检查通过；资源根EXE与Release输出SHA256一致，部署后的EXE再次通过三次鼠标切换与DR开始游戏测试。
+
+### DR 全关转换：79条记录与共用事务扩展（2026-12-03，未完成）
+
+- 最新正式目录包含79条标准NE关卡记录（102条源记录中的78条，加人工开场103）；仍有24条源记录包含未实现事件，详见`dr/conversion-report.json`。未映射事件继续阻止发布，不删事件或用空操作代替。以下旧记录中的78／77／76／38／34条为历史进度，不是当前数量。
+- 复核43B52后纠正DR4模式3：它检查指定角色是否在任一军存活在场，不是NE3/3的指定击杀者。模式3／4分别转换为共用NE3/5、3/6，同步死亡调度按当时角色存在／不存在判断；保持原NE3/3语义不变，空对白仍终止首次匹配扫描。存活在场／未在场／死亡三种状态双向回归通过，新增24关资源与军表恢复验证。
+- DR19模式11接共用NE12/33转敌事务：原军表保留撤离副本，敌军追加克隆，恢复在场位并清撤离位，重编号和清位图缓存；控制字读取目标军模式，四槽个人库存随副本复制。容量／侧表不一致明确拒绝，不擦除源角色，不直接改Events阵营。普通／剧情／同步呈现入口接同一持久事务；军表／库存回读与再次捕获、重复触发不复制、容量拒绝、共用呈现handler只读预检与实际提交通过。新增31关资源和军表恢复验证；尚非真实31关连续通关。
+- DR35图片5三图序列已转为共用字幕背景目录：DAT41使用S2NESL01、WORD数量和逐项图片／毫秒时长，DAT21／22各呈现500ms后，DAT23接原字幕5。最后项时长0表示字幕背景，非法目录明确拒绝；每张预演须实际呈现才推进，超长tick不跳图。音乐仍由NE13/6延迟至胜利结算后播放，结束恢复原音乐。新增17关；三图精确499+1／500ms门控、第三图字幕、取消、真实胜利影片→三图字幕→78关，以及17关地图／人物／军表恢复回归通过。未扩张PAL目录，避免原固定目录偏移失效。
+- 共用NE17/0实现双角色接触，采用真实六邻接和高差不超过3；NE19/0接动作期间最多40项地图标记，取消／复位后清除。共用NE11/9接主军经验，11/13..20接角色存在、难度与六槽装备条件；20/0接六项有符号统计并通过存档尾扩展持久化。22份原NE存档字节一致往返回归通过。
+- 共用NE21/0..3接共享库存消费、主军／敌军存在及主军不存在条件，物品编号加302，使用持久军表事务而非Events库存快照。21/4按主军metadata中的实际军费做无符号饱和扣款；不可误用campaign_currencies（该字段对应另一组全局统计）。缺同步呈现适配器时明确报错，不静默跳过。
+- DR27模式1／3／5接立即镜头及等待；模式2／4新增共用NE8/9、8/10平滑坐标／角色镜头，每帧实际呈现后推进，完成前不提交旗标且禁止保存。等待结束后的对白不再被直接跳过。原NE8/1、8/2既有语义未替换。
+- 后续影片8／9／10迁入标准DAT31／32／33，连同24／25／30共六段影片全帧解码通过。后续图片9／10迁入DAT34／35，保留对应字幕7／8和音乐参数，新增源61关；后续字幕绘制与alpha回归通过。
+- 原DR BIN6的150项无头PCM离线包装为标准WAV（单声道、8位无符号、11000Hz，原77FB1写2AF8h），保持原音效编号；保留NE第151..245项服务音效。DR33模式1／2接共用NE13/1、13/2，零值停止效果／音乐。补正共用音效／音乐事件带对白时过早消耗事件的问题：先呈现对白，结束后提交旗标，不重复播放脚本音效。
+- 自然胜利按原1C17E对主军存活角色6..9更新六统计第3..6项，增量读取原配置+59h有符号字节，DWORD回绕并与军表一起持久化；正常NE内容无该配置时不变。实际首战结算至78关的Events／原始存档双侧统计一致回归通过。
+- DR29接共用NE12/30：复用原两军占位选点，源处194色十帧消失、目标194色十帧现身，两侧104音效；所有帧必须呈现，最终才发布坐标／完成旗标，期间禁止保存。普通及同步死亡嵌套入口回归通过，新增35、37、71、98、100五条标准记录及其资源／存档恢复验证。既有技能传送保持独立呈现时序，未替换为脚本传送。
+- DR28/2离线转换为共用NE13/5，仅存储通关影片，胜利结算后才播放，再进入后续剧情／经营；新增66关，影片5／6迁入DAT36／37。DR35普通图片8／22转换为共用NE13/6，迁入DAT38／39，新增47关；保留原字幕6／11及音乐23。四项延迟媒体参数以可选存档尾扩展保存，阶段切换清除；图片5的三图序列现按上述共用目录实现，不能以单张替代。播放期间禁止保存，载入失败不推进媒体游标。
+- DR19模式1转换为共用NE12/31，仅对存活在场角色写行动结束态2，不误套休息恢复／扣点；普通及同步死亡嵌套调度回归通过。模式12转换为NE12/32，按职业第一条原action2的动作序列与指定方向播放，不造成伤害；原动作以共用脚本专用action41存入职业表，普通攻击列表必须过滤它，避免误选为武器攻击。新增68／95关，真实角色29动作3及HP不变回归通过；同步死亡对白→职业动作3实际呈现→返回调用方及完成旗标回归也通过。
+- 条件死亡补正43C52的置旗顺序：只读预检使用副本，实际死亡扫描在存在条件判定前设置已访问记录的完成旗标；条件不满足不消耗记录，无对白／先匹配记录仍截断扫描。无对白续调时也发布旗标，不用事件完成操作代替置旗。生产Prologue中两种条件未匹配立即返回、旗标持久且事件保留的回归通过。
+- 清除正式目录中四张旧三图实验副本43..46.png：逐张核实不在pass25转换输出，且内容分别与21／22／23.png完全一致；保留正式三图及用户存档。重新生成7z，971文件完整性及根／DR资源检查通过。
+- 最新验证：28项转换器测试、全部245项效果通过生产混音器解码、八段影片全帧解码、79条资源地图／对白／军表恢复、延迟参数不立即播放、首战胜利结算→通关影片→三图字幕和音乐→78关顺序、音效／音乐附带对白一次性提交、共享库存消费与查询、军费边界、三种难度比较、敌军装备正例、平滑镜头呈现门控及只读预检通过。22份原NE存档字节一致回归再次通过，新增媒体尾扩展往返与截断／重复拒绝。此为实现／资源回归，不是79关实际连续通关。
+- 共用传送回归已修复并通过：源相机阶段保留普通战场绘制，避免提前切入去掉正常覆盖层的传送分支。测试区分不可保存期间的临时相机移动和军表事务，最少13次呈现包括源／目标确认、十帧染色、最终无染色帧，不再硬编码额外14次相机步进；末帧失败使用同坐标目标固定时序。关卡60测试明确从战斗恢复而非重新进入开场，并先结束我方NPC行动。完整teleport_transaction_test通过，含一次提交、早期／末帧失败完整画面和存档回滚、双方召唤死亡槽释放、57帧实际边末传送。DR脚本传送及全部content_binary_test随后再次通过。
+- 特殊死亡的共用呈现基础继续补齐：begin_skill94_death对撤离位40h使用现有传送消失动画，而非普通死亡消散及141音效；沿用物理撤离的400ms等待，每次实际呈现后才推进，最后一次性返回调用方，随后普通死亡正确复位。新增撤离未呈现不推进、399+1ms等待、存档锁、实际绘制、单次提交和接续普通死亡回归；content_binary_test、teleport_transaction_test、death_predicate_test通过。此项仅为共用呈现层，尚未开放DR4模式1或放宽技能事务对撤离的拒绝，避免未补齐统计／掉落语义时误发布关卡。原215A4还含撤离文字提示，本项未将等待等同于提示完整还原。
+- 全关仍缺：DR4模式1的特殊死亡与撤离、DR19模式15按最大HP百分比扣除当前HP、DR27模式6脚本技能、装备消耗相关统计递减与后续结局分支、精确技能及成长。DR19模式11转敌、模式12职业攻击动画和DR35图片5三图序列现已接通，不等于带伤害的脚本技能。已核实6CFDC在694CE胜利结算后调用，DR28/2和35不得当作即时媒体播放。保持runtime_ready=false，用户SAVE及growth-source.json未覆盖。
+
+### DR 全关事件盘点与第四、第五关接续（2026-12-03）
+
+- 转换器改为扫描全部102条源关卡记录，不再维护人工可用白名单；未映射事件按关卡写入`pending_stage_events`，只有所有事件均已映射的关卡才能发布。本轮部署38条记录，新增4、5、86、93；其余65条源记录仍有未实现指令，不能声称全线完成。
+- 修正DR4死亡事件操作数字段：NE3/2、3/3的WORD3是死亡目标，WORD5是指定击杀者，旧转换将目标误写WORD5。DR31的OR、OR后清除分别转换为共用NE9/7、9/8，无独立总门控；普通、剧情及同步死亡调度使用一致判定。新增仅第二个条件成立的真实调度回归。
+- DR16/17增援与退场在所有关卡复用共用NE6/2、6/3；DR19模式10、16按原304FA分别接入NE12/22控制变更、NE12/25 AI WORD写入，补齐普通与剧情入口。
+- 38条资源中的后续关地图、人物、对白及军表恢复通过；3→4、4→5经真实CampaignPersistence部署、Initialization授权转换和SaveBridge恢复通过。这是合法接续事务验证，不是人工完成全部战斗。
+- 进一步复核纠正旧调查结论：DR25模式5调用1C2B0，对主军角色WORD+100h增加经验并执行成长，不是金钱；模式6才查询并扣除军费。DR26记录是动作过程中经过特殊格的低12位标记集合，最多40项，6D0E4在动作取消、复位及处理后清空，并非永久访问史。第12关仍需按这些时序接入，不能以当前站位或永久旗标替代。
+
+### DR 后续离线转换扩展
+
+- 重新从原资源导出全部102关，补回旧中间导出缺失的原胜败条件。部署标准NE资源现包含34关记录，本轮新增13、16、19、20、22、27、32、33、38、39、40、41、62、63、73、74、75、76、77、81、83、85、89、90、92；各关地图、战场人物、对白字库及带持久军表的读档恢复均验证。此项是资源/恢复验收，不等同于25关正常输入连续通关。
+- 原DR24按6DD8A实现为共用NE9/5扩展：触发旗标有效后清除三个指定旗标，完成旗标仍在事件提交后设置；普通与同步死亡调度使用同一判定。原DR31的AND/AND后消耗模式离线转换为NE9/1、9/2，拒绝尚未实现的OR模式，避免用第一个条件误作OR总门控。
+- 当时第12关未开放；后续死亡条件修正及25/26真实语义以以上最新记录为准。没有将缺失事件删掉以拼出可运行表。技能位语义和DR原精确成长算法仍未完成，本轮不修改growth-source.json。
+
+- 战间界面恢复原640坐标点击区域；商店、教会、旅馆移出热点后不再保留可点击文字，已关闭/正在切页的村庄不绘制入口文字。移除商店功能切换时的系统鼠标移动，保留测试输入注入。
+- DR教会转职入口闪退已复现：转换器用250张DR头像替换整个NE头像组，丢失教士等服务头像（例如索引304），旧入口越界。现保留后部NE服务头像，转换器与部署资源一致修复；教会军表加载同步初始化当前关卡，供人物预览使用。真实DR军表的教会三项、商店四分类、旅馆十项入口及绘制回归覆盖。后续关卡仍为部分转换，第12关尚未开放。
+- 后续关卡调查：原DR第12关使用26（本次触发记录）、31（多标志组合）、24（清除标志）、25（资源条件）事件；已定位原处理器6DFE7、6E673、6DD8A、6DE39，不可直接把事件编号当NE编号。尚未完成语义转换及连续通关验证，未将该关标记可用。修复旧shop_menu_test引用已删除try_frame/replay的测试适配，保留并执行买卖确认、取消、精确存档差量及回读验证；interbattle、shop_menu、church、inn专项均通过。
+
+- 扩展设置：删除底部独立的规则辅助补充行，将10级转职及扣级经验说明缩写并入“规则辅助”原说明，同一行显示；“禁止友军伤害”选项不变。
+
 ### 2026-12-02：村庄点击、边界滚动与人物预览
 
 - 边界滚动补充：改用全局鼠标坐标换算窗口内位置，鼠标越出窗口后仍按最近边缘持续滚动，不再依赖鼠标焦点；游戏失去键盘焦点（切换至其他程序）时停止。仅向滚动控制器传入夹至画面边缘的坐标，不锁定鼠标。
@@ -14,6 +63,40 @@
 - 验证：村庄三种宽度命中、共享剧情宿主点击商店并绘制商店页、买卖精确存档差量、三个线路出战／状态预览四朝向图像一致、宽屏边界步幅均通过；Release编译链接、真实EXE菜单隔离、格式和65头审计通过。完整hub-only测试涉及后续世界地图行程，运行超时后已停止，未宣称该长流程通过。
 
 ### DR：离线转换到 NE 内容目录（迁移中，未完成）
+
+#### 标题切换、状态窗口与首战队友（2026-12-03）
+
+- 标题“复仇魔神／北方密使”只切换内容目录并返回标题，开始游戏、读取存档继续使用共用入口。真实EXE完成NE→DR→NE→DR、完整开场、首战移动提交、隔离第3槽保存，再从新进程的DR标题正常读取，坐标保持(6,20)。测试不改用户SAVE。先前坐标回到(5,20)是验收脚本在保存前取消了未提交移动，并非读档丢失。
+- DR追加的255个物品图标写入标准NE CEL目录，修复人物状态窗口越界；首战20名我方、17名敌方的详情及能力／熟练／状态／装备四子页渲染通过。
+- 首战NPC角色6、17、18在源关卡78变为玩家控制。转换器增加普通NE 12/22事件，经生产持久事务修改军表；受控首战胜利→78对白／影片／选择→队友可控→关卡2部署专项通过，不新增DR运行分支。
+- 主发布包改为7z，统一PowerShell入口调用发布脚本；实际生成S2NE-game-win64.7z，7z t及根资源／dr文件大小检查通过。资源根的带日期脚本也已改7z。运行时texture.zip不变。
+- 大地图／简报补齐静态展示：已核实DR sub_7088B通过DAT26的图组（首项1000×709原始索引图）和BIN4的15字节地点记录构建大地图。转换器按原地点坐标裁出640×480视窗，以原DR调色板导出texture/briefing/{stage}.png，覆盖已转换的1、2、3、8、79关。共用NE简报宿主可选读取同名PNG，没有该图时保持原行为；地图上绘制原关卡简报，修复黑底及文字低对比度。实测首关地图非黑像素305202、简报文字差量7334，四页开场滚动字幕测试继续通过。**尚未恢复大地图路线移动、地点标记及原动态转场**，不能称为完整大地图系统。NE关卡头offset22已有数据，未挪作新字段。
+- 关卡12及后续和技能语义转换仍未完成，保持available_stages限制，禁止误执行NE骨架。旧menu_test的边界断言和battle_reports_test的旧API编译问题仍独立存在，不宣称全套测试通过。
+
+#### 后续剧情转换推进（2026-12-03，未完成全战役）
+
+- 离线新增关卡2、3、8、78、79，选择与分支转换成NE 5/0、5/1、5/2，路线转换成9/6；保留死亡角色编号及完成旗标。源Windows Big5扩展字改用CP950编码，避免后续对白中的“裏”转换失败。
+- 首战后78的影片迁入标准DAT30。通用13/4影片自然结束或跳过后继续同一事件的九行对白，读完才完成事件；移除影片资源编号的固定上限，仍由DAT目录范围及FLIC头验证实际内容。
+- 专项使用生产Prologue执行78全部对白、影片自然结束／取消、两种选择到路由2／12；普通Events加载2、3、8、79通过。关卡12尚未转换，content.json增加通用available_stages限制，未完成关卡明确报错，不会误执行底层NE骨架；140只用于共享初始化模板，保持原行为。
+- Release、修改文件格式、Python语法、编辑器诊断及NE音效／回合自动存档回归通过。**未认证首战实际胜利闭环、技能语义转换或关卡12及后续战役，不是完整可玩交付。**
+- 已部署EXE和dr内容，保留用户SAVE；部署后专项再次通过，真实EXE完整开场到37人首战、移动及隔离保存通过；64头审计通过。当前EXE SHA256：0DF2719F876757CF1CB5DC7E3EDE9DAD0A8771CFBE4BAB2A01ECFCD7331900BD。验证用中间转换目录已删除，仅保留dr。
+
+#### 开场媒体修正（2026-12-03）
+
+- 离线转换器增加 `--ffmpeg`，将原CD的Track02～15转成标准MP3/SUPERSP_A02～15.mp3；曲号1～9与原DR音轨首轨偏移对应，沿用NE播放器和父目录回退，不新增DR音频分支。
+- 通用13/4影片支持Esc／右键取消并继续下一条NE事件；影片和字幕使用黑色侧边，不再合成战场或经营页背景，期间不执行战场调色循环／边缘HUD。FLIC居中留白输出不透明黑色。
+- 字幕缺失已通过真实EXE截图复现：ScrollText实际已有字形RGB，但PNG黑色字幕区alpha为0，混合文字时没有把输出alpha写回，最终呈现仍透明。载入字幕背景后统一为不透明；真实EXE截图确认字幕显示。原软件TTF路径本身可正常绘字，未保留无必要的GPU批次改写。
+- 验证包含四页字幕底部实际文字像素差量及全帧alpha、两部影片全帧解码、真实Esc／右键输入和前后截图；测试使用隔离存档，不改用户SAVE。
+- Release及clang-format校验通过；真实768×480影片截图两侧64像素全黑；四页字幕文字差量分别为9839／10156／1662／9213像素；14条部署MP3全部解码通过。完整开场到首战37人登场、移动、保存再次通过，共用音效／回合自动存档回归和64头审计通过。工作区EXE SHA256：6D1BFDFBB871CDD277AC6B06CDEABC0D5781D9576794B42660DA76BF0DAD83AC。
+- **战役与技能仍未完成**：核实首战下一站是源关卡78，而非直接2；78包含影片与二选一分支，随后才转2或12。源BIN17确认为11组／105条／27字节技能记录，不是候选BIN4，也不能直接复制进NE的37字节表。尚未部署未经验证的分支或技能映射，runtime_ready仍为false，禁止将残留NE骨架认作已转换DR后续关卡。
+
+#### 开场链恢复与目录清理（2026-12-02）
+
+- 工作区历史转换目录已清理，仅保留 dr；json/dr 是转换输入，不作为历史输出删除。更新内容时保留 dr/SAVE，不覆盖用户存档。
+- 按原 DR 6BA09 核实的调用顺序恢复：UJ01、UJ02（源 DAT11、12）→图片字幕1～3（源 DAT31～33、BIN15）→地图剧情101→102→图片字幕4（源 DAT34）→首战。影片离线放入 NE DAT24、25，四幅图片放入 DAT26～29并导出PNG，字幕放入 NE BIN3；仍使用 NE Flic、ScrollText、地图、对白及战役流转，没有新增 DR 专用循环。
+- NE 通用事件扩展：13/4播放影片，6/2按角色编号入场，6/3退场。原 DR 16/17 经原42E5A派发与6D714/6D79C核对后转换，未知指令仍拒绝转换；序章使用内容目录内标准关卡103→101→102→1。content.json 的 fresh_stages=[1] 表示序章后重新建立第一战阵容，防止 NE 持久军表规则把序章人物或缺失主角带入第一战。
+- 真EXE不跳过两段剧情影片和四页字幕，依次经过两张地图、全部对白／移动／入退场，再进入第一战；确认37名首回合实际登场角色（源表38名，另1名第3回合增援），主角移动到(6,20)并保存第3槽成功。独立专项测试完整解码两部影片全部帧、三张剧情关卡标准加载、开局／存档恢复，以及原有成长／库存／双域资源／对白／地图回归通过。NE共用音效及下一玩家回合自动存档回归通过。
+- Release、修改文件clang-format校验、64头边界审计与编辑器诊断通过。仍为开场＋首战试玩：音轨沿用NE；未认证DR逐帧转场／声音同步、所有技能、首战胜利闭环或后续战役；runtime_ready仍为false。
 
 #### 首战交互试玩部署（2026-12-02）
 
@@ -1691,6 +1774,19 @@ SDL资源实验（2026-11-16）：已按用户授权生成`out/textures-sdl`简�
 
 - External mode now routes menu/settings/confirmation/growth/ANI/prologue frame uploads through the texture resource manager; legacy mode remains unchanged.
 - A direct map-sprite replacement was rejected and removed because converting edited PNG output back into the indexed world buffer would corrupt original occlusion/shadow semantics. Map/unit/spell direct draw commands remain the next migration boundary.
+# DR fixes: configuration, packaging and audio
+
+- Friendly-fire prevention is also exposed as the fifth extended-settings row, enabled by default. It follows the existing settings apply/save context; its description and the assistance note do not overlap.
+
+- Added default-on `PREVENT_FRIENDLY_FIRE=1` CFG persistence and runtime synchronization. Damaging area skills, drain and fissure exclude same-side targets; healing/buffs retain their original rules. Setting 0 restores the original target selection.
+- The apparently zero-filled `dr/inventory/stage-*.json` files are per-unit four-slot initial inventories, not stage scripts or maps. Zero means an empty slot; stage 1 contains nonzero entries such as 502/493/476. Actual converted stage headers, units and scripts reside in `dr/SUPERSP.BIN` through `SUPERSP.PAL` offsets.
+- Fixed release checks that incorrectly treated offline DOS `SUPER2.*` converter inputs as mandatory NE runtime resources. The actual 7-Zip command also specified `chinese.ttf` twice (directly and through the response file); reproduced the duplicate-filename failure and removed the duplicate.
+- Both package paths include DR resources, inventory, textures and music, excluding DR saves and conversion reports. The PowerShell package's DAT/PRG uniqueness check now applies to root NE resources, not unrelated content domains. The actual batch release package passed full DR entry/size verification.
+- NE ASM `41DCFB` is the sample playback entry; `43E9C0` uses action bytes 15/16 or miss sound 111. Added missing consecutive-action pose cues, attack/move/skill command confirmation and keyboard spell confirmation. Dialogue page/window acknowledgement uses existing UI sound 100; no claim that this additional cue was found in original `41CA6E/41D01C` (those direct paths contain no sample playback call).
+- Fixed the exit protagonist predicate and configurable `protagonist_id=1`; campaign settlement now uses the actual item-table count rather than 302. Controlled first-battle exit, victory dialogue, persistent settlement, story 78 and deployment 2 pass; this is not an actual first-battle victory playthrough.
+- Release build, settings/audio/skill-target and DR binary/story-chain regressions passed, as did the 64-header boundary audit and clang-format check. Real deployed EXE opening, 37 first-turn actors, movement and isolated save passed. Full `battle_test` hits the pre-existing `right edge is outside command bar` assertion before the combat section; focused audio regression covers the new consecutive cues separately.
+- DR remains partial: skill semantic conversion and stage 12/onward are not certified. No user SAVE data was changed.
+
 # Current battle-menu regression status
 
 - The native right-click battlefield menu path is restricted again to the original stable `idle` battle state. Opening the menu sets an explicit prologue overlay flag, so the battlefield renderer does not draw the personal command/status overlays beneath the menu.

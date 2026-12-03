@@ -149,9 +149,7 @@ auto Interbattle::pending() const -> bool { return pending_; }
 
 auto Interbattle::option_rectangle(unsigned index) -> Rect
 {
-    const auto r = rectangles.at(index);
-    return { r.left * screen_width / 768 - ui_offset_x(), r.top * screen_height / 480 - ui_offset_y(),
-        r.right * screen_width / 768 - ui_offset_x(), r.bottom * screen_height / 480 - ui_offset_y() };
+    return rectangles.at(index);
 }
 
 auto Interbattle::hit(int x, int y) -> int
@@ -248,6 +246,7 @@ auto Interbattle::dispatch(const std::function<Result(Request)>& adapter) -> boo
 auto Interbattle::draw(bool all_captions) const -> std::vector<uint8_t>
 {
     auto image = background();
+    if (closed_ || pending_) { return image; }
     if (all_captions)
     {
         for (size_t i = 0; i < labels.size(); ++i)

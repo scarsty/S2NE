@@ -75,7 +75,7 @@ auto Flic::create(std::vector<uint8_t> bytes) -> Result<Flic>
 
 auto Flic::try_from_disc(const std::filesystem::path& root, unsigned id, Disc disc) -> Result<Flic>
 {
-    if ((!dr_resources && (id < 21 || id > 25)) || (dr_resources && (id < 9 || id > 23)))
+    if (!id)
     {
         return Result<Flic>::failure(make_error("Invalid original movie resource ID"));
     }
@@ -375,6 +375,7 @@ auto Flic::decode_next(std::vector<uint8_t>& rgba) -> Result<bool>
     position = end;
     ++frame;
     rgba.assign(640 * 480 * 4, 0);
+    for (size_t i = 3; i < rgba.size(); i += 4) { rgba[i] = 255; }
     for (int y = 0; y < height; ++y)
     {
         for (int x = 0; x < width; ++x)

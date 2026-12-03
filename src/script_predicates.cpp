@@ -16,7 +16,7 @@ auto original_script_role(Events& events, int id) -> Events::Unit*
 
 auto original_death_state_handler_supported(unsigned type, unsigned condition) -> bool
 {
-    return (type == 14 && condition <= 1) || (type == 12 && condition == 25) || (type == 9 && condition == 6) || (type == 8 && condition == 8);
+    return (type == 13 && (condition == 5 || condition == 6)) || (type == 20 && condition == 0) || (type == 14 && condition <= 1) || (type == 12 && (condition == 25 || condition == 29 || condition == 31)) || (type == 9 && condition == 6) || (type == 8 && condition == 8);
 }
 
 auto original_death_state_handler(Events& events, size_t event) -> Result<bool>
@@ -24,6 +24,28 @@ auto original_death_state_handler(Events& events, size_t event) -> Result<bool>
     if (!original_death_state_handler_supported(events.type(event), events.condition(event)))
     {
         return Result<bool>::failure(make_error("Unsupported synchronous state handler"));
+    }
+    if (events.type(event) == 20)
+    {
+        const int slot = events.event_word(event, 5);
+        if (!events.script_statistics || slot < 1 || slot > 6)
+        {
+            return Result<bool>::failure(make_error("Script statistics baseline or index unavailable"));
+        }
+        auto& value = events.script_statistics->at(size_t(slot - 1));
+        value = int32_t(uint32_t(value) + uint32_t(events.event_word(event, 7)));
+        return Result<bool>::success(true);
+    }
+    if (events.type(event) == 13)
+    {
+        if (!events.victory_media) { events.victory_media.emplace(); }
+        auto& media = *events.victory_media;
+        if (events.condition(event) == 5) { media[0] = uint16_t(events.event_word(event, 5)); }
+        else
+        {
+            for (unsigned i = 0; i < 3; ++i) { media[i + 1] = uint16_t(events.event_word(event, 5 + i * 2)); }
+        }
+        return Result<bool>::success(true);
     }
     // 4209C4仅重绘战场，420A20返回成功；事件消耗及完成旗标仍由41BA56执行。
     if (events.type(event) == 8) { return Result<bool>::success(true); }
@@ -34,6 +56,20 @@ auto original_death_state_handler(Events& events, size_t event) -> Result<bool>
     }
     auto* unit = original_script_role(events, events.event_word(event, 5));
     if (!unit) { return Result<bool>::success(false); }
+    if (events.type(event) == 12 && events.condition(event) == 29)
+    {
+        unit->status_flags = (unit->status_flags | 0x40u) & ~0x80u;
+        return Result<bool>::success(true);
+    }
+    if (events.type(event) == 12 && events.condition(event) == 31)
+    {
+        if (!(unit->status_flags & 0x20) && (unit->status_flags & 0x80))
+        {
+            unit->action_state = 2;
+            if (unit->action_status_runtime) { (*unit->action_status_runtime)[0x2D] = 2; }
+        }
+        return Result<bool>::success(true);
+    }
     if (events.type(event) == 14 && events.condition(event) == 1)
     {
         // 原4219EC调用462DD0，对主军关系列累加；不要求角色已在战场登场。
@@ -72,11 +108,20 @@ auto original_death_state_handler(Events& events, size_t event) -> Result<bool>
 
 auto original_flag_predicate(Events& events, size_t event) -> std::optional<bool>
 {
-    if (events.type(event) != 9 || events.condition(event) > 4) { return std::nullopt; }
-    int trigger = events.event_word(event, 3);
-    if (trigger < 1 || trigger > 80 || !events.flags[size_t(trigger - 1)]) { return false; }
     unsigned condition = events.condition(event);
+    if (events.type(event) != 9 || (condition > 5 && condition != 7 && condition != 8)) { return std::nullopt; }
+    int trigger = events.event_word(event, 3);
+    if (condition <= 5 && (trigger < 1 || trigger > 80 || !events.flags[size_t(trigger - 1)])) { return false; }
     if (!condition) { return true; }
+    if (condition == 5)
+    {
+        for (unsigned offset : { 5u, 7u, 9u })
+        {
+            const int flag = events.event_word(event, offset);
+            if (flag >= 1 && flag <= 80) { events.flags[size_t(flag - 1)] = 0; }
+        }
+        return true;
+    }
     std::array<int, 3> operands{};
     size_t count = 0;
     for (unsigned offset : { 5u, 7u, 9u })
@@ -93,7 +138,7 @@ auto original_flag_predicate(Events& events, size_t event) -> std::optional<bool
         any = any || set;
     }
     bool matched = condition <= 2 ? all : any;
-    if (matched && (condition == 2 || condition == 4))
+    if (matched && (condition == 2 || condition == 4 || condition == 8))
     {
         for (size_t i = 0; i < count; ++i) { events.flags[size_t(operands[i] - 1)] = 0; }
     }
@@ -124,6 +169,45 @@ auto original_role_predicate(const Events& events, size_t event) -> std::optiona
         return std::nullopt;
     }
     int condition = events.condition(event), id = events.event_word(event, 5);
+    if (condition >= 18 && condition <= 20)
+    {
+        bool found = false;
+        for (const auto& unit : events.units)
+        {
+            if (unit.hostile() != (condition == 19) || int(unit.id) != id
+                || (unit.status_flags & 0x20) || !(unit.status_flags & 0x80)) { continue; }
+            const auto item = unsigned(events.event_word(event, 7));
+            found = item && std::find(unit.equipment.begin(), unit.equipment.end(), item) != unit.equipment.end();
+            break;
+        }
+        return condition == 20 ? !found : found;
+    }
+    if (condition == 17)
+    {
+        const int comparison = events.event_word(event, 7);
+        if (comparison == 1) { return id > int(events.difficulty); }
+        if (comparison == 2) { return id == int(events.difficulty); }
+        if (comparison == 3) { return id < int(events.difficulty); }
+        return false;
+    }
+    if (condition >= 13 && condition <= 16)
+    {
+        bool present = false;
+        for (const auto& unit : events.units)
+        {
+            if (int(unit.id) != id) { continue; }
+            if (condition == 13 || condition == 15)
+            {
+                present = !(unit.status_flags & 0x40) || (unit.status_flags & 0x80);
+            }
+            else
+            {
+                present = !(unit.status_flags & 0x20) && (unit.status_flags & 0x80);
+            }
+            if (present) { break; }
+        }
+        return condition >= 15 ? !present : present;
+    }
     auto allied = std::find_if(events.units.begin(), events.units.end(), [&](const auto& u)
         {
             return !u.hostile() && int(u.id) == id;

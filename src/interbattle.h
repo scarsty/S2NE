@@ -38,7 +38,7 @@ public:
     // 4EA600 begins with screen title88. Four options use subsequent entries.
     static constexpr std::array<unsigned, 4> labels{ 89, 90, 91, 92 };
     static constexpr std::array<unsigned, 4> targets{ 0x410EEE, 0x410DC0, 0x41115D, 0x416333 };
-    static constexpr std::array<Rect, 4> rectangles{ { { 30, 70, 265, 335 }, { 280, 75, 480, 310 }, { 550, 55, 740, 375 }, { 35, 350, 140, 455 } } };
+    static constexpr std::array<Rect, 4> rectangles{ { { 226, 211, 370, 296 }, { 97, 277, 206, 366 }, { 421, 272, 584, 402 }, { 79, 419, 296, 479 } } };
     static Rect option_rectangle(unsigned index);
     struct InitializationTag
     {

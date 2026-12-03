@@ -175,7 +175,7 @@ auto Events::apply_action_record_status(std::span<uint8_t> runtime, const Action
     return s2ne::apply_action_status(runtime, action_status_input(action, target));
 }
 
-auto Events::try_action_records(const Unit& unit) const -> Result<std::vector<ActionRecord>>
+auto Events::try_action_records(const Unit& unit, bool include_scripted) const -> Result<std::vector<ActionRecord>>
 {
     ResourceReader reader(kinds_);
     if (!reader.extent(0, 34))
@@ -214,6 +214,7 @@ auto Events::try_action_records(const Unit& unit) const -> Result<std::vector<Ac
         {
             action.fields[n] = int(int8_t(kinds_.at(records + size_t(first + i) * 23 + n)));
         }
+        if (action.fields[0] == 41 && !include_scripted) { continue; }
         if (dos_rules || (imported_class_base_ && unit.appearance > imported_class_base_))
         {
             const int type = action.fields[0];
@@ -226,6 +227,21 @@ auto Events::try_action_records(const Unit& unit) const -> Result<std::vector<Ac
         result.push_back(action);
     }
     return Result<std::vector<ActionRecord>>::success(std::move(result));
+}
+
+auto Events::try_script_attack_animation(const Unit& unit) const -> Result<std::optional<unsigned>>
+{
+    auto actions = try_action_records(unit, true);
+    if (!actions) { return Result<std::optional<unsigned>>::failure(actions.error()); }
+    for (const auto& action : actions.value())
+    {
+        if (action.fields[0] == 41)
+        {
+            if (action.fields[10] < 0) { return Result<std::optional<unsigned>>::failure(make_error("Invalid scripted attack animation")); }
+            return Result<std::optional<unsigned>>::success(unsigned(action.fields[10]));
+        }
+    }
+    return Result<std::optional<unsigned>>::success(std::nullopt);
 }
 
 auto Events::action_records(const Unit& unit) const -> std::vector<ActionRecord>
@@ -994,6 +1010,31 @@ Events::Events(const std::filesystem::path& root, unsigned level)
 
 auto Events::try_load_stage(unsigned id) -> Result<bool>
 {
+    const auto manifest = root_ / "content.json";
+    if (id != 140 && std::filesystem::exists(manifest))
+    {
+        std::ifstream input(manifest);
+        const auto content = nlohmann::json::parse(input, nullptr, false);
+        if (!content.is_object()) { return Result<bool>::failure(make_error("Invalid content manifest")); }
+        if (content.contains("victory_script_statistic_increment"))
+        {
+            const auto& value = content.at("victory_script_statistic_increment");
+            if (!value.is_number_integer() || value < -128 || value > 127)
+            {
+                return Result<bool>::failure(make_error("Invalid victory script statistic increment"));
+            }
+            victory_script_statistic_increment = value.get<int>();
+        }
+        if (content.contains("available_stages"))
+        {
+            const auto& stages = content.at("available_stages");
+            if (!stages.is_array()) { return Result<bool>::failure(make_error("Invalid available stage list")); }
+            if (std::find(stages.begin(), stages.end(), id) == stages.end())
+            {
+                return Result<bool>::failure(make_error("Stage content unavailable: " + std::to_string(id)));
+            }
+        }
+    }
     if (is_fourth_stage(id)) { return Result<bool>::failure(make_error("Fourth-campaign roster and resource registration is not yet available")); }
     if (id > 400) { return Result<bool>::failure(make_error("Invalid campaign stage ID")); }
     if (json_stage_loaded_ && stage == id)

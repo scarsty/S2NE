@@ -263,7 +263,7 @@ auto read_bundle(const std::filesystem::path& root, unsigned kind, ResourceDomai
     }
     if (!found || ends != sizes)
     {
-        return fail("Missing resource ID/unindexed source tail");
+        return fail(("Missing resource ID/unindexed source tail: kind=" + std::to_string(kind) + " domain=" + std::to_string(unsigned(domain)) + " id=" + std::to_string(id)).c_str());
     }
     struct Extent
     {

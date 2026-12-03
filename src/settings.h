@@ -24,9 +24,11 @@ public:
         uint8_t simplified_chinese = 0;
         bool protagonist_class_tree = false;
         bool highlight_secrets = false, gameplay_assist = false;
+        bool prevent_friendly_fire = true;
         int screen_width = 768, screen_height = 480;
     };
     inline static bool highlight_secrets = false, gameplay_assist = false;
+    inline static bool prevent_friendly_fire = true;
     struct Event
     {
         unsigned type = 0;    // original 1/2 keyboard, 8/0x20 mouse

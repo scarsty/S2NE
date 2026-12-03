@@ -90,6 +90,8 @@ private:
     bool teleport_movement_{};
     std::vector<uint8_t> movement_;
     std::vector<Point> sealed_cells_;
+    std::vector<std::pair<Point, unsigned>> script_marker_cells_;
+    std::vector<unsigned> script_markers_;
     std::array<int, 12> config_{};
     unsigned turn_ = 1;
     bool hostile_side_ = false;
@@ -547,6 +549,9 @@ public:
     void set_skill_cursor(std::optional<Point> cell);
     static unsigned facing(Point from, Point to, unsigned current);
     bool step(std::vector<Events::Unit>& units, size_t index, Point to, bool allied_transit = false);
+    bool visited_script_marker(unsigned marker) const;
+    bool has_script_markers() const;
+    void clear_script_markers();
     // sub_408CB7 / sub_40A622: equal-height base arithmetic only; class/status/skill modifiers remain pending.
     static int ordinary_damage(int attack, int defense, int divisor, int minimum_roll);
     void seed(unsigned value);

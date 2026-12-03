@@ -249,6 +249,11 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
     for (unsigned i = 0; i < word(prg, m + 14); ++i)
     {
         size_t p = special + i * 6;
+        const unsigned marker = word(prg, p + 4) & 0xFFF;
+        if (marker)
+        {
+            result.script_marker_cells_.push_back({ { int(int16_t(word(prg, p))), int(int16_t(word(prg, p + 2))) }, marker });
+        }
         if (word(prg, p + 4) & 0x8000)
         {
             result.sealed_cells_.push_back({ int(int16_t(word(prg, p))), int(int16_t(word(prg, p + 2))) });
@@ -2607,6 +2612,7 @@ auto Battle::cancel(std::vector<Events::Unit>& units) -> void
     // 0x439E6D restores the saved position/AP when leaving a moved, uncommitted action.
     if (state_ == State::command && moved_ && !acted_ && selected_ >= 0)
     {
+        clear_script_markers();
         units.at(selected_) = before_move_;
         moved_ = false;
         build_routes(units);
@@ -3179,6 +3185,7 @@ auto Battle::activate(std::vector<Events::Unit>& units) -> bool
     }
     if (command_ == 0)
     {
+        if (effect_audio_) { effect_audio_(100, 0); }
         attack_menu_mask_ = 0;
         for (int i = 0; i < 8; ++i)
         {
@@ -3200,6 +3207,7 @@ auto Battle::activate(std::vector<Events::Unit>& units) -> bool
             return false;
         }
         state_ = State::movement;
+        if (effect_audio_) { effect_audio_(100, 0); }
         build_routes(units);
         message_ = "Choose a reachable destination; hover previews route, left click moves";
         return true;
@@ -3217,6 +3225,7 @@ auto Battle::activate(std::vector<Events::Unit>& units) -> bool
     }
     if (command_ == 3 || command_ == 4)
     {
+        if (effect_audio_) { effect_audio_(100, 0); }
         requested_command_ = command_;
         return true;
     }
@@ -3596,9 +3605,25 @@ auto Battle::step(std::vector<Events::Unit>& units, size_t index, Point to, bool
     u.direction = facing({ u.x, u.y }, to, u.direction);
     u.x = to.x;
     u.y = to.y;
+    for (const auto& [cell, marker] : script_marker_cells_)
+    {
+        if (cell == to && script_markers_.size() < 40
+            && std::find(script_markers_.begin(), script_markers_.end(), marker) == script_markers_.end())
+        {
+            script_markers_.push_back(marker);
+        }
+    }
     message_ = "Moved; action points " + std::to_string(u.action_points) + " (Enter: finish side)";
     return true;
 }
+
+auto Battle::visited_script_marker(unsigned marker) const -> bool
+{
+    return std::find(script_markers_.begin(), script_markers_.end(), marker) != script_markers_.end();
+}
+
+auto Battle::clear_script_markers() -> void { script_markers_.clear(); }
+auto Battle::has_script_markers() const -> bool { return !script_markers_.empty(); }
 
 auto Battle::ordinary_damage(int attack, int defense, int divisor, int minimum_roll) -> int
 {
@@ -5517,6 +5542,11 @@ auto Battle::advance_physical_exchange(std::vector<Events::Unit>& units) -> void
                 damage = step.damage;
             }
             const auto& soundRecord = step.reverse ? *step.context.counter : step.context.action;
+            if (step.consecutive && effect_audio_)
+            {
+                const int sound = step.damage > 0 ? original_action_pose_sound(soundRecord.fields) : 111;
+                if (sound > 0) { effect_audio_(unsigned(sound), 0); }
+            }
             physical_sound_ = int(hostile_resources_->action_impact_sound(units[actor], soundRecord));
             physical_feedback(units, actor, target, damage, damage == 0);
             if (movement_animation_enabled_ || !physical_exchange_ || physical_exchange_->death) { return; }
@@ -5856,6 +5886,7 @@ auto Battle::click(std::vector<Events::Unit>& units, Point p) -> bool
             if (!step(units, selected_, q, true))
             {
                 units[selected_] = saved;
+                clear_script_markers();
                 movement_poses_.clear();
                 return false;
             }
@@ -5899,6 +5930,7 @@ auto Battle::click(std::vector<Events::Unit>& units, Point p) -> bool
                 {
                     rollback_teleport();
                     actor = saved;
+                    clear_script_markers();
                     return false;
                 }
             }

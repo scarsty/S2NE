@@ -1081,6 +1081,7 @@ auto Skills::status_area_supported() const -> bool { return fissure29_supported(
 
 auto Skills::status_area_target(const Events::Unit& actor, const Events::Unit& target) const -> bool
 {
+    if (Settings::prevent_friendly_fire && (damage_supported() || drain_supported() || fissure29_supported()) && actor.hostile() == target.hostile()) { return false; }
     return status_area_supported() && (!damage_supported() || target.id != actor.id || target.appearance != actor.appearance) && (selected().raw[31] == 3 || selected().raw[31] == 0 || ((target.hostile() == actor.hostile()) == (selected().raw[31] == 1)));
 }
 

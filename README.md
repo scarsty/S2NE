@@ -60,7 +60,7 @@ Android Studio 工程位于 [s2ne-androidstudio](s2ne-androidstudio/README.md)�
 - 免除隐藏转职的专有物品要求，仍须满足原职业路线、能力及等级条件，隐藏职业名以浅蓝色区分；未启用时保留原物品限制。此功能不再作为扩展设定提供，旧配置中的 `HIDDEN_CLASSES` 不生效。若实际装备了对应物品，仍按原规则消耗。已用真实职业资源验证22条物品转职分支的可选、转职与消耗行为。
 - 连续升级合并为一次起点至终点的等级及属性变化展示，实际逐级成长与随机数顺序不变；未启用时保留逐级展示。
 
-发布脚本共用 [必需资源清单](tools/runtime-resources.txt)，包含道具／装备页面必需的 `ITEMHLSP.BIN`。打包前检查源码直接引用的资源是否列入清单、输入文件是否存在且非空，打包后复核 ZIP 根目录中的必需文件及大小；检查失败返回非零退出码。可单独运行 `tools\check-package-resources.ps1 -ResourceDirectory <资源目录> -Archive <发布包路径>` 复核发布包。
+发布脚本共用 [必需资源清单](tools/runtime-resources.txt)，包含道具／装备页面必需的 `ITEMHLSP.BIN`。打包前检查源码直接引用的资源是否列入清单、输入文件是否存在且非空，打包后执行7z完整性检查并复核根目录及dr资源的必需文件和大小；排除个人SAVE，检查失败返回非零退出码。可单独运行 `tools\check-package-resources.ps1 -ResourceDirectory <资源目录> -Archive <发布包路径>` 复核发布包。
 
 支持中文及其他 Unicode 安装／资源目录。文件系统操作保留原生路径，SDL文件接口、
 路径缓存及诊断统一使用UTF-8；`--stdio`的资源、存档与读档路径参数也按UTF-8解析。
@@ -209,7 +209,7 @@ CMake 兼容构建也默认不向资源根目录发布；仅显式配置 `-DS2NE
 
 原生 Release 构建完成后仅同步一份 `S2NE.exe` 到资源根目录，使用 `SkipUnchangedFiles`，不打包、不复制运行库；Debug 构建绝不执行此同步。完整运行库发布仍由用户显式使用 `/p:PublishGameRuntime=true` 或资源根目录 `publish-release.bat` 完成，避免把 Debug 程序错误放入游戏目录。完整打包还包括外部 `texture.zip`、`chinese.ttf` 和 `cc` 词典；`texture1`只用于生成该 ZIP，不作为运行时标准目录。
 
-发布现由用户手动执行资源根目录 `publish-release.bat`，同步调用现有发布流程；结束直接退出，不暂停或另开终端，失败返回非零码。`publish-release.bat -SkipBuild`只同步并重打包。后续日常修改仅构建验证，不主动发布。工具维护清单见[tools/README](tools/README.md)。
+发布由用户手动执行资源根目录 `publish-release.bat`：复制JSON后直接调用7z命令行打包并执行`7z t`校验，不调用PowerShell、不构建程序。文件名使用系统日期后缀，结束直接退出，不暂停或另开终端，失败返回非零码。后续日常修改仅构建验证，不主动发布。工具维护清单见[tools/README](tools/README.md)。
 
 ### JSONL实操接口
 
@@ -293,7 +293,9 @@ python .\tools\play-stdio.py .\out\manual-session .\out\growth-check\legal\eligi
 
 剧情选择页观察包含`dialogue`原提示与`choices`全部原选项（Big5字节、零基`index`）；`{"cmd":"story_choose","index":1}`通过原选择／确认入口提交第二项，非法下标拒绝。任意剧情对白、选择及经验／习得／升级响应页均可提前打断`await_state`，返回实际部分状态和未满足的原后置条件；控制器须优先处理该响应页，不重放上一动作或继续盲等战斗反馈。`experience`模态包含`experience_award`，使用`growth_confirm`确认后进入原习得／升级／事务续接。流程脚本会在终端输出对白、选项与经验奖励；这些提示不是强制跳过动画或自动改变游戏剧情。
 
-运行 `powershell -NoProfile -ExecutionPolicy Bypass -File S2NE\tools\package-game.ps1` 可在资源根目录生成 `S2NE-game-win64.zip`。解压后使用 `run-game.cmd` 启动；需要 Windows x64 及 Microsoft Visual C++ x64 运行库。包中仅保留运行依赖与当前使用资源，不含个人存档、源码或验证产物。
+运行资源根目录 `publish-release.bat` 可直接使用7z生成带系统日期的发布包（如 `S2NE-game-win64-2026-12-03.7z`），无需PowerShell；`S2NE\script\publish-release.bat`同样带日期后缀。解压后使用 `S2NE.exe` 启动；需要 Windows x64 及 Microsoft Visual C++ x64 运行库。包中包含dr内容目录，不含个人存档、源码或转换报告。运行时纹理包仍可使用texture.zip，不受发布包格式影响。
+
+标题的“复仇魔神／北方密使”仅切换内容目录，随后使用“开始游戏”或“读取存档”；两套存档隔离。DR目前仍为部分战役试玩，不代表所有后续关卡和技能已完成转换。
 
 ### 单 DAT／单 PRG 资源格式
 

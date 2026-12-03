@@ -672,9 +672,25 @@ auto Campaign::animation_sequence_length(unsigned appearance, unsigned sequence)
 auto Campaign::try_protagonist_at_exit(const Events& events) const -> s2ne::Result<bool>
 {
     unsigned id = events.flags[40] ? 1 : 11;
+    const auto manifest = root_ / "content.json";
+    if (std::filesystem::exists(manifest))
+    {
+        std::ifstream input(manifest);
+        const auto content = nlohmann::json::parse(input, nullptr, false);
+        if (!content.is_object()) { return Result<bool>::failure(make_error("Invalid content manifest")); }
+        if (content.contains("protagonist_id"))
+        {
+            const auto& value = content.at("protagonist_id");
+            if (!value.is_number_unsigned() || value.get<uint64_t>() < 1 || value.get<uint64_t>() > 65535)
+            {
+                return Result<bool>::failure(make_error("Invalid content protagonist identity"));
+            }
+            id = value.get<unsigned>();
+        }
+    }
     auto role = std::find_if(events.units.begin(), events.units.end(), [&](const auto& u)
         {
-            return s2ne::Result<bool>::success(!u.hostile() && u.id == id && living(u));
+            return !u.hostile() && u.id == id && living(u);
         });
     if (role == events.units.end())
     {

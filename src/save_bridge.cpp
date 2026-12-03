@@ -2,6 +2,33 @@
 
 namespace s2ne
 {
+auto SaveBridge::try_script_inventory(const Events& events, Save::State& state, size_t event) -> Result<bool>
+{
+    if (event >= events.event_count() || events.type(event) != 21 || events.condition(event) > 4)
+    {
+        return Result<bool>::failure(make_error("Invalid shared inventory script operation"));
+    }
+    const int item = events.event_word(event, 5);
+    const unsigned mode = events.condition(event);
+    if (mode == 4)
+    {
+        const auto amount = uint32_t(item);
+        const auto balance = get(state.groups[0].metadata, 0, 4);
+        put(state.groups[0].metadata, 0, amount < balance ? balance - amount : 0, 4);
+        return Result<bool>::success(true);
+    }
+    auto& inventory = state.groups[mode == 2 ? 1 : 0].inventory;
+    if (item < 1 || size_t(item) > inventory.size())
+    {
+        return Result<bool>::failure(make_error("Invalid shared inventory script item"));
+    }
+    auto& count = inventory[size_t(item - 1)];
+    if (mode == 3) { return Result<bool>::success(count == 0); }
+    if (!count) { return Result<bool>::success(false); }
+    if (mode == 0) { --count; }
+    return Result<bool>::success(true);
+}
+
 auto SaveBridge::try_transfer_carried_item(Events& events, Save::State& state, size_t event) -> Result<bool>
 {
     if (event >= events.event_count() || events.type(event) != 18 || events.condition(event) != 0)
@@ -503,6 +530,8 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
         }
     }
     events.flags = raw.flags_4f7d10;
+    events.script_statistics = raw.script_statistics;
+    events.victory_media = raw.victory_media;
     events.script_route = int32_t(get(raw.globals_4f7cd0, 0x10, 4));
     events.campaign_currencies = std::array<int32_t, 2>{ int32_t(get(raw.stage_4fb478, 0, 4)), int32_t(get(raw.stage_4fb478, 4, 4)) };
     events.ending_statistics = std::array<int32_t, 5>{ int32_t(get(raw.stage_4fb478, 8, 4)), int32_t(int8_t(raw.globals_4f7cd0[28])), int32_t(get(raw.stage_4fb478, 0, 4)), int32_t(get(raw.stage_4fb478, 4, 4)), int32_t(get(raw.groups[0].metadata, 8, 4)) };
@@ -638,6 +667,8 @@ auto SaveBridge::try_capture(const Events& events, unsigned turn, std::pair<int,
         }
     }
     result.flags_4f7d10 = events.flags;
+    result.script_statistics = events.script_statistics;
+    result.victory_media = events.victory_media;
     result.event_states.clear();
     if (result.battle_context()) { result.event_states = events.save_event_states(); }
     if (!events.json_stage_loaded_ && result.event_states.size() != baseline->event_states.size())

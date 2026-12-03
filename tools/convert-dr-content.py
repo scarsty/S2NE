@@ -1,12 +1,13 @@
 """Compile exported DR data to standard NE files, without a DR runtime loader.
 
-This diagnostic conversion does not certify campaign or skill compatibility.
-The report records remaining semantic gaps; it must not enable a playable menu.
+The opening and first battle are a playtest, not campaign or skill certification.
+The report records remaining semantic gaps.
 """
 import argparse
 import importlib.util
 import json
 import shutil
+import subprocess
 from pathlib import Path
 import struct
 
@@ -35,7 +36,38 @@ def table(records):
 def text(value):
     if isinstance(value, dict):
         return bytes(value["bytes"]) + b"\0"
-    return value.encode("big5") + b"\0"
+    return value.encode("cp950") + b"\0"
+
+
+def item_icons(ne_cel, palette, source, records):
+    source_palette = (source / "SUPER2.PAL").read_bytes()
+    source_cel = (source / "SUPER2.CEL").read_bytes()
+    source_group = number(source_palette, 774 + 2 * 8) - 58
+    group = number(palette, 816) - 57
+
+    def sprites(data, base):
+        result = []
+        count = number(data, base, 2)
+        for index in range(count):
+            offset, size = struct.unpack_from("<II", data, base + 2 + index * 8)
+            if offset < 2 + count * 8 or base + offset + size > len(data):
+                raise ValueError("Invalid item sprite extent")
+            result.append(data[base + offset:base + offset + size])
+        return result
+
+    output = sprites(ne_cel, group)
+    imported = sprites(source_cel, source_group)
+    for record in records:
+        # DR 28FA0/601AB: CEL(item + 0x1CF - 0x8A); NE uses item + 0x1EC - 142.
+        index = record["id"] + 0x1EC - 142
+        while len(output) <= index:
+            output.append(b"\0\0\0\0\0")
+        output[index] = imported[record["source_id"] + 0x1CF - 0x8A]
+    packed = table(output)
+    put(palette, 816, len(ne_cel) + 57)
+    put(palette, 820, len(packed) + 57)
+    ne_cel.extend(packed)
+    put(ne_cel, 0, len(ne_cel) - 28)
 
 
 def script(events):
@@ -172,7 +204,228 @@ def read_growth(source):
     return {"class_count": count, "level_count": 10, "records": records}
 
 
-def convert(ne, exported, output, source=None):
+def read_script_configuration(source):
+    palette = (source / "SUPER2.PAL").read_bytes()
+    binary = (source / "SUPER2.BIN").read_bytes()
+    cel_count = number(palette, 768, 2) - 56
+    at = 774 + (cel_count + 15) * 8
+    offset, size = number(palette, at) - 26, number(palette, at + 4) - 26
+    if offset < 0 or size < 2 or offset + size > len(binary):
+        raise ValueError("Invalid DR configuration extent")
+    data = binary[offset:offset + size]
+    cursor = 2 + number(data, 0, 2) * 3
+    cursor += 2 + number(data, cursor, 2)
+    cursor += 2
+    return data[cursor:]
+
+
+def read_script_statistics(source):
+    return list(struct.unpack_from("<6b", read_script_configuration(source), 0x53))
+
+
+def merge_script_sounds(source, existing):
+    palette = (source / "SUPER2.PAL").read_bytes()
+    binary = (source / "SUPER2.BIN").read_bytes()
+    cels = number(palette, 768, 2) - 56
+    entry = 774 + (cels + 5) * 8
+    offset, size = number(palette, entry) - 16, number(palette, entry + 4) - 16
+    if offset < 0 or size < 2 or offset + size > len(binary):
+        raise ValueError("Invalid DR sound table extent")
+    sounds = binary[offset:offset + size]
+    count, total = number(sounds, 0, 2), number(existing, 0, 2)
+    if count != 150 or total != 245:
+        raise ValueError("Unexpected DR/NE sound count")
+    result = bytearray(2 + total * 8)
+    put(result, 0, total, 2)
+    for index in range(total):
+        table = sounds if index < count else existing
+        start, length = number(table, 2 + index * 8), number(table, 6 + index * 8)
+        if start < 2 + number(table, 0, 2) * 8 or not length or start + length > len(table):
+            raise ValueError("Invalid campaign sound extent")
+        content = table[start:start + length]
+        if index < count:
+            padding = b"\0" if length & 1 else b""
+            content = (b"RIFF" + struct.pack("<I", 36 + length + len(padding)) + b"WAVEfmt "
+                       + struct.pack("<IHHIIHH", 16, 1, 1, 11000, 11000, 1, 8)
+                       + b"data" + struct.pack("<I", length) + content + padding)
+        put(result, 2 + index * 8, len(result))
+        put(result, 6 + index * 8, len(content))
+        result.extend(content)
+    return result
+
+
+def opening_resources(source):
+    palette = (source / "SUPER2.PAL").read_bytes()
+    cel_count = number(palette, 768, 2) - 56
+    bin_count = number(palette, 770, 2) - 11
+
+    def entry(image, index, bias):
+        at = 774 + index * 8
+        offset, size = number(palette, at) - bias, number(palette, at + 4) - bias
+        if offset < 0 or size < 0 or offset + size > len(image):
+            raise ValueError("Invalid DR opening resource extent")
+        return image[offset:offset + size]
+
+    binary = (source / "SUPER2.BIN").read_bytes()
+    dat = (source / "SUPER2.DAT").read_bytes()
+    strings = entry(binary, cel_count + 14, 25)
+    if number(strings, 0, 2) < 4:
+        raise ValueError("Missing DR opening subtitle pages")
+    for index in range(4):
+        offset, size = number(strings, 4 + index * 6), number(strings, 8 + index * 6, 2)
+        if not size or offset + size > len(strings) or strings[offset + size - 1] != 0:
+            raise ValueError("Invalid DR subtitle extent")
+    movies = {24: entry(dat, cel_count + bin_count + 10, 18),
+              25: entry(dat, cel_count + bin_count + 11, 19)}
+    pictures = {26 + index: entry(dat, cel_count + bin_count + 30 + index, 38 + index)
+                for index in range(4)}
+    return strings, movies | pictures
+
+
+def flag_event(kind, condition, flag, operands=(), lines=None):
+    return {"type": kind, "condition": condition, "branch_flag": flag, "completion_flag": 0,
+            "raw_operands": {f"offset_{5 + i * 2}": value for i, value in enumerate(operands)},
+            "lines": lines or []}
+
+
+def export_briefing_backgrounds(source, output, stages, images):
+    palette = (source / "SUPER2.PAL").read_bytes()
+    cels = number(palette, 768, 2) - 56
+    bins = number(palette, 770, 2) - 11
+
+    def entry(filename, index, bias):
+        data = (source / filename).read_bytes()
+        at = 774 + index * 8
+        offset, size = number(palette, at) - bias, number(palette, at + 4) - bias
+        if offset < 0 or size < 0 or offset + size > len(data):
+            raise ValueError("Invalid DR world resource extent")
+        return data[offset:offset + size]
+
+    towns = entry("SUPER2.BIN", cels + 3, 14)
+    graphics = entry("SUPER2.DAT", cels + bins + 25, 33)
+    offset, length = number(graphics, 2), number(graphics, 6)
+    width, height, rgba = images.decode(graphics[offset:offset + length], palette,
+                                        typed=True, raw_zero_transparent=False)
+    if width < 640 or height < 480:
+        raise ValueError("DR world image is smaller than the briefing viewport")
+    destination = output / "texture" / "briefing"
+    destination.mkdir(parents=True, exist_ok=True)
+    for ident in stages:
+        if ident > 100 or not stages[ident]["briefing"] or stages[ident]["briefing"] == "1234":
+            continue
+        if ident < 1 or ident > number(towns, 0, 2):
+            raise ValueError("Missing DR world location")
+        at = 2 + (ident - 1) * 15
+        x = min(max(number(towns, at + 6, 2) - 320, 0), width - 640)
+        y = min(max(number(towns, at + 8, 2) - 240, 0), height - 480)
+        crop = b"".join(rgba[((y + row) * width + x) * 4:((y + row) * width + x + 640) * 4]
+                        for row in range(480))
+        (destination / f"{ident}.png").write_bytes(images.png(640, 480, crop))
+
+
+def opening_stage(stage):
+    for unit in stage["units"]:
+        unit["source_record"][45] = 1
+        unit["source_record"][46] = 0
+    for event in stage["events"]:
+        if event["source"]["type"] in (16, 17):
+            flag, *roles = event["source"]["operands"]
+            event.update(flag_event(6, 2 if event["source"]["type"] == 16 else 3,
+                                    flag, roles, event["lines"]))
+    return stage
+
+
+def campaign_stage(stage, item_base=0):
+    for event in stage["events"]:
+        kind = event["source"]["type"]
+        flag, subject, value, _ = event["source"]["operands"]
+        completion = event["completion_flag"]
+        if kind == 10:
+            event.update(flag_event(5, 0, flag, lines=event["lines"]))
+        elif kind in (11, 12):
+            event.update(flag_event(5, kind - 10, flag, lines=event["lines"]))
+        elif kind in (13, 14):
+            event.update(flag_event(5, kind - 10, flag, lines=event["lines"]))
+        elif kind in (22, 23) and subject in (1, 2):
+            condition = 13 + (kind - 22) * 2 + subject - 1
+            event.update(flag_event(11, condition, flag, (value,), event["lines"]))
+        elif kind == 15:
+            event.update(flag_event(9, 6, flag, (subject,), event["lines"]))
+        elif kind == 28 and subject == 1 and value == 7:
+            event.update(flag_event(13, 4, flag, (30,), event["lines"]))
+        elif kind == 28 and subject == 1 and value in (8, 9, 10):
+            event.update(flag_event(13, 4, flag, (31 + value - 8,), event["lines"]))
+        elif kind == 34 and subject in (9, 10):
+            event.update(flag_event(13, 3, flag,
+                                    (34 + subject - 9, value, event["source"]["operands"][3]), event["lines"]))
+        elif kind == 33 and subject in (1, 2):
+            event.update(flag_event(13, subject, flag, (value,), event["lines"]))
+        elif kind == 29:
+            event.update(flag_event(12, 30, flag, event["source"]["operands"][1:], event["lines"]))
+        elif kind == 28 and subject == 2 and value in (5, 6, 8):
+            event.update(flag_event(13, 5, flag, ({5: 36, 6: 37, 8: 31}[value],), event["lines"]))
+        elif kind == 35 and subject in (5, 8, 22):
+            event.update(flag_event(13, 6, flag,
+                                    ({5: 41, 8: 38, 22: 39}[subject], value, event["source"]["operands"][3]), event["lines"]))
+        elif kind in (16, 17):
+            event.update(flag_event(6, 2 if kind == 16 else 3,
+                                    flag, event["source"]["operands"][1:], event["lines"]))
+        elif kind == 4 and flag in (2, 3, 4):
+            event.update(flag_event(3, {2: 2, 3: 5, 4: 6}[flag], subject, (value,), event["lines"]))
+        elif kind == 5:
+            event.update(flag_event(17, 0, flag, (subject, value), event["lines"]))
+        elif kind == 19 and value == 1:
+            event.update(flag_event(12, 31, flag, (subject,), event["lines"]))
+        elif kind == 19 and value == 12:
+            event.update(flag_event(12, 32, flag, (subject, event["source"]["operands"][3]), event["lines"]))
+        elif kind == 19 and value == 11:
+            event.update(flag_event(12, 33, flag, (subject,), event["lines"]))
+        elif kind == 19 and value in (10, 16):
+            condition = 22 if value == 10 else 25
+            event.update(flag_event(12, condition, flag,
+                                    (subject, 0, event["source"]["operands"][3]), event["lines"]))
+        elif kind == 19 and value == 9:
+            event.update(flag_event(12, 29, flag, (subject,), event["lines"]))
+        elif kind == 31 and flag in (1, 2, 3, 4):
+            # DR 6E673: mode, then up to three flag operands; NE9 uses an explicit gate.
+            operands = event["source"]["operands"][1:]
+            gate = next((operand for operand in operands if 1 <= operand <= 60), None)
+            if gate is None:
+                raise ValueError("Combined flag event has no valid operand")
+            condition = flag if flag <= 2 else flag + 4
+            event.update(flag_event(9, condition, gate if flag <= 2 else 0,
+                                    operands, event["lines"]))
+        elif kind == 24:
+            event.update(flag_event(9, 5, flag, event["source"]["operands"][1:], event["lines"]))
+        elif kind == 25 and subject == 5:
+            event.update(flag_event(11, 9, flag, (value,), event["lines"]))
+        elif kind == 25 and subject == 6:
+            event.update(flag_event(21, 4, flag, (value,), event["lines"]))
+        elif kind == 21:
+            event.update(flag_event(21, 0, flag, (subject + item_base,), event["lines"]))
+        elif kind == 25 and subject in (1, 3, 7):
+            condition = {1: 1, 3: 2, 7: 3}[subject]
+            event.update(flag_event(21, condition, flag,
+                                    (event["source"]["operands"][3] + item_base,), event["lines"]))
+        elif kind == 25 and subject in (2, 4, 8):
+            condition = {2: 18, 4: 19, 8: 20}[subject]
+            event.update(flag_event(11, condition, flag,
+                                    (value, event["source"]["operands"][3] + item_base), event["lines"]))
+        elif kind == 26:
+            event.update(flag_event(19, 0, flag, lines=event["lines"]))
+        elif kind == 27 and subject in (1, 2, 3, 4, 5):
+            condition = {1: 0, 2: 9, 3: 3, 4: 10, 5: 4}[subject]
+            event.update(flag_event(8, condition, flag,
+                                    event["source"]["operands"][2:], event["lines"]))
+        elif kind == 32 and value in (1, 2, 3):
+            event.update(flag_event(11, 17, flag, (subject, value), event["lines"]))
+        elif kind == 30 and 1 <= subject <= 6:
+            event.update(flag_event(20, 0, flag, (subject, value), event["lines"]))
+        event["completion_flag"] = completion
+    return stage
+
+
+def convert(ne, exported, output, source=None, ffmpeg=None):
     if output.exists():
         raise ValueError("Output must be a new directory; existing content is never overwritten")
     load = lambda name: json.loads((exported / name).read_text(encoding="utf-8"))
@@ -182,18 +435,100 @@ def convert(ne, exported, output, source=None):
     if source is None:
         raise ValueError("Original DR --source is required for growth and promotion conversion")
     growth = read_growth(source)
+    subtitles, opening_dat = opening_resources(source)
+    story101 = opening_stage(load("stage-101.json"))
+    story102 = opening_stage(load("stage-102.json"))
+    story102["events"].append(flag_event(13, 3, 13, (29, 4, 4)))
+    intro = dict(story101)
+    intro["source_header"] = list(story101["source_header"])
+    intro["source_header"][12] = 101
+    intro["briefing"] = ""
+    intro["events"] = [flag_event(13, 4, 1, (24,)), flag_event(13, 4, 1, (25,))]
+    intro["events"] += [flag_event(13, 3, 1, (26 + i, i + 1, 2)) for i in range(3)]
+    converted_stages = {1: stage, 101: story101, 102: story102, 103: intro}
+    pending_stages = {}
+    for ident in range(2, 101):
+        candidate = campaign_stage(load(f"stage-{ident}.json"), load("items.json")["base_item_count"])
+        missing = [event["source"] for event in candidate["events"] if "type" not in event]
+        if missing:
+            pending_stages[ident] = missing
+        else:
+            script(candidate["events"])
+            converted_stages[ident] = candidate
+    # DR's next-stage roster changes these first-battle NPCs to player control.
+    # NE retains army records, so publish the change through ordinary 12/22 events.
+    joined = []
+    first_roles = {unit["id"]: unit for unit in stage["units"] if unit["id"]}
+    for unit in converted_stages[78]["units"]:
+        prior = first_roles.get(unit["id"])
+        if prior and prior["behavior"] == 4 and unit["behavior"] == 0:
+            joined.append(flag_event(12, 22, 19, (unit["id"],)))
+    converted_stages[78]["events"][2:2] = joined
+    source_palette = (source / "SUPER2.PAL").read_bytes()
+    source_dat = (source / "SUPER2.DAT").read_bytes()
+    source_cels = number(source_palette, 768, 2) - 56
+    source_bins = number(source_palette, 770, 2) - 11
+    movie_entry = 774 + (source_cels + source_bins + 14) * 8
+    movie_offset = number(source_palette, movie_entry) - 22
+    movie_size = number(source_palette, movie_entry + 4) - 22
+    if movie_offset < 0 or movie_size < 128 or movie_offset + movie_size > len(source_dat):
+        raise ValueError("Invalid DR stage-78 movie extent")
+    opening_dat[30] = source_dat[movie_offset:movie_offset + movie_size]
+    for movie, target in ((5, 36), (6, 37)):
+        ident = movie + 8
+        entry = 774 + (source_cels + source_bins + ident - 1) * 8
+        offset = number(source_palette, entry) - ident - 7
+        size = number(source_palette, entry + 4) - ident - 7
+        if offset < 0 or size < 128 or offset + size > len(source_dat):
+            raise ValueError("Invalid DR deferred movie extent")
+        opening_dat[target] = source_dat[offset:offset + size]
+    for movie in (8, 9, 10):
+        ident = movie + 8
+        entry = 774 + (source_cels + source_bins + ident - 1) * 8
+        offset = number(source_palette, entry) - (ident + 7)
+        size = number(source_palette, entry + 4) - (ident + 7)
+        if offset < 0 or size < 128 or offset + size > len(source_dat):
+            raise ValueError(f"Invalid DR campaign movie {movie} extent")
+        content = source_dat[offset:offset + size]
+        if number(content, 4, 2) - 0x923 not in (0xAF11, 0xAF12):
+            raise ValueError(f"Invalid DR campaign movie {movie} header")
+        opening_dat[31 + movie - 8] = content
+    for picture in (5, 6, 7, 8, 9, 10, 22):
+        ident = picture + 30
+        entry = 774 + (source_cels + source_bins + ident - 1) * 8
+        offset = number(source_palette, entry) - (ident + 7)
+        size = number(source_palette, entry + 4) - (ident + 7)
+        if offset < 0 or size < 897 or offset + size > len(source_dat):
+            raise ValueError(f"Invalid DR campaign picture {picture} extent")
+        content = source_dat[offset:offset + size]
+        if content[:4] != b"\x0a\x05\x01\x08" or content[-769] != 12:
+            raise ValueError(f"Invalid DR campaign picture {picture} header/palette")
+        target = {5: 21, 6: 22, 7: 23, 8: 38, 9: 34, 10: 35, 22: 39}[picture]
+        opening_dat[target] = content
+    opening_dat[41] = b"S2NESL01" + struct.pack("<7H", 3, 21, 500, 22, 500, 23, 0)
     palette = bytearray((ne / "SUPERSP.PAL").read_bytes())
     binary = bytearray((ne / "SUPERSP.BIN").read_bytes())
     start = number(palette, 848) - 11
     length = number(palette, 852) - 11
     stages = bytearray(binary[start:start + length])
-    header, data = stage_record(stage, class_base)
-    put(header, 0, len(stages))
-    stages[2:32] = header
-    stages.extend(data)
+    for ident, converted_stage in converted_stages.items():
+        header, data = stage_record(converted_stage, class_base)
+        put(header, 0, len(stages))
+        stages[2 + (ident - 1) * 30:2 + ident * 30] = header
+        stages.extend(data)
     put(palette, 848, len(binary) + 11)
     put(palette, 852, len(stages) + 11)
     binary.extend(stages)
+    put(palette, 864, len(binary) + 13)
+    put(palette, 868, len(subtitles) + 13)
+    binary.extend(subtitles)
+    sound_entry = 848 + 16 * 8
+    sound_offset = number(palette, sound_entry) - 27
+    sound_size = number(palette, sound_entry + 4) - 27
+    sounds = merge_script_sounds(source, binary[sound_offset:sound_offset + sound_size])
+    put(palette, sound_entry, len(binary) + 27)
+    put(palette, sound_entry + 4, len(sounds) + 27)
+    binary.extend(sounds)
     # Merge glyphs offline so NE UI text remains available alongside DR dialogue.
     index_at = number(palette, 848 + 10 * 8) - 21
     glyph_at = number(palette, 848 + 12 * 8) - 23
@@ -219,6 +554,18 @@ def convert(ne, exported, output, source=None):
         binary.extend(content)
     cel = bytearray((ne / "SUPERSP.CEL").read_bytes())
     portraits = (exported / "portraits.bin").read_bytes()
+    original_group = number(palette, 824) - 58
+    original_count = number(cel, original_group, 2)
+    portrait_count = number(portraits, 0, 2)
+    portrait_records = []
+    for index in range(max(original_count, portrait_count)):
+        archive, group = (portraits, 0) if index < portrait_count else (cel, original_group)
+        entry = group + 2 + index * 8
+        offset, length = number(archive, entry), number(archive, entry + 4)
+        if group + offset + length > len(archive):
+            raise ValueError("Invalid portrait extent")
+        portrait_records.append(archive[group + offset:group + offset + length])
+    portraits = table(portrait_records)
     put(palette, 824, len(cel) + 58)
     put(palette, 828, len(portraits) + 58)
     cel.extend(portraits)
@@ -237,7 +584,10 @@ def convert(ne, exported, output, source=None):
         first = len(action_data) // 23
         for action in actions[entry["action_start"]:entry["action_start"] + entry["action_count"]]:
             record = bytes(action["ne_record"])
-            if record[0] in (2, 3):
+            if record[0] == 3:
+                continue
+            if record[0] == 2:
+                action_data.extend(bytes([41]) + record[1:])
                 continue
             # DR's generic physical attack becomes the ordinary NE weapon variants.
             types = range(1, 8) if record[0] in (1, 4) else (record[0],)
@@ -287,6 +637,7 @@ def convert(ne, exported, output, source=None):
     for entry in item_json["records"]:
         items.extend(bytes(entry["ne_record"]))
     put(items, 0, item_count + len(item_json["records"]), 2)
+    item_icons(cel, palette, source, item_json["records"])
 
     map_pal = (exported / "map-resources.pal").read_bytes()
     map_prg = (exported / "map-resources.prg").read_bytes()
@@ -335,7 +686,7 @@ def convert(ne, exported, output, source=None):
         for i in range(entries):
             offset = number(palette, directory + i * 8) - bias - i
             size = number(palette, directory + i * 8 + 4) - bias - i
-            entry = movement if i == 5 else original[offset:offset + size]
+            entry = movement if i == 5 else opening_dat.get(i + 1, original[offset:offset + size])
             dat_spans.append((len(dat_source), len(entry)))
             dat_source.extend(entry)
         put(dat_source, 0, len(dat_source) - 28)
@@ -352,27 +703,57 @@ def convert(ne, exported, output, source=None):
                "ITEMSP.BIN": items, "SUPERSP.PRG": packed, "SUPERSP.DAT": dat, "SUPERSP.CEL": cel}
     report = {"stage": 1, "units": len(stage["units"]), "events": len(stage["events"]),
               "runtime_ready": False, "format": "NE standard binary",
+              "converted_stages": sorted(converted_stages),
+              "pending_stage_events": pending_stages,
+              "unconverted_stages_blocked": True,
+              "continuation": {"first_battle_next": 78, "movie": 30, "routes": [2, 12],
+                               "unavailable_routes": [ident for ident in (2, 12) if ident not in converted_stages]},
               "blockers": ["Skill bits require semantic conversion",
                            "DR victory/defeat and next-stage semantics are not certified",
                            "Map tiles and unit sprites still include DR images",
-                           "Opening and full campaign resources are not yet assembled"]}
+                           "Unmapped events remain in pending_stage_events; those stages are not published"],
+              "opening": {"entry_stage": 103, "movies": [24, 25], "subtitle_pages": 4,
+                          "story_stages": [101, 102], "first_battle": 1}}
     if growth:
         report["growth_source"] = {"classes": growth["class_count"], "levels": 10,
                                    "layout": "10 x 18-byte level increments, then 50-byte baseline per class",
                                    "converted_to_ne_formula": True,
                                    "policy": "NE deterministic formula: rounded ten-level mean per attribute; not DR-exact"}
     output.mkdir(parents=True)
+    if ffmpeg is None:
+        ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise ValueError("ffmpeg is required to convert the DR CD audio tracks")
+    music_output = output / "MP3"
+    music_output.mkdir()
+    for track in range(2, 16):
+        audio = source / "CD" / f"Track{track:02}.ogg"
+        subprocess.run([str(ffmpeg), "-nostdin", "-v", "error", "-i", str(audio),
+                        "-codec:a", "libmp3lame", "-q:a", "2",
+                        str(music_output / f"SUPERSP_A{track:02}.mp3")], check=True)
+    report["music"] = {"tracks": 14, "source": "CD/Track02.ogg..Track15.ogg",
+                       "mapping": "DR CD id + first audio track; NE primary A02..A15"}
     inventory_output = output / "inventory"
     inventory_output.mkdir()
-    (inventory_output / "stage-1.json").write_text(json.dumps([unit["runtime_inventory"] for unit in stage["units"]]) + "\n", encoding="utf-8")
+    for ident, converted_stage in converted_stages.items():
+        (inventory_output / f"stage-{ident}.json").write_text(json.dumps([unit["runtime_inventory"] for unit in converted_stage["units"]]) + "\n", encoding="utf-8")
     for name, content in outputs.items():
         (output / name).write_bytes(content)
     portrait_output = output / "texture" / "portraits"
     portrait_output.mkdir(parents=True)
     for png in (exported / "portraits").glob("*.png"):
         shutil.copyfile(png, portrait_output / png.name)
+    image_spec = importlib.util.spec_from_file_location("resource_images", Path(__file__).with_name("export-resource-images.py"))
+    images = importlib.util.module_from_spec(image_spec)
+    image_spec.loader.exec_module(images)
+    export_briefing_backgrounds(source, output, converted_stages, images)
+    picture_output = output / "texture" / "ending"
+    picture_output.mkdir()
+    for ident in (21, 22, 23, *range(26, 30), 34, 35, 38, 39):
+        width, height, rgba = images.decode_pcx(opening_dat[ident], palette, True)
+        (picture_output / f"{ident}.png").write_bytes(images.png(width, height, rgba))
     (output / "conversion-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    (output / "content.json").write_text(json.dumps({"entry_stage": 1, "name": "DR", "scope": "first-battle playtest"}) + "\n", encoding="utf-8")
+    (output / "content.json").write_text(json.dumps({"script_statistics": read_script_statistics(source), "victory_script_statistic_increment": struct.unpack_from("<b", read_script_configuration(source), 0x59)[0], "entry_stage": 103, "protagonist_id": 1, "fresh_stages": [1], "available_stages": sorted(converted_stages), "name": "DR", "scope": "partial campaign playtest"}) + "\n", encoding="utf-8")
     if growth:
         (output / "growth-source.json").write_text(json.dumps(growth, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report))
@@ -384,5 +765,6 @@ if __name__ == "__main__":
     parser.add_argument("--exported", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--source", type=Path, help="Original DR files for checked growth extraction")
+    parser.add_argument("--ffmpeg", type=Path, help="ffmpeg executable for CD audio conversion")
     args = parser.parse_args()
-    convert(args.ne.resolve(), args.exported.resolve(), args.output.resolve(), args.source.resolve() if args.source else None)
+    convert(args.ne.resolve(), args.exported.resolve(), args.output.resolve(), args.source.resolve() if args.source else None, args.ffmpeg)

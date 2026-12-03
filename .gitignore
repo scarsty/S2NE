@@ -10,9 +10,8 @@
 *.id2
 *.nam
 *.til
-/tests/
+/tests/*
 tools/__pycache__
-!tests/content_binary_test.cpp
 *.sf2
 analysis
 *.png

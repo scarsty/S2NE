@@ -45,6 +45,8 @@ public:
         std::array<uint8_t, 28> stage_4fb478{};
         std::array<Group, 2> groups;
         std::vector<uint16_t> event_states;
+        std::optional<std::array<int32_t, 6>> script_statistics;
+        std::optional<std::array<uint16_t, 4>> victory_media;
         bool battle_context() const;
     };
 

@@ -13,6 +13,11 @@ class ScrollText
     int top_{ 478 }, visible_{ 2 }, source_{}, remaining_{};
     std::array<uint8_t, 3> ink_{};
     bool done_{};
+    std::vector<std::vector<uint8_t>> previews_;
+    std::vector<unsigned> preview_delays_;
+    size_t preview_{};
+    unsigned preview_elapsed_{};
+    bool preview_presented_{};
 
 public:
     ScrollText(const std::filesystem::path& root, unsigned background, unsigned text, Disc disc);
@@ -20,6 +25,7 @@ public:
     bool done() const;
     void cancel();
     void tick(unsigned milliseconds);
+    void frame_presented();
     std::vector<uint8_t> draw() const;
 };
 }    //namespace s2ne

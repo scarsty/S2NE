@@ -421,6 +421,7 @@ auto Inn::scan(unsigned code, Save::State& state) -> void
         return;
     }
     blocker_.clear();
+    if (!selected_) { return; }
     if (selected_ == 1)
     {
         auto world = Worldmap::create(root_, domain_, towns_, state);
@@ -625,6 +626,7 @@ auto Inn::mouse(int x, int y, bool left, bool right, Save::State& state) -> void
         }
         return;
     }
+    selected_ = 0;
     for (unsigned i = 0; i < 10; ++i)
     {
         auto r = rectangles[i];
@@ -683,6 +685,7 @@ auto Inn::draw(const Save::State& state, FullWidthCanvas* canvas) const -> std::
         }
         return image;
     }
+    if (closed_ || !selected_) { return image; }
     auto r = rectangles[selected_ - 1];
     auto label = font_.text_bytes(labels[selected_ - 1]);
     background_.draw_caption(image, labels[selected_ - 1], (r.left + r.right) / 2 - int(label.size()) * 4, (r.top + r.bottom) / 2 - 30);

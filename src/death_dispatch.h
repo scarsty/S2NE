@@ -87,5 +87,6 @@ public:
     };
     static Continuation continuation(const Events& events, unsigned role, Stack::AudioHandler audio = {}, Stack::PresentationHandler presentation = {});
     static Plan inspect(const Events& events, unsigned role);
+    static void prepare_conditions(Events& events, unsigned role);
 };
 }    //namespace s2ne

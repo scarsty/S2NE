@@ -156,10 +156,28 @@ auto Save::try_decode(std::span<const uint8_t> bytes, size_t items) -> Result<St
         }
         cursor += count * 2;
     }
-    if (cursor != bytes.size())
+    bool sawCarried = false, sawStatistics = false, sawMedia = false;
+    while (cursor != bytes.size())
     {
-        if (bytes.size() - cursor != carried_items_signature.size() + unitCount * 9
+        constexpr std::array<uint8_t, 8> statisticsMagic{ 'S', '2', 'N', 'E', 'S', 'T', 'A', 1 };
+        constexpr std::array<uint8_t, 8> mediaMagic{ 'S', '2', 'N', 'E', 'M', 'E', 'D', 1 };
+        if (bytes.size() - cursor >= 8 && std::equal(mediaMagic.begin(), mediaMagic.end(), bytes.begin() + cursor))
+        {
+            if (sawMedia || bytes.size() - cursor < 16) { return invalid(); }
+            sawMedia = true;
+            cursor += 16;
+            continue;
+        }
+        if (bytes.size() - cursor >= 8 && std::equal(statisticsMagic.begin(), statisticsMagic.end(), bytes.begin() + cursor))
+        {
+            if (sawStatistics || bytes.size() - cursor < 32) { return invalid(); }
+            sawStatistics = true;
+            cursor += 32;
+            continue;
+        }
+        if (sawCarried || bytes.size() - cursor < carried_items_signature.size() + unitCount * 9
             || !std::equal(carried_items_signature.begin(), carried_items_signature.end(), bytes.begin() + cursor)) { return invalid(); }
+        sawCarried = true;
         cursor += carried_items_signature.size();
         for (size_t i = 0; i < unitCount; ++i)
         {
@@ -238,10 +256,24 @@ auto Save::decode_validated(std::span<const uint8_t> bytes, size_t items) -> Sta
             state = r.word();
         }
     }
-    if (r.remaining())
+    while (r.remaining())
     {
         std::array<uint8_t, 8> magic{};
         r.take(magic);
+        if (magic == std::array<uint8_t, 8>{ 'S', '2', 'N', 'E', 'M', 'E', 'D', 1 })
+        {
+            if (s.victory_media) { fail(); }
+            s.victory_media.emplace();
+            for (auto& value : *s.victory_media) { value = r.word(); }
+            continue;
+        }
+        if (magic == std::array<uint8_t, 8>{ 'S', '2', 'N', 'E', 'S', 'T', 'A', 1 })
+        {
+            if (s.script_statistics) { fail(); }
+            s.script_statistics.emplace();
+            for (auto& value : *s.script_statistics) { value = int32_t(r.dword()); }
+            continue;
+        }
         if (magic != carried_items_signature) { fail(); }
         for (auto& group : s.groups)
         {
@@ -260,7 +292,6 @@ auto Save::decode_validated(std::span<const uint8_t> bytes, size_t items) -> Sta
                 if (present[0]) { inventory = carried; }
             }
         }
-        if (r.remaining()) { fail(); }
     }
     validate(s, items);
     return s;
@@ -355,6 +386,16 @@ auto Save::encode_validated(const State& s, size_t items) -> std::vector<uint8_t
                 for (size_t slot = 0; slot < 4; ++slot) { number(out, present ? group.carried_items.at(i)->at(slot) : 0, 2); }
             }
         }
+    }
+    if (s.script_statistics)
+    {
+        append(out, std::array<uint8_t, 8>{ 'S', '2', 'N', 'E', 'S', 'T', 'A', 1 });
+        for (auto value : *s.script_statistics) { number(out, uint32_t(value), 4); }
+    }
+    if (s.victory_media)
+    {
+        append(out, std::array<uint8_t, 8>{ 'S', '2', 'N', 'E', 'M', 'E', 'D', 1 });
+        for (auto value : *s.victory_media) { number(out, value, 2); }
     }
     return out;
 }

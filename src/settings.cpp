@@ -285,11 +285,12 @@ Settings::State Settings::load_state(const std::filesystem::path& root)
                 if (!(values >> delimiter) || delimiter != ',') { fatal("Malformed CFG separator"); }
             }
         };
-        if (line.starts_with("HIGHLIGHT_SECRETS=") || line.starts_with("GAMEPLAY_ASSIST="))
+        if (line.starts_with("PREVENT_FRIENDLY_FIRE=") || line.starts_with("HIGHLIGHT_SECRETS=") || line.starts_with("GAMEPLAY_ASSIST="))
         {
             integer(a, false);
             if (a != 0 && a != 1) { fatal("CFG assistance options must be 0 or 1"); }
-            if (line.starts_with("HIGHLIGHT_SECRETS=")) { state.highlight_secrets = a != 0; }
+            if (line.starts_with("PREVENT_FRIENDLY_FIRE=")) { state.prevent_friendly_fire = a != 0; }
+            else if (line.starts_with("HIGHLIGHT_SECRETS=")) { state.highlight_secrets = a != 0; }
             else
             {
                 state.gameplay_assist = a != 0;
@@ -365,7 +366,7 @@ Settings::State Settings::load_state(const std::filesystem::path& root)
             state.memory_check = true;
         }
         else if (line == "SIMPLIFIED_CHINESE=1" || line == "SIMPLIFIED_CHINESE=ON") { state.simplified_chinese = 1; }
-        if (line.starts_with("HIGHLIGHT_SECRETS=") || line.starts_with("GAMEPLAY_ASSIST=") || line.starts_with("PROTAGONIST_CLASS_TREE=") || line.starts_with("RESOLUTION=") || line.starts_with("DEVICE=") || line.starts_with("VOLUME=") || line.starts_with("SET=") || line.starts_with("CDDA="))
+        if (line.starts_with("PREVENT_FRIENDLY_FIRE=") || line.starts_with("HIGHLIGHT_SECRETS=") || line.starts_with("GAMEPLAY_ASSIST=") || line.starts_with("PROTAGONIST_CLASS_TREE=") || line.starts_with("RESOLUTION=") || line.starts_with("DEVICE=") || line.starts_with("VOLUME=") || line.starts_with("SET=") || line.starts_with("CDDA="))
         {
             values >> std::ws;
             if (!values.eof()) { fatal("Trailing original CFG setting data"); }
@@ -404,6 +405,7 @@ std::string Settings::config_text(const State& state_)
     o << "PROTAGONIST_CLASS_TREE=" << int(state_.protagonist_class_tree) << '\n';
     o << "HIGHLIGHT_SECRETS=" << int(state_.highlight_secrets) << '\n';
     o << "GAMEPLAY_ASSIST=" << int(state_.gameplay_assist) << '\n';
+    o << "PREVENT_FRIENDLY_FIRE=" << int(state_.prevent_friendly_fire) << '\n';
     o << "DEVICE=" << state_.device << ',' << state_.small_font << ',' << state_.drive << "\nVOLUME="
       << state_.midi_volume << ',' << state_.cdda_volume << ',' << state_.effect_volume
       << "\nCDDA=" << (state_.flag_4f7d05 ? "ON" : "OFF") << "\nSET=" << state_.screen_delay << ',' << state_.message_delay
@@ -489,7 +491,7 @@ Settings::Result Settings::event(const Event& e)
             }
             else if (x >= 30 && x < 590)
             {
-                for (int row = 0; row < 4; ++row)
+                for (int row = 0; row < 5; ++row)
                 {
                     if (y < 48 + row * 55 || y >= 74 + row * 55) { continue; }
                     if (row == 0) { state_.protagonist_class_tree = !state_.protagonist_class_tree; }
@@ -498,6 +500,10 @@ Settings::Result Settings::event(const Event& e)
                     else if (row == 3)
                     {
                         state_.gameplay_assist = !state_.gameplay_assist;
+                    }
+                    else
+                    {
+                        state_.prevent_friendly_fire = !state_.prevent_friendly_fire;
                     }
                     r.changed = true;
                     break;
@@ -706,21 +712,21 @@ s2ne::Result<std::vector<uint8_t>> Settings::try_draw(const std::vector<uint8_t>
         }
         extension_text(image, "擴展設定", 240, 12);
         extension_text(image, "[返回]", 500, 12);
-        const std::array<std::string, 4> names{ "主角擴展轉職", "簡體中文", "隱藏地點提示", "規則輔助" };
-        const std::array<bool, 4> flags{ state_.protagonist_class_tree, state_.simplified_chinese != 0, state_.highlight_secrets, state_.gameplay_assist };
-        const std::array<std::string, 4> descriptions{
+        const std::array<std::string, 5> names{ "主角擴展轉職", "簡體中文", "隱藏地點提示", "規則輔助", "禁止友軍傷害" };
+        const std::array<bool, 5> flags{ state_.protagonist_class_tree, state_.simplified_chinese != 0, state_.highlight_secrets, state_.gameplay_assist, state_.prevent_friendly_fire };
+        const std::array<std::string, 5> descriptions{
             "男女主最高職業可轉通用職業",
             "只變更文字顯示，不改寫存檔",
             "黃色提示物品，青色提示入口",
-            "升級及休息取最大值，召喚即時行動"
+            "升級休息最大、召喚即動；10級轉職扣1級留餘額",
+            "傷害技能不波及友軍，治療增益不變"
         };
-        for (int row = 0; row < 4; ++row)
+        for (int row = 0; row < 5; ++row)
         {
             extension_text(image, names[row], 40, 50 + row * 55);
             extension_text(image, flags[row] ? "[開]" : "[關]", 500, 50 + row * 55);
             extension_text(image, descriptions[row], 40, 76 + row * 55, 56);
         }
-        extension_text(image, "10級轉職，扣一級經驗後保留餘額", 40, 260, 56);
         return s2ne::Result<std::vector<uint8_t>>::success(std::move(image));
     }
     auto panel = draw_original_sprite(image, sprite_, pal_, 0, false, left_, top_, ZeroRun::transparent);

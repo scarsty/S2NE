@@ -49,7 +49,7 @@ auto DeathDispatch::Stack::finish_choice(Events& e, unsigned selected) -> Result
 
 auto DeathDispatch::Stack::presentation_supported(unsigned type, unsigned condition) -> bool
 {
-    return (type == 10 && condition == 0) || (type == 12 && (condition <= 1 || condition == 10 || condition == 16 || condition == 22 || condition == 27 || condition == 28)) || (type == 7 && condition == 0) || (type == 6 && condition <= 1) || (type == 8 && (condition == 0 || condition == 2 || condition == 4)) || (type == 11 && condition == 7);
+    return (type == 12 && (condition == 32 || condition == 33)) || (type == 21 && condition <= 4) || (type == 17 && condition == 0) || (type == 19 && condition == 0) || (type == 10 && condition == 0) || (type == 12 && (condition <= 1 || condition == 10 || condition == 16 || condition == 22 || condition == 27 || condition == 28 || condition == 30)) || (type == 7 && condition == 0) || (type == 6 && condition <= 1) || (type == 8 && (condition == 0 || condition == 2 || condition == 3 || condition == 4 || condition == 9 || condition == 10)) || (type == 11 && (condition == 7 || condition == 9));
 }
 
 auto DeathDispatch::Stack::presentation_pending() const -> bool { return presentation_pending_; }
@@ -137,7 +137,14 @@ auto DeathDispatch::Stack::next(Events& e) -> std::optional<size_t>
         if (f.pc == 0)
         {
             const unsigned type = e.type(f.index), condition = e.condition(f.index);
-            if (f.routine == Routine::generic && active(e, f.index) && type >= 4 && type <= 16 && !(type == 5 && condition <= 2) && !(presentation_ && presentation_supported(type, condition)) && !original_death_state_handler_supported(type, condition) && !(type == 9 && condition <= 4) && !(type == 13 && (condition == 1 || condition == 2) && audio_) && !(type == 11 && (condition <= 6 || ((condition == 11 || condition == 12) && e.campaign_currencies))))
+            if (f.routine == Routine::generic && (type == 17 || (type == 21 && active(e, f.index))) && !presentation_)
+            {
+                report_error(make_error("Synchronous script presentation adapter unavailable type=" + std::to_string(type)));
+                supported_ = false;
+                frames_.clear();
+                return std::nullopt;
+            }
+            if (f.routine == Routine::generic && active(e, f.index) && type >= 4 && type <= 16 && !(type == 5 && condition <= 4) && !(presentation_ && presentation_supported(type, condition)) && !original_death_state_handler_supported(type, condition) && !(type == 9 && (condition <= 5 || condition == 7 || condition == 8)) && !(type == 13 && (condition == 1 || condition == 2) && audio_) && !(type == 11 && (condition <= 6 || (condition >= 13 && condition <= 20) || ((condition == 11 || condition == 12) && e.campaign_currencies))))
             {
                 report_error(make_error("Unsupported synchronous death event=" + std::to_string(f.index) + " type=" + std::to_string(type) + " condition=" + std::to_string(condition)));
                 supported_ = false;
@@ -145,7 +152,7 @@ auto DeathDispatch::Stack::next(Events& e) -> std::optional<size_t>
                 return std::nullopt;
             }
             bool eligible = e.type(f.index) == 9 && e.condition(f.index) == 0 && active(e, f.index);
-            if (f.routine == Routine::generic && active(e, f.index) && type == 5 && condition <= 2)
+            if (f.routine == Routine::generic && active(e, f.index) && type == 5 && condition <= 4)
             {
                 if (condition == 0)
                 {
@@ -160,7 +167,7 @@ auto DeathDispatch::Stack::next(Events& e) -> std::optional<size_t>
                     e.flags[11] = 0;
                 }
             }
-            if (f.routine == Routine::generic && active(e, f.index) && presentation_ && presentation_supported(type, condition))
+            if (f.routine == Routine::generic && (active(e, f.index) || type == 17 || type == 19) && presentation_ && presentation_supported(type, condition))
             {
                 auto presented = presentation_(e, f.index);
                 if (!presented)
@@ -188,7 +195,7 @@ auto DeathDispatch::Stack::next(Events& e) -> std::optional<size_t>
                 }
                 eligible = handled.value();
             }
-            if (f.routine == Routine::generic && type == 9 && condition <= 4)
+            if (f.routine == Routine::generic && type == 9 && (condition <= 5 || condition == 7 || condition == 8))
             {
                 eligible = original_flag_predicate(e, f.index).value();
             }
@@ -295,6 +302,7 @@ auto DeathDispatch::continuation(const Events& events, unsigned role, Stack::Aud
     }
     // 41FF30按实际旗标进入41B9A3；拒绝由Stack在可达事件处执行，不能扫描无关未激活事件提前拒绝。
     auto staged = events;
+    prepare_conditions(staged, role);
     Stack stack(staged, death.event, std::move(audio), std::move(presentation));
     for (;;)
     {
@@ -338,13 +346,42 @@ auto DeathDispatch::continuation(const Events& events, unsigned role, Stack::Aud
     return { true, { death.event } };
 }
 
+auto DeathDispatch::prepare_conditions(Events& events, unsigned role) -> void
+{
+    const auto plan = inspect(events, role);
+    const size_t end = plan.kind == Kind::none ? events.event_count() : plan.event + 1;
+    for (size_t i = 0; i < end; ++i)
+    {
+        if (events.type(i) != 3 || (events.condition(i) != 5 && events.condition(i) != 6)
+            || unsigned(uint16_t(events.event_word(i, 3))) != role || int16_t(events.line_count(i)) <= 0) { continue; }
+        // 43C52在角色存在条件之前置旗；不消耗未匹配的死亡记录。
+        const unsigned flag = events.completion_flag(i);
+        if (flag >= 1 && flag <= events.flags.size()) { events.flags[flag - 1] = 1; }
+    }
+}
+
 auto DeathDispatch::inspect(const Events& events, unsigned role) -> Plan
 {
     std::vector<Record> records;
     records.reserve(events.event_count());
     for (size_t i = 0; i < events.event_count(); ++i)
     {
-        records.push_back({ events.type(i), events.condition(i), unsigned(uint16_t(events.event_word(i, 3))), events.line_count(i) });
+        unsigned condition = events.condition(i);
+        if (events.type(i) == 3 && (condition == 5 || condition == 6))
+        {
+            const int subject = events.event_word(i, 5);
+            const bool present = std::any_of(events.units.begin(), events.units.end(), [subject](const auto& unit)
+                {
+                    return int(unit.id) == subject && (unit.status_flags & 0xA0) == 0x80;
+                });
+            const bool eligible = condition == 5 ? present : !present;
+            if (eligible || int16_t(events.line_count(i)) <= 0) { condition = 2; }
+            else
+            {
+                condition = 0;
+            }
+        }
+        records.push_back({ events.type(i), condition, unsigned(uint16_t(events.event_word(i, 3))), events.line_count(i) });
     }
     return inspect(records, role);
 }

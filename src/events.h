@@ -63,6 +63,9 @@ public:
     std::optional<int32_t> camera_step_delay;
     std::optional<std::array<int32_t, 2>> campaign_currencies;
     std::optional<std::array<int32_t, 5>> ending_statistics;
+    std::optional<std::array<int32_t, 6>> script_statistics;
+    std::optional<int> victory_script_statistic_increment;
+    std::optional<std::array<uint16_t, 4>> victory_media;
     struct Unit
     {
         unsigned id, appearance;
@@ -146,7 +149,8 @@ public:
     };
     static s2ne::ActionStatusInput action_status_input(const ActionRecord& action, s2ne::ActionStatusInput target);
     static s2ne::ActionStatusResult apply_action_record_status(std::span<uint8_t> runtime, const ActionRecord& action, s2ne::ActionStatusInput target);
-    Result<std::vector<ActionRecord>> try_action_records(const Unit& unit) const;
+    Result<std::vector<ActionRecord>> try_action_records(const Unit& unit, bool include_scripted = false) const;
+    Result<std::optional<unsigned>> try_script_attack_animation(const Unit& unit) const;
     std::vector<ActionRecord> action_records(const Unit& unit) const;
     bool action_equipment_allowed(const Unit& unit, const ActionRecord& action) const;
     void expire_army_reveal();

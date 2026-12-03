@@ -128,6 +128,27 @@ void AppCampaignAdapter::connect()
                 return std::nullopt;
             }
             auto captured = std::move(captureResult).value();
+            if (current.type(eventIndex) == 21)
+            {
+                auto handled = SaveBridge::try_script_inventory(current, captured, eventIndex);
+                if (!handled)
+                {
+                    report_error(handled.error());
+                    return std::nullopt;
+                }
+                auto pending = std::make_shared<s2ne::Save::State>(std::move(captured));
+                return s2ne::Prologue::ArrivalTransaction{ current, [this, pending]() noexcept
+                    {
+                        using std::swap;
+                        swap(*rawSave, *pending);
+                    },
+                    [this, pending]() noexcept
+                    {
+                        using std::swap;
+                        swap(*rawSave, *pending);
+                    },
+                    handled.value() };
+            }
             if (current.type(eventIndex) == 18 && current.condition(eventIndex) == 0)
             {
                 auto staged = current;

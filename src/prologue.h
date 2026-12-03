@@ -8,6 +8,7 @@
 #include "ending.h"
 #include "evacuation.h"
 #include "events.h"
+#include "flic.h"
 #include "idle_clock.h"
 #include "interbattle.h"
 #include "map.h"
@@ -78,6 +79,8 @@ class Prologue
     std::function<void()> skill94_death_commit_;
     bool skill94_death_presented_{};
     unsigned skill94_death_frame_{};
+    bool skill94_departure_{};
+    unsigned skill94_departure_wait_ms_{};
     struct Teleport
     {
         unsigned target{}, phase{};
@@ -85,8 +88,10 @@ class Prologue
         uint8_t action{};
         bool presented{};
         uint64_t pose_time{};
+        bool scripted{};
     };
     std::optional<Teleport> teleport_;
+    Result<bool> begin_scripted_teleport(Events& source, size_t event, bool dryRun);
     std::optional<Events> teleport_baseline_;
     std::optional<Battle> teleport_battle_baseline_;
     std::optional<Map> teleport_map_baseline_;
@@ -182,6 +187,7 @@ public:
         // Must be noexcept: all fallible resource preparation precedes publication.
         std::function<void()> commit;
         std::function<void()> rollback;
+        bool eligible{ true };
     };
 
 private:
@@ -229,6 +235,8 @@ private:
     unsigned story_pose_elapsed_{};
     unsigned story_wait_ms_{};
     size_t story_wait_event_{};
+    std::optional<Battle::Point> script_camera_target_;
+    bool script_camera_presented_{};
     bool story_turning_{};
     std::optional<size_t> story_animation_event_;
     Phase story_movement_return_{ Phase::story_ready };
@@ -258,6 +266,7 @@ private:
     int selection_ = 0;
     std::optional<Confirmation> choice_confirmation_;
     std::vector<uint8_t> briefing_page_;
+    std::vector<uint8_t> briefing_background_;
     std::optional<Worldmap> travel_map_;
     size_t briefing_offset_ = 0;
     size_t briefing_visible_{};
@@ -295,6 +304,9 @@ private:
     bool dispatch_original_flag_operations();
     bool begin_scripted_party_experience(size_t event, size_t cursor = 0);
     bool dispatch_campaign();
+    Result<bool> continue_victory_media();
+    unsigned victory_media_cursor_{};
+    std::optional<unsigned> settled_next_stage_;
 
 public:
     Events events;
@@ -314,6 +326,10 @@ public:
     AniAudio::Music midi_audio_;
     unsigned music_restore_generation_{};
     std::optional<ScrollText> temporary_text_;
+    std::optional<Flic> temporary_movie_;
+    std::vector<uint8_t> temporary_movie_frame_;
+    unsigned temporary_movie_elapsed_{};
+    size_t temporary_movie_event_{};
     size_t temporary_event_{};
     unsigned current_script_music_{}, temporary_restore_music_{};
     int dialogue_music_after_{};

@@ -781,7 +781,8 @@ auto Menu::title_row_text(unsigned row) const -> std::vector<uint8_t>
     if (row == 2)
     {
         std::vector<uint8_t> text;
-        if (!utf8_to_big5("\xE5\xBE\xA9\xE4\xBB\x87\xE9\xAD\x94\xE7\xA5\x9E", text)) { fatal(make_error("Cannot encode fourth-campaign menu label")); }
+        const auto label = alternate_content ? "\xE5\x8C\x97\xE6\x96\xB9\xE5\xAF\x86\xE4\xBD\xBF" : "\xE5\xBE\xA9\xE4\xBB\x87\xE9\xAD\x94\xE7\xA5\x9E";
+        if (!utf8_to_big5(label, text)) { fatal(make_error("Cannot encode content switch menu label")); }
         return text;
     }
     return text_bytes(ids.at(row));

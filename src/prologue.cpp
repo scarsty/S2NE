@@ -1,4 +1,5 @@
-#include "prologue.h"
+﻿#include "prologue.h"
+#include "initialization.h"
 
 namespace s2ne
 {
@@ -200,6 +201,7 @@ auto Prologue::connect_combat_progression() -> void
                 };
                 skill94_death_presented_ = false;
                 skill94_death_frame_ = 0;
+                skill94_departure_ = false;
                 battle_->lock_skill94_death(true);
             };
             if (!begin_synchronous_death(events.units[target].id, std::move(disappear)))
@@ -222,6 +224,7 @@ auto Prologue::connect_combat_progression() -> void
                 }
                 sync_event_flags();
                 skill94_death_commit_ = {};
+                skill94_departure_ = false;
                 physical_departure_.reset();
                 map_.cancel_teleport_arrival();
                 synchronous_death_return_ = {};
@@ -477,14 +480,102 @@ auto Prologue::dispatch_story(bool starting_battle_script) -> void
     }
     for (size_t i = 0; i < events.event_count(); ++i)
     {
+        if (events.type(i) == 9 && (events.condition(i) == 7 || events.condition(i) == 8))
+        {
+            if (!original_flag_predicate(events, i).value()) { continue; }
+            event_ = i;
+            line_ = 0;
+            if (events.line_count(i))
+            {
+                phase_ = Phase::flag_dialogue;
+                prepare();
+                return;
+            }
+            events.complete(i);
+            dispatch_story();
+            return;
+        }
         int flag = events.event_word(i, 3);
         if (!events.type(i) || flag < 1 || flag > 80 || !events.flags[size_t(flag - 1)])
         {
             continue;
         }
+        if (events.type(i) == 21)
+        {
+            auto handled = begin_death_presentation(events, i, false);
+            if (!handled)
+            {
+                set_campaign_blocker(handled.error().message);
+                return;
+            }
+            if (!handled.value()) { continue; }
+            event_ = i;
+            line_ = 0;
+            if (events.line_count(i))
+            {
+                phase_ = Phase::flag_dialogue;
+                prepare();
+                return;
+            }
+            events.complete(i);
+            dispatch_story();
+            return;
+        }
+        if (events.type(i) == 20)
+        {
+            auto handled = original_death_state_handler(events, i);
+            if (!handled)
+            {
+                set_campaign_blocker(handled.error().message);
+                return;
+            }
+            if (!handled.value()) { continue; }
+            event_ = i;
+            line_ = 0;
+            if (events.line_count(i))
+            {
+                phase_ = Phase::flag_dialogue;
+                prepare();
+                return;
+            }
+            events.complete(i);
+            dispatch_story();
+            return;
+        }
         if (dispatch_sound_event(i))
         {
-            if (temporary_text_) { return; }
+            if (temporary_text_ || temporary_movie_ || events.type(i)) { return; }
+            dispatch_story();
+            return;
+        }
+        if (events.type(i) == 12 && events.condition(i) == 30)
+        {
+            auto started = begin_scripted_teleport(events, i, false);
+            if (!started)
+            {
+                set_campaign_blocker(started.error().message);
+                return;
+            }
+            if (!started.value()) { continue; }
+            return;
+        }
+        if (events.type(i) == 13 && (events.condition(i) == 5 || events.condition(i) == 6))
+        {
+            auto stored = original_death_state_handler(events, i);
+            if (!stored)
+            {
+                set_campaign_blocker(stored.error().message);
+                return;
+            }
+            event_ = i;
+            line_ = 0;
+            if (events.line_count(i))
+            {
+                phase_ = Phase::flag_dialogue;
+                prepare();
+                return;
+            }
+            events.complete(i);
             dispatch_story();
             return;
         }
@@ -629,6 +720,42 @@ auto Prologue::dispatch_story(bool starting_battle_script) -> void
             next_story_disappearance();
             return;
         }
+        if (events.type(i) == 6 && (events.condition(i) == 2 || events.condition(i) == 3))
+        {
+            // DR 6D714/6D79C：按源军表顺序入场，按参数顺序退场；零参数不代表全军。
+            const bool arriving = events.condition(i) == 2;
+            for (auto& role : events.units)
+            {
+                bool selected = false;
+                for (unsigned offset : { 5u, 7u, 9u })
+                {
+                    const int id = events.event_word(i, offset);
+                    selected |= id > 0 && int(role.id) == id;
+                }
+                if (!selected) { continue; }
+                if (arriving)
+                {
+                    role.status_flags = (role.status_flags | 0x80u) & ~0x20u;
+                    role.first_turn = 1;
+                    role.last_turn = 0;
+                }
+                else
+                {
+                    role.status_flags &= ~0x80u;
+                }
+            }
+            event_ = i;
+            line_ = 0;
+            if (events.line_count(i))
+            {
+                phase_ = Phase::flag_dialogue;
+                prepare();
+                return;
+            }
+            events.complete(i);
+            dispatch_story();
+            return;
+        }
         if (events.type(i) == 12 && (events.condition(i) == 19 || events.condition(i) == 20))
         {
             if (!begin_role_removal(i))
@@ -637,12 +764,38 @@ auto Prologue::dispatch_story(bool starting_battle_script) -> void
             }
             return;
         }
-        if (events.type(i) == 12 && (events.condition(i) == 0 || events.condition(i) == 22 || events.condition(i) == 1 || events.condition(i) == 27 || events.condition(i) == 28))
+        if (events.type(i) == 12 && (events.condition(i) == 0 || events.condition(i) == 22 || events.condition(i) == 1 || events.condition(i) == 27 || events.condition(i) == 28 || events.condition(i) == 33))
         {
             if (!apply_scripted_control(i))
             {
                 return;
             }
+            event_ = i;
+            line_ = 0;
+            if (events.line_count(i))
+            {
+                phase_ = Phase::flag_dialogue;
+                prepare();
+                return;
+            }
+            events.complete(i);
+            dispatch_story();
+            return;
+        }
+        if (events.type(i) == 11 && events.condition(i) == 9)
+        {
+            if (!begin_scripted_party_experience(i)) { set_campaign_blocker("Scripted party growth rejected"); }
+            return;
+        }
+        if (events.type(i) == 12 && (events.condition(i) == 25 || events.condition(i) == 29 || events.condition(i) == 31))
+        {
+            auto handled = original_death_state_handler(events, i);
+            if (!handled)
+            {
+                set_campaign_blocker(handled.error().message);
+                return;
+            }
+            if (!handled.value()) { continue; }
             event_ = i;
             line_ = 0;
             if (events.line_count(i))
@@ -669,7 +822,7 @@ auto Prologue::dispatch_story(bool starting_battle_script) -> void
             dispatch_story();
             return;
         }
-        if (events.type(i) == 12 && (events.condition(i) == 16 || events.condition(i) == 10))
+        if (events.type(i) == 12 && (events.condition(i) == 16 || events.condition(i) == 10 || events.condition(i) == 32))
         {
             auto role = std::find_if(events.units.begin(), events.units.end(), [&](const auto& u)
                 {
@@ -724,6 +877,31 @@ auto Prologue::dispatch_story(bool starting_battle_script) -> void
                 return;
             }
             unsigned action = unsigned(events.event_word(i, 7)), facing = unsigned(events.event_word(i, 9)) & 3;
+            if (events.condition(i) == 32)
+            {
+                auto animation = events.try_script_attack_animation(*role);
+                if (!animation)
+                {
+                    set_campaign_blocker(animation.error().message);
+                    return;
+                }
+                if (!animation.value())
+                {
+                    event_ = i;
+                    line_ = 0;
+                    if (events.line_count(i))
+                    {
+                        phase_ = Phase::flag_dialogue;
+                        prepare();
+                        return;
+                    }
+                    events.complete(i);
+                    dispatch_story();
+                    return;
+                }
+                action = *animation.value();
+                facing = unsigned(events.event_word(i, 7)) & 3;
+            }
             auto frame_result = campaign_->try_animation_sequence_length(role->appearance, action * 4 + facing);
             if (!frame_result)
             {
@@ -780,6 +958,31 @@ auto Prologue::dispatch_story(bool starting_battle_script) -> void
             dispatch_story();
             return;
         }
+        if (events.type(i) == 8 && (events.condition(i) == 9 || events.condition(i) == 10))
+        {
+            int x = events.event_word(i, 5), y = events.event_word(i, 7);
+            if (events.condition(i) == 10)
+            {
+                const auto role = std::find_if(events.units.begin(), events.units.end(), [x](const auto& unit)
+                    {
+                        return int(unit.id) == x && !(unit.status_flags & 0x20) && (unit.status_flags & 0x80);
+                    });
+                if (role == events.units.end()) { continue; }
+                x = role->x;
+                y = role->y;
+            }
+            if (x < 0 || x >= int(map_.width) || y < 0 || y >= int(map_.height * 2))
+            {
+                set_campaign_blocker("Script camera target outside map");
+                return;
+            }
+            script_camera_target_ = Battle::Point{ x, y };
+            script_camera_presented_ = false;
+            story_wait_event_ = i;
+            story_wait_ms_ = 0;
+            phase_ = Phase::story_wait;
+            return;
+        }
         if (events.type(i) == 8 && events.condition(i) == 4)
         {
             int x = events.event_word(i, 5), y = events.event_word(i, 7);
@@ -801,7 +1004,7 @@ auto Prologue::dispatch_story(bool starting_battle_script) -> void
         {
             auto role = std::find_if(events.units.begin(), events.units.end(), [&](const auto& u)
                 {
-                    return int(u.id) == events.event_word(i, 5);
+                    return int(u.id) == events.event_word(i, 5) && !(u.status_flags & 0x20) && (u.status_flags & 0x80);
                 });
             if (role == events.units.end())
             {
@@ -1129,6 +1332,7 @@ auto Prologue::rollback_synchronous_death() -> void
     {
         return;
     }
+    if (teleport_) { rollback_teleport(); }
     events = std::move(*synchronous_death_baseline_);
     if (damage_area_baseline_)
     {
@@ -1145,6 +1349,7 @@ auto Prologue::rollback_synchronous_death() -> void
     story_animation_event_.reset();
     death_presentation_event_.reset();
     death_camera_wait_ms_ = 0;
+    script_camera_target_.reset();
     if (death_map_baseline_)
     {
         map_ = std::move(*death_map_baseline_);
@@ -1251,6 +1456,15 @@ auto Prologue::enter_stage_battle() -> void
 
 auto Prologue::prepare_briefing() -> void
 {
+    briefing_background_.clear();
+    const auto background_path = root_ / "texture" / "briefing" / (std::to_string(events.stage) + ".png");
+    if (std::filesystem::exists(background_path))
+    {
+        auto loaded = TextureResources::load_file(background_path);
+        if (!loaded) { fatal(loaded.error()); }
+        if (loaded.value().width != 640 || loaded.value().height != 480) { fatal("Invalid briefing background dimensions"); }
+        briefing_background_ = std::move(loaded).value().pixels;
+    }
     if (!deployment_completed_ && !story_stage() && !events.deployment_slots().empty()) { deployment_requested_ = true; }
     briefing_page_.clear();
     briefing_visible_ = briefing_elapsed_ = 0;
@@ -1401,9 +1615,39 @@ auto Prologue::dispatch_original_flag_operations() -> bool
     for (size_t i = 0; i < events.event_count(); ++i)
     {
         unsigned type = events.type(i);
+        if (type == 19 && events.condition(i) == 0)
+        {
+            if (!battle_->visited_script_marker(unsigned(events.event_word(i, 3)))) { continue; }
+            if (events.line_count(i))
+            {
+                script_queue_.push_back(i);
+                return start_campaign_script();
+            }
+            events.complete(i);
+            return dispatch_original_flag_operations();
+        }
         if (auto contact = Campaign::contact_predicate(events, *battle_, i))
         {
             if (!*contact) { continue; }
+            if (events.line_count(i))
+            {
+                script_queue_.push_back(i);
+                return start_campaign_script();
+            }
+            events.complete(i);
+            return dispatch_original_flag_operations();
+        }
+        if (type == 21)
+        {
+            const int gate = events.event_word(i, 3);
+            if (gate < 1 || gate > 80 || !events.flags[size_t(gate - 1)]) { continue; }
+            auto handled = begin_death_presentation(events, i, false);
+            if (!handled)
+            {
+                set_campaign_blocker(handled.error().message);
+                return true;
+            }
+            if (!handled.value()) { continue; }
             if (events.line_count(i))
             {
                 script_queue_.push_back(i);
@@ -1427,7 +1671,7 @@ auto Prologue::dispatch_original_flag_operations() -> bool
             events.complete(i);
             return dispatch_original_flag_operations();
         }
-        if (type != 6 && type != 7 && type != 8 && type != 10 && type != 11 && type != 12 && type != 14 && type != 18)
+        if (type != 6 && type != 7 && type != 8 && type != 10 && type != 11 && type != 12 && type != 13 && type != 14 && type != 18 && type != 20)
         {
             continue;
         }
@@ -1437,6 +1681,22 @@ auto Prologue::dispatch_original_flag_operations() -> bool
             continue;
         }
         int condition = events.event_word(i, 1), subject = events.event_word(i, 5);
+        if (type == 20 || (type == 13 && (condition == 5 || condition == 6)))
+        {
+            auto handled = original_death_state_handler(events, i);
+            if (!handled)
+            {
+                set_campaign_blocker(handled.error().message);
+                return true;
+            }
+            if (events.line_count(i))
+            {
+                script_queue_.push_back(i);
+                return start_campaign_script();
+            }
+            events.complete(i);
+            return dispatch_original_flag_operations();
+        }
         if (type == 18)
         {
             if (condition != 0)
@@ -1465,13 +1725,13 @@ auto Prologue::dispatch_original_flag_operations() -> bool
             }
             if (std::find(source->carried_items->begin(), source->carried_items->end(), subject) == source->carried_items->end()) { continue; }
         }
-        if ((type == 12 && (condition == 10 || condition == 16)) || (type == 8 && (condition == 0 || condition == 4 || condition == 7)) || (type == 6 && condition == 1))
+        if ((type == 12 && (condition == 10 || condition == 16 || condition == 32)) || (type == 8 && (condition == 0 || condition == 4 || condition == 7 || condition == 9 || condition == 10)) || (type == 6 && condition == 1))
         {
             scripted_battle_return_ = phase_;
             dispatch_story(true);
             return true;
         }
-        if (type == 11 && condition == 8)
+        if (type == 11 && (condition == 8 || condition == 9))
         {
             if (!begin_scripted_party_experience(i))
             {
@@ -1502,13 +1762,23 @@ auto Prologue::dispatch_original_flag_operations() -> bool
         {
             if (!apply_scripted_control(i)) { return true; }
         }
+        else if (type == 12 && (condition == 25 || condition == 29 || condition == 31))
+        {
+            auto handled = original_death_state_handler(events, i);
+            if (!handled)
+            {
+                set_campaign_blocker(handled.error().message);
+                return true;
+            }
+            if (!handled.value()) { continue; }
+        }
         else if (type == 12 && (condition == 19 || condition == 20))
         {
             scripted_battle_return_ = phase_;
             begin_role_removal(i);
             return true;
         }
-        else if (type == 12 && (condition == 22 || condition == 1 || condition == 27 || condition == 28))
+        else if (type == 12 && (condition == 22 || condition == 1 || condition == 27 || condition == 28 || condition == 33))
         {
             if (!apply_scripted_control(i))
             {
@@ -1655,7 +1925,12 @@ auto Prologue::begin_scripted_party_experience(size_t event, size_t cursor) -> b
     {
         const auto& unit = events.units[cursor];
         // 原462CB7模式0：主军身份且80h置位；死亡者也先加WORD经验。
-        if (unit.hostile() || unit.persistent_role6 != 0 || !(unit.status_flags & 0x80)) { continue; }
+        if (unit.hostile() || unit.persistent_role6 != 0) { continue; }
+        if (events.condition(event) == 9)
+        {
+            if ((unit.status_flags & 0x20) || (!(unit.status_flags & 0x80) && (unit.status_flags & 0x40))) { continue; }
+        }
+        else if (!(unit.status_flags & 0x80)) { continue; }
         auto candidate = unit;
         candidate.experience = uint16_t(candidate.experience + events.event_word(event, 5));
         std::optional<Progression::PendingGrowth> pending;
@@ -1685,8 +1960,33 @@ auto Prologue::begin_scripted_party_experience(size_t event, size_t cursor) -> b
                 }
             });
     }
+    if (synchronous_death_active())
+    {
+        death_presentation_presented_ = true;
+        return true;
+    }
+    if (events.line_count(event))
+    {
+        if (story_stage())
+        {
+            event_ = event;
+            line_ = 0;
+            phase_ = Phase::flag_dialogue;
+            prepare();
+        }
+        else
+        {
+            script_queue_.push_back(event);
+            return start_campaign_script();
+        }
+        return true;
+    }
     events.complete(event);
-    dispatch_campaign();
+    if (story_stage()) { dispatch_story(); }
+    else
+    {
+        dispatch_campaign();
+    }
     return true;
 }
 
@@ -1775,7 +2075,7 @@ auto Prologue::dispatch_campaign() -> bool
             continue;
         }
         if (dispatch_sound_event(i)) { return true; }
-        bool visible_script = (events.type(i) == 12 && (events.condition(i) == 10 || events.condition(i) == 16 || events.condition(i) == 1)) || (events.type(i) == 8 && (events.condition(i) == 0 || events.condition(i) == 4 || events.condition(i) == 7)) || (events.type(i) == 6 && events.condition(i) == 1);
+        bool visible_script = (events.type(i) == 12 && (events.condition(i) == 10 || events.condition(i) == 16 || events.condition(i) == 1 || events.condition(i) == 30 || events.condition(i) == 32)) || (events.type(i) == 8 && (events.condition(i) == 0 || events.condition(i) == 4 || events.condition(i) == 7 || events.condition(i) == 9 || events.condition(i) == 10)) || (events.type(i) == 6 && events.condition(i) >= 1 && events.condition(i) <= 3);
         if (!visible_script)
         {
             continue;
@@ -1846,10 +2146,12 @@ auto Prologue::dispatch_campaign() -> bool
     }
     if (campaign_decision_)
     {
+        battle_->clear_script_markers();
         return false;
     }
     if (finish_confirmation_)
     {
+        battle_->clear_script_markers();
         return false;
     }
     if (!campaign_)
@@ -1879,6 +2181,7 @@ auto Prologue::dispatch_campaign() -> bool
     auto decision = Campaign::evaluate(current_stage, allies, enemies, runtime);
     if (decision.outcome == Campaign::Outcome::pending)
     {
+        battle_->clear_script_markers();
         return false;
     }
     // The visible track is drained, but its controller may retain a last
@@ -2051,12 +2354,27 @@ auto Prologue::begin_temporary_text(unsigned background, unsigned text, unsigned
 auto Prologue::dispatch_sound_event(size_t i) -> bool
 {
     if (events.type(i) != 13) { return false; }
+    if (events.condition(i) == 4)
+    {
+        if (temporary_movie_) { return true; }
+        auto loaded = Flic::try_from_disc(root_, unsigned(events.event_word(i, 5)), disc_);
+        if (!loaded) { fatal(loaded.error()); }
+        temporary_movie_ = std::move(loaded).value();
+        auto first = temporary_movie_->try_next(temporary_movie_frame_);
+        if (!first) { fatal(first.error()); }
+        if (!first.value()) { fatal("Empty script movie"); }
+        temporary_movie_elapsed_ = 0;
+        temporary_movie_event_ = i;
+        event_ = i;
+        return true;
+    }
     if (events.condition(i) == 3)
     {
         if (temporary_text_) { return true; }
         if (!music_audio_) { return false; }
         auto played = begin_temporary_text(unsigned(events.event_word(i, 5)), unsigned(events.event_word(i, 7)), unsigned(events.event_word(i, 9)), i);
         if (!played) { fatal(played.error()); }
+        event_ = i;
         return true;
     }
     if (events.condition(i) == 2 && music_audio_)
@@ -2067,18 +2385,32 @@ auto Prologue::dispatch_sound_event(size_t i) -> bool
             report_error(played.error());
             return false;
         }
-        events.complete(i);
         current_script_music_ = unsigned(events.event_word(i, 5));
-        return true;
     }
-    if (events.condition(i) != 1) { return false; }
-    const int sound = events.event_word(i, 5);
-    if (!stop_effect_audio_ || !script_effect_audio_) { return false; }
-    auto result = original_script_sound(sound, script_effect_audio_, stop_effect_audio_);
-    if (!result)
+    else
     {
-        report_error(result.error());
-        return false;
+        if (events.condition(i) != 1) { return false; }
+        const int sound = events.event_word(i, 5);
+        if (!stop_effect_audio_ || !script_effect_audio_) { return false; }
+        auto result = original_script_sound(sound, script_effect_audio_, stop_effect_audio_);
+        if (!result)
+        {
+            report_error(result.error());
+            return false;
+        }
+    }
+    if (events.line_count(i))
+    {
+        if (battle_ && !story_stage())
+        {
+            script_queue_.push_back(i);
+            return start_campaign_script();
+        }
+        event_ = i;
+        line_ = 0;
+        phase_ = Phase::flag_dialogue;
+        prepare();
+        return true;
     }
     events.complete(i);
     return true;
@@ -2438,6 +2770,18 @@ auto Prologue::campaign_next_stage() const -> unsigned
 
 auto Prologue::restore_campaign_entry(Events restored) -> void
 {
+    for (size_t i = 0; i < restored.event_count(); ++i)
+    {
+        if (restored.type(i) != 6 || restored.condition(i) != 2) { continue; }
+        for (auto& role : restored.units)
+        {
+            for (unsigned offset : { 5u, 7u, 9u })
+            {
+                const int id = restored.event_word(i, offset);
+                if (id > 0 && int(role.id) == id) { role.status_flags &= ~0x80u; }
+            }
+        }
+    }
     restore_battle(std::move(restored), 1);
     restored_story_pending_ = false;
     phase_ = Phase::briefing;
@@ -2470,11 +2814,7 @@ auto Prologue::try_resume_campaign_story_route(Events restored) -> Result<bool>
     {
         return Result<bool>::failure(make_error("Original story route not authorized"));
     }
-    restore_battle(std::move(restored), 1);
-    restored_story_pending_ = false;
-    phase_ = Phase::briefing;
-    briefing_offset_ = 0;
-    prepare_briefing();
+    restore_campaign_entry(std::move(restored));
     if (auto request = Campaign::save_request(Campaign::SavePoint::before_stage_story, 0, 1))
     {
         autosave_requests_.push_back(*request);
@@ -2766,6 +3106,70 @@ auto Prologue::begin_spell_transfer(unsigned target, Battle::Point destination, 
     return true;
 }
 
+auto Prologue::begin_scripted_teleport(Events& source, size_t event, bool dryRun) -> Result<bool>
+{
+    auto* role = original_script_role(source, source.event_word(event, 5));
+    if (!role || !(role->status_flags & 0x80)) { return Result<bool>::success(false); }
+    if (!battle_ || teleport_) { return Result<bool>::failure(make_error("Script teleport presentation unavailable")); }
+    if (!script_effect_audio_) { return Result<bool>::failure(make_error("Script teleport sound adapter unavailable")); }
+    auto initialization = Initialization::create(root_);
+    if (!initialization) { return Result<bool>::failure(initialization.error()); }
+    auto placement = initialization.value().try_placement_map(root_, source.map_id);
+    if (!placement) { return Result<bool>::failure(placement.error()); }
+    int x = source.event_word(event, 7), y = source.event_word(event, 9);
+    if (x < 0 || y < 0 || x >= int(placement.value().width) || y >= int(placement.value().height))
+    {
+        return Result<bool>::failure(make_error("Script teleport destination outside map"));
+    }
+    std::array<std::vector<Save::UnitRecord>, 2> armies;
+    for (const auto& unit : source.units)
+    {
+        Save::UnitRecord record{};
+        record[0x33] = uint8_t(unit.status_flags);
+        for (unsigned byte = 0; byte < 4; ++byte)
+        {
+            record[0x23 + byte] = uint8_t(uint32_t(unit.x) >> (byte * 8));
+            record[0x27 + byte] = uint8_t(uint32_t(unit.y) >> (byte * 8));
+        }
+        armies[unit.hostile()].push_back(record);
+    }
+    const auto destination = Initialization::place(x, y, placement.value(), armies[0], armies[1]);
+    const auto target = unsigned(role - source.units.data());
+    auto candidate = map_;
+    if (!candidate.begin_teleport_arrival(source.units, target, battle_->turn(), true, animation_elapsed_, 194))
+    {
+        return Result<bool>::failure(make_error("Script teleport source bitmap unavailable"));
+    }
+    if (dryRun) { return Result<bool>::success(true); }
+    if (!begin_spell_transfer(target, { destination.first, destination.second }, [this, event, target, destination]
+            {
+                events.units.at(target).x = destination.first;
+                events.units.at(target).y = destination.second;
+                if (synchronous_death_active())
+                {
+                    death_presentation_presented_ = true;
+                    phase_ = Phase::battle;
+                    return;
+                }
+                event_ = event;
+                line_ = 0;
+                if (events.line_count(event))
+                {
+                    phase_ = Phase::flag_dialogue;
+                    prepare();
+                    return;
+                }
+                events.complete(event);
+                dispatch_story();
+            }))
+    {
+        return Result<bool>::failure(make_error("Script teleport transaction rejected"));
+    }
+    teleport_->scripted = true;
+    death_presentation_presented_ = false;
+    return Result<bool>::success(true);
+}
+
 auto Prologue::configure_teleport() -> void
 {
     if (!battle_ || !presentation_driven_)
@@ -2793,13 +3197,41 @@ auto Prologue::evacuation_active() const -> bool { return evacuation_.active(); 
 
 auto Prologue::begin_death_presentation(Events& source, size_t event, bool dryRun) -> Result<bool>
 {
+    if (source.type(event) == 12 && source.condition(event) == 30) { return begin_scripted_teleport(source, event, dryRun); }
     const unsigned type = source.type(event), condition = source.condition(event);
     if (!dryRun) { death_presentation_presented_ = true; }
     if (!DeathDispatch::Stack::presentation_supported(type, condition))
     {
         return Result<bool>::failure(make_error("Unsupported synchronous presentation"));
     }
-    if ((type == 10 && condition == 0) || (type == 12 && (condition <= 1 || condition == 22 || condition == 27 || condition == 28)))
+    if (type == 17 && condition == 0)
+    {
+        if (!battle_) { return Result<bool>::failure(make_error("Contact predicate battle unavailable")); }
+        return Result<bool>::success(Campaign::contact_predicate(source, *battle_, event).value());
+    }
+    if (type == 21)
+    {
+        if (!campaign_scripted_roles_adapter_) { return Result<bool>::failure(make_error("Shared inventory script adapter unavailable")); }
+        auto transaction = campaign_scripted_roles_adapter_(source, event);
+        if (!transaction || transaction->events.stage != source.stage)
+        {
+            return Result<bool>::failure(make_error("Shared inventory script transaction rejected"));
+        }
+        if (!transaction->eligible) { return Result<bool>::success(false); }
+        if (dryRun) { return Result<bool>::success(true); }
+        if (synchronous_death_active() && transaction->commit && !transaction->rollback)
+        {
+            return Result<bool>::failure(make_error("Shared inventory script rollback unavailable"));
+        }
+        source = std::move(transaction->events);
+        if (transaction->commit)
+        {
+            transaction->commit();
+            if (synchronous_death_active()) { death_presentation_commits_.push_back(std::move(transaction->rollback)); }
+        }
+        return Result<bool>::success(true);
+    }
+    if ((type == 10 && condition == 0) || (type == 12 && (condition <= 1 || condition == 22 || condition == 27 || condition == 28 || condition == 33)))
     {
         if (!campaign_scripted_roles_adapter_) { return Result<bool>::failure(make_error("Original461110 synchronous control adapter unavailable")); }
         if (dryRun) { return Result<bool>::success(true); }
@@ -2821,6 +3253,21 @@ auto Prologue::begin_death_presentation(Events& source, size_t event, bool dryRu
             death_presentation_commits_.push_back(std::move(transaction->rollback));
         }
         return Result<bool>::success(true);
+    }
+    if (type == 11 && condition == 9)
+    {
+        if (dryRun) { return Result<bool>::success(true); }
+        phase_ = Phase::battle;
+        death_presentation_presented_ = false;
+        if (!begin_scripted_party_experience(event))
+        {
+            return Result<bool>::failure(make_error("Synchronous party growth rejected"));
+        }
+        return Result<bool>::success(true);
+    }
+    if (type == 19 && condition == 0)
+    {
+        return Result<bool>::success(battle_ && battle_->visited_script_marker(unsigned(source.event_word(event, 3))));
     }
     if (type == 11 && condition == 7)
     {
@@ -2865,19 +3312,34 @@ auto Prologue::begin_death_presentation(Events& source, size_t event, bool dryRu
         }
         return Result<bool>::success(true);
     }
-    if (type == 8 && (condition == 0 || condition == 4))
+    if (type == 8 && (condition == 0 || condition == 3 || condition == 4 || condition == 9 || condition == 10))
     {
         // 42064A/4207A0：定位并展示；4另保存画面并等待46C34D(100)。
         int x = source.event_word(event, 5), y = source.event_word(event, 7);
-        if (condition == 4 && x && !y)
+        if (condition == 3 || condition == 10 || (condition == 4 && x && !y))
         {
-            auto* role = original_script_role(source, x);
-            if (!role) { return Result<bool>::success(false); }
+            const auto role = std::find_if(source.units.begin(), source.units.end(), [x](const auto& unit)
+                {
+                    return int(unit.id) == x && !(unit.status_flags & 0x20) && (unit.status_flags & 0x80);
+                });
+            if (role == source.units.end()) { return Result<bool>::success(false); }
             x = role->x;
             y = role->y;
         }
+        if ((condition == 9 || condition == 10) && (x < 0 || x >= int(map_.width) || y < 0 || y >= int(map_.height * 2)))
+        {
+            return Result<bool>::failure(make_error("Script camera target outside map"));
+        }
         if (!dryRun)
         {
+            if (condition == 9 || condition == 10)
+            {
+                script_camera_target_ = Battle::Point{ x, y };
+                script_camera_presented_ = false;
+                death_presentation_presented_ = false;
+                phase_ = Phase::battle;
+                return Result<bool>::success(true);
+            }
             map_.center(x, y);
             phase_ = Phase::battle;
             if (condition == 4)
@@ -2973,8 +3435,16 @@ auto Prologue::begin_death_presentation(Events& source, size_t event, bool dryRu
     }
     if (!campaign_) { campaign_.emplace(root_); }
     // 46127C的[record+5] SAR16为WORD7动作，[record+7] SAR16为WORD9方向。
-    const unsigned action = unsigned(uint16_t(source.event_word(event, 7)));
+    unsigned action = unsigned(uint16_t(source.event_word(event, 7)));
     facing = unsigned(source.event_word(event, 9)) & 3;
+    if (condition == 32)
+    {
+        auto animation = source.try_script_attack_animation(*role);
+        if (!animation) { return Result<bool>::failure(animation.error()); }
+        if (!animation.value()) { return Result<bool>::success(true); }
+        action = *animation.value();
+        facing = unsigned(source.event_word(event, 7)) & 3;
+    }
     auto frames = campaign_->try_animation_sequence_length(role->appearance, action * 4 + facing);
     if (!frames) { return Result<bool>::failure(frames.error()); }
     if (!dryRun)
@@ -3117,9 +3587,9 @@ auto Prologue::inject_synchronous_death_failure_for_test() -> bool
 
 auto Prologue::invisibility_presentation_pending() const -> bool { return map_.invisibility_present_pending(); }
 
-auto Prologue::original_save_boundary_ready() const -> bool { return !campaign_travel_active() && !temporary_text_ && !deployment_requested_ && !growth_active() && !summon_publish_ && !spirit_sight_pending && !map_.invisibility_present_pending() && !teleport_ && !skill_visual_active() && !synchronous_death_active() && !skill94_death_commit_ && (!battle_ || (!battle_->ai_skill_pending() && !battle_->combat_feedback_active() && !battle_->animating_movement())); }
+auto Prologue::original_save_boundary_ready() const -> bool { return !settled_next_stage_ && !campaign_travel_active() && !script_camera_target_ && !temporary_text_ && !temporary_movie_ && !deployment_requested_ && !growth_active() && !summon_publish_ && !spirit_sight_pending && !map_.invisibility_present_pending() && !teleport_ && !skill_visual_active() && !synchronous_death_active() && !skill94_death_commit_ && (!battle_ || (!battle_->has_script_markers() && !battle_->ai_skill_pending() && !battle_->combat_feedback_active() && !battle_->animating_movement())); }
 
-auto Prologue::temporary_text_active() const -> bool { return temporary_text_.has_value(); }
+auto Prologue::temporary_text_active() const -> bool { return temporary_text_.has_value() || temporary_movie_.has_value(); }
 
 auto Prologue::observe_music(unsigned id) -> void
 {
@@ -3129,6 +3599,37 @@ auto Prologue::observe_music(unsigned id) -> void
 auto Prologue::cancel_temporary_text() -> void
 {
     if (temporary_text_) { temporary_text_->cancel(); }
+    if (temporary_movie_)
+    {
+        const auto event = temporary_movie_event_;
+        temporary_movie_.reset();
+        if (settled_next_stage_)
+        {
+            auto continued = continue_victory_media();
+            if (!continued) { set_campaign_blocker(continued.error().message); }
+            return;
+        }
+        if (events.line_count(event))
+        {
+            const auto resume = phase_;
+            event_ = event;
+            line_ = 0;
+            phase_ = Phase::flag_dialogue;
+            if (battle_ && !story_stage())
+            {
+                script_return_ = resume;
+                phase_ = Phase::campaign_dialogue;
+            }
+            prepare();
+            return;
+        }
+        events.complete(event);
+        if (battle_ && !story_stage()) { dispatch_campaign(); }
+        else
+        {
+            dispatch_story();
+        }
+    }
 }
 
 auto Prologue::deployment_requested() const -> bool { return deployment_requested_; }
@@ -3174,6 +3675,7 @@ auto Prologue::begin_synchronous_death(unsigned role, std::function<void()> resu
         if (unit == staged.units.end() || dying->id != role) { return false; }
         *unit = *dying;
     }
+    DeathDispatch::prepare_conditions(staged, role);
     auto plan = DeathDispatch::continuation(staged, role, [this](const Events& e, size_t i) -> Result<bool>
         {
             if (e.condition(i) == 1 && (!script_effect_audio_ || !stop_effect_audio_)) { return Result<bool>::failure(make_error("Original death script effect adapter unavailable")); }
@@ -3190,6 +3692,7 @@ auto Prologue::begin_synchronous_death(unsigned role, std::function<void()> resu
     }
     if (plan.dialogue.empty())
     {
+        events.flags = staged.flags;
         resume();
         return true;
     }
@@ -3222,17 +3725,28 @@ auto Prologue::begin_skill94_death(unsigned target, std::function<void()> commit
     pose[target].status_flags &= ~0x20u;
     pose[target].hp = std::max(1, pose[target].hp);
     auto candidate = map_;
-    if (!candidate.begin_disappearance(pose, target, battle_->turn(), animation_elapsed_, true)) { return false; }
-    auto sounded = play_death_effect();
-    if (!sounded)
+    const bool departure = events.units[target].status_flags & 0x40;
+    if (departure)
     {
-        report_error(sounded.error());
-        return false;
+        pose[target].status_flags |= 0x80u;
+        if (!candidate.begin_teleport_arrival(pose, target, battle_->turn(), true, animation_elapsed_)) { return false; }
+    }
+    else
+    {
+        if (!candidate.begin_disappearance(pose, target, battle_->turn(), animation_elapsed_, true)) { return false; }
+        auto sounded = play_death_effect();
+        if (!sounded)
+        {
+            report_error(sounded.error());
+            return false;
+        }
     }
     map_ = std::move(candidate);
     skill94_death_commit_ = std::move(commit);
     skill94_death_presented_ = false;
     skill94_death_frame_ = 0;
+    skill94_departure_ = departure;
+    skill94_departure_wait_ms_ = departure ? 400 : 0;
     battle_->lock_skill94_death(true);
     return true;
 }
@@ -3312,11 +3826,13 @@ auto Prologue::begin_damage_area_feedback(unsigned actor, std::shared_ptr<std::v
 
 auto Prologue::frame_presented() -> void
 {
+    if (temporary_text_) { temporary_text_->frame_presented(); }
     if (travel_map_ && phase_ == Phase::briefing) { briefing_presented_ = true; }
     if (travel_map_) { travel_map_->travel_presented(); }
     if (campaign_defeated() && !defeat_finished()) { defeat_presented_ = true; }
     if (item_presentation_) { item_presentation_->presented = true; }
-    if (synchronous_death_active() && synchronous_death_stack_->presentation_pending() && !death_camera_wait_ms_) { death_presentation_presented_ = true; }
+    if (script_camera_target_) { script_camera_presented_ = true; }
+    if (synchronous_death_active() && synchronous_death_stack_->presentation_pending() && !death_camera_wait_ms_ && !script_camera_target_ && !teleport_) { death_presentation_presented_ = true; }
     if (growth_active()) { growth_presented_ = true; }
     if (summon_map_) { summon_map_->summon_growth_presented(); }
     map_.invisibility_presented();
@@ -3904,6 +4420,14 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         return Result<bool>::success(true);
     }
     death_camera_wait_ms_ -= std::min(death_camera_wait_ms_, milliseconds);
+    if (script_camera_target_)
+    {
+        if (!script_camera_presented_) { return Result<bool>::success(true); }
+        script_camera_presented_ = false;
+        if (!map_.evacuation_camera_step(script_camera_target_->x, script_camera_target_->y)) { return Result<bool>::success(true); }
+        script_camera_target_.reset();
+        if (synchronous_death_active()) { return Result<bool>::success(true); }
+    }
     if (campaign_defeated() && !defeat_finished())
     {
         defeat_clock_ += milliseconds;
@@ -3926,13 +4450,27 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         bool resume_script = temporary_event_ < events.event_count();
         if (resume_script) { events.complete(temporary_event_); }
         temporary_text_.reset();
+        if (settled_next_stage_) { return continue_victory_media(); }
         if (resume_script)
         {
-            if (battle_) { dispatch_campaign(); }
+            if (battle_ && !story_stage()) { dispatch_campaign(); }
             else
             {
                 dispatch_story();
             }
+        }
+        return Result<bool>::success(true);
+    }
+    if (temporary_movie_)
+    {
+        temporary_movie_elapsed_ += milliseconds;
+        if (temporary_movie_elapsed_ < temporary_movie_->delay) { return Result<bool>::success(true); }
+        temporary_movie_elapsed_ %= temporary_movie_->delay;
+        auto frame = temporary_movie_->try_next(temporary_movie_frame_);
+        if (!frame) { return Result<bool>::failure(frame.error()); }
+        if (!frame.value())
+        {
+            cancel_temporary_text();
         }
         return Result<bool>::success(true);
     }
@@ -4049,6 +4587,27 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
                 return Result<bool>::success(true);
             }
             u.action_state = 1;
+            if (t.scripted)
+            {
+                if (!script_effect_audio_)
+                {
+                    rollback_teleport();
+                    return Result<bool>::failure(make_error("Script teleport sound adapter unavailable"));
+                }
+                auto played = script_effect_audio_(104, 0);
+                if (!played)
+                {
+                    rollback_teleport();
+                    return Result<bool>::failure(played.error());
+                }
+                if (!map_.begin_teleport_arrival(roster, t.target, battle_->turn(), true, t.pose_time, 194))
+                {
+                    rollback_teleport();
+                    return Result<bool>::failure(make_error("Script teleport departure bitmap unavailable"));
+                }
+                t.phase = 4;
+                return Result<bool>::success(true);
+            }
             if (!spell_transfer_publish_ && events.movement_class(u) == 2 && script_effect_audio_)
             {
                 auto played = script_effect_audio_(104, 0);
@@ -4061,6 +4620,13 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
             t.phase = 1;
             return Result<bool>::success(true);
         }
+        if (t.phase == 4)
+        {
+            map_.teleport_arrival_presented();
+            map_.tick_teleport_arrival(milliseconds);
+            if (!map_.teleport_arrival_active()) { t.phase = 1; }
+            return Result<bool>::success(true);
+        }
         if (t.phase == 1)
         {
             if (!map_.evacuation_visible(t.destination.x, t.destination.y) && !map_.evacuation_camera_step(t.destination.x, t.destination.y))
@@ -4071,7 +4637,7 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
             u.y = t.destination.y;
             // 45DB10 keeps2D=1 throughout454ED5, restoring it only after arrival.
             u.action_state = 1;
-            if (!spell_transfer_publish_ && events.movement_class(u) == 2 && script_effect_audio_)
+            if ((t.scripted || (!spell_transfer_publish_ && events.movement_class(u) == 2)) && script_effect_audio_)
             {
                 auto played = script_effect_audio_(104, 0);
                 if (!played)
@@ -4198,15 +4764,33 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         {
             return Result<bool>::success(true);
         }
-        map_.tick_disappearance(milliseconds);
-        if (map_.disappearance_finished())
+        bool done = false;
+        if (skill94_departure_)
+        {
+            skill94_death_presented_ = false;
+            if (skill94_departure_wait_ms_)
+            {
+                skill94_departure_wait_ms_ -= std::min(milliseconds, skill94_departure_wait_ms_);
+                return Result<bool>::success(true);
+            }
+            map_.teleport_arrival_presented();
+            map_.tick_teleport_arrival(milliseconds);
+            done = !map_.teleport_arrival_active();
+        }
+        else
+        {
+            map_.tick_disappearance(milliseconds);
+            done = map_.disappearance_finished();
+        }
+        if (done)
         {
             auto commit = std::move(skill94_death_commit_);
             skill94_death_commit_ = {};
+            skill94_departure_ = false;
             battle_->lock_skill94_death(false);
             commit();
         }
-        else if (map_.disappearance_frame() != skill94_death_frame_)
+        else if (!skill94_departure_ && map_.disappearance_frame() != skill94_death_frame_)
         {
             skill94_death_frame_ = map_.disappearance_frame();
             skill94_death_presented_ = false;
@@ -4365,6 +4949,14 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         story_wait_ms_ -= std::min(story_wait_ms_, milliseconds);
         if (story_wait_ms_)
         {
+            return Result<bool>::success(true);
+        }
+        if (events.line_count(story_wait_event_))
+        {
+            event_ = story_wait_event_;
+            line_ = 0;
+            phase_ = Phase::flag_dialogue;
+            prepare();
             return Result<bool>::success(true);
         }
         events.complete(story_wait_event_);
@@ -5266,10 +5858,67 @@ auto Prologue::advance() -> void
     }
 }
 
+auto Prologue::continue_victory_media() -> Result<bool>
+{
+    if (!settled_next_stage_) { return Result<bool>::failure(make_error("Victory media continuation unavailable")); }
+    const auto media = events.victory_media.value_or(std::array<uint16_t, 4>{});
+    if (victory_media_cursor_ == 0)
+    {
+        if (media[0])
+        {
+            auto movie = Flic::try_from_disc(root_, media[0], disc_);
+            if (!movie) { return Result<bool>::failure(movie.error()); }
+            temporary_movie_ = std::move(movie).value();
+            auto frame = temporary_movie_->try_next(temporary_movie_frame_);
+            if (!frame || !frame.value())
+            {
+                temporary_movie_.reset();
+                return Result<bool>::failure(make_error("Victory movie first frame unavailable"));
+            }
+            temporary_movie_elapsed_ = 0;
+            ++victory_media_cursor_;
+            return Result<bool>::success(true);
+        }
+        ++victory_media_cursor_;
+    }
+    if (victory_media_cursor_ == 1)
+    {
+        if (media[1] && media[2] && media[3])
+        {
+            auto begun = begin_temporary_text(media[1], media[2], media[3], events.event_count());
+            if (begun && begun.value()) { ++victory_media_cursor_; }
+            return begun;
+        }
+        ++victory_media_cursor_;
+    }
+    const unsigned next = *settled_next_stage_;
+    if (!next)
+    {
+        ending_.emplace(root_, events, disc_);
+        phase_ = Phase::campaign_blocked;
+    }
+    else if (campaign().stage(next).mode == 3)
+    {
+        story_route_ = next;
+        phase_ = Phase::story_ready;
+    }
+    else
+    {
+        interbattle_.emplace(root_, disc_);
+        interbattle_->configure_town(root_, events.stage);
+        if (events.stage >= 201 && events.interbattle_town_id) { interbattle_->configure_town(root_, events.interbattle_town_id); }
+        phase_ = Phase::interbattle;
+    }
+    settled_next_stage_.reset();
+    campaign_blocker_.clear();
+    return Result<bool>::success(true);
+}
+
 auto Prologue::try_advance() -> Result<bool>
 {
     if (travel_map_ && !travel_map_->travel_done()) { return Result<bool>::success(true); }
     if (growth_active()) { return Result<bool>::success(true); }
+    if (temporary_text_ || temporary_movie_) { return Result<bool>::success(true); }
     if (deployment_requested_) { return Result<bool>::success(true); }
     if (teleport_ || evacuation_.active() || death_location_)
     {
@@ -5310,6 +5959,12 @@ auto Prologue::try_advance() -> Result<bool>
         }
         events = std::move(staged);
         campaign_settled_ = true;
+        if (events.victory_media)
+        {
+            settled_next_stage_ = settlement.next;
+            victory_media_cursor_ = 0;
+            return continue_victory_media();
+        }
         if (terminal)
         {
             // 40DDCF: successful battle with4F7CE0==0 returns state17h;
@@ -5497,6 +6152,11 @@ auto Prologue::try_advance() -> Result<bool>
     }
     if (page_ + 1 < pages_.size())
     {
+        if (script_effect_audio_)
+        {
+            auto played = script_effect_audio_(100, 0);
+            if (!played) { return Result<bool>::failure(played.error()); }
+        }
         ++page_;
         revealed_glyphs_ = 0;
         text_elapsed_ = 0;
@@ -5506,6 +6166,11 @@ auto Prologue::try_advance() -> Result<bool>
     {
         auto played = music_audio_(unsigned(dialogue_music_after_));
         if (!played) { return played; }
+    }
+    if (script_effect_audio_)
+    {
+        auto played = script_effect_audio_(100, 0);
+        if (!played) { return Result<bool>::failure(played.error()); }
     }
     if (++line_ < events.line_count(event_))
     {
@@ -5672,7 +6337,7 @@ auto Prologue::draw_terrain_panel(const Menu& font, std::vector<uint8_t>& image,
 
 auto Prologue::draw_battle_edge_hud(const Menu& font, std::vector<uint8_t>& image) const -> void
 {
-    if (!in_battle() || battle_menu_overlay_ || battle_->animating_movement() || skill_visual_active() || battle_->combat_feedback_active() || temporary_text_ || (battle_->state() != Battle::State::idle && battle_->state() != Battle::State::movement)) { return; }
+    if (!in_battle() || battle_menu_overlay_ || battle_->animating_movement() || skill_visual_active() || battle_->combat_feedback_active() || temporary_text_active() || (battle_->state() != Battle::State::idle && battle_->state() != Battle::State::movement)) { return; }
     const int stride = framebuffer_width(image), height = framebuffer_height(image);
     if (stride != screen_width || height != screen_height) { fatal("Invalid battle HUD framebuffer"); }
     if (battle_->hovered_unit(events.units) < 0 && battle_->hovered_cell().x >= 0 && battle_->hovered_cell().y >= 0)
@@ -5727,7 +6392,7 @@ auto Prologue::draw(const Menu& font, const std::function<void(std::vector<uint8
 
 auto Prologue::cycle_frame(std::vector<uint8_t>& image) const -> void
 {
-    if (palette_effects_ && phase_ != Phase::briefing && !interbattle_active() && !ending_active()) { palette_effects_->cycle(image, animation_elapsed_); }
+    if (palette_effects_ && phase_ != Phase::briefing && !interbattle_active() && !ending_active() && !temporary_text_active()) { palette_effects_->cycle(image, animation_elapsed_); }
 }
 
 auto Prologue::prepare_visual_background(const std::function<Result<std::vector<uint8_t>>(Map&)>& prepare, bool shake) -> Result<std::vector<uint8_t>>
@@ -5762,7 +6427,7 @@ auto Prologue::prepare_visual_background(const std::function<Result<std::vector<
 
 auto Prologue::wide_frame(const Menu& font, const std::vector<uint8_t>& center, bool cycle, const std::function<void(std::vector<uint8_t>&)>& groundOverlay) const -> std::vector<uint8_t>
 {
-    if (campaign_travel_active() || phase_ == Phase::briefing || interbattle_active() || ending_active() || temporary_text_ || campaign_defeated())
+    if (campaign_travel_active() || phase_ == Phase::briefing || interbattle_active() || ending_active() || temporary_text_ || temporary_movie_ || campaign_defeated())
     {
         std::vector<uint8_t> image(WideViewport::bytes());
         paste_page_center(image, center);
@@ -5973,6 +6638,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
     }
     if (travel_map_ && !travel_map_->travel_done()) { return travel_map_->draw(font); }
     if (texture_resources.active()) { texture_resources.set_elapsed(animation_elapsed_); }
+    if (!worldOnly && temporary_movie_) { return temporary_movie_frame_; }
     if (!worldOnly && temporary_text_) { return temporary_text_->draw(); }
     map_.set_army_modes(events.army_modes);
     if (death_location_)
@@ -6139,7 +6805,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
         summon_map_->draw_units(background, summon_roster_, battle_->turn(), animation_elapsed_);
         return background;
     }
-    if (teleport_)
+    if (teleport_ && teleport_->phase != 0)
     {
         auto rendered = spell_transfer_publish_ ? spell_transfer_roster_ : events.units;
         auto& u = rendered.at(teleport_->target);
@@ -6408,6 +7074,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
     if (phase_ == Phase::briefing)
     {
         if (travel_map_) { image = travel_map_->draw(font, false); }
+        else if (!briefing_background_.empty()) { image = briefing_background_; }
         else
         {
             std::fill(image.begin(), image.end(), 0);
@@ -6463,7 +7130,10 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
             {
                 break;
             }
-            font.draw_big5(image, { uint8_t(lead), briefing_page_.at(p++) }, x, y, travel_map_ ? 10 : 56);
+            unsigned color = 56;
+            if (travel_map_) { color = 10; }
+            else if (!briefing_background_.empty()) { color = 254; }
+            font.draw_big5(image, { uint8_t(lead), briefing_page_.at(p++) }, x, y, color);
             x += 24;
             if (x >= 538)
             {

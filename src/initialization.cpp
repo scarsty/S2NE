@@ -814,7 +814,7 @@ auto Initialization::try_insert_scripted_roles(const Save::State& before, const 
     {
         return try_reset_scripted_role(before, expanded, event);
     }
-    if (expanded.type(event) == 12 && (expanded.condition(event) == 22 || expanded.condition(event) == 1))
+    if (expanded.type(event) == 12 && (expanded.condition(event) == 22 || expanded.condition(event) == 1 || expanded.condition(event) == 33))
     {
         return try_mutate_scripted_control(before, expanded, event);
     }
@@ -948,7 +948,7 @@ auto Initialization::try_learn_scripted_range(const Save::State& before, const E
 auto Initialization::try_mutate_scripted_control(const Save::State& before, const Events& current, size_t event) const -> Result<Save::State>
 {
     int condition = current.condition(event);
-    if (current.type(event) != 12 || (condition != 22 && condition != 1) || SaveBridge::get(before.globals_4f7cd0, 8, 4) != current.stage)
+    if (current.type(event) != 12 || (condition != 22 && condition != 1 && condition != 33) || SaveBridge::get(before.globals_4f7cd0, 8, 4) != current.stage)
     {
         return Result<Save::State>::failure(make_error("Invalid original control mutation"));
     }
@@ -964,7 +964,35 @@ auto Initialization::try_mutate_scripted_control(const Save::State& before, cons
                 {
                     return Result<Save::State>::success(std::move(staged));
                 }
-                if (condition == 22)
+                if (condition == 33)
+                {
+                    auto& target = staged.groups[1];
+                    if (target.units.size() >= Save::maximum_units) { return Result<Save::State>::failure(make_error("Scripted enemy transfer army capacity exceeded")); }
+                    if ((!group.carried_items.empty() && group.carried_items.size() != group.units.size())
+                        || (!target.carried_items.empty() && target.carried_items.size() != target.units.size()))
+                    {
+                        return Result<Save::State>::failure(make_error("Scripted enemy transfer inventory mismatch"));
+                    }
+                    const size_t index = size_t(&role - group.units.data());
+                    const auto carried = group.carried_items.empty() ? std::optional<std::array<uint16_t, 4>>{} : group.carried_items[index];
+                    auto clone = role;
+                    SaveBridge::put(role, 8, 1);
+                    role[0x33] = uint8_t((role[0x33] | 0x40) & 0x7F);
+                    SaveBridge::put(clone, 0, uint32_t(target.units.size() + 1));
+                    SaveBridge::put(clone, 8, SaveBridge::get(target.metadata, 4, 4) ? 1 : 0);
+                    clone[0x33] = uint8_t((clone[0x33] & ~0x40) | 0x80);
+                    SaveBridge::put(clone, 0x91, 0);
+                    SaveBridge::put(clone, 0x93, 0);
+                    SaveBridge::put(clone, 0x9A, 0, 4);
+                    SaveBridge::put(clone, 0x9E, 0, 4);
+                    if (carried || !target.carried_items.empty())
+                    {
+                        if (target.carried_items.empty()) { target.carried_items.resize(target.units.size()); }
+                        target.carried_items.push_back(carried);
+                    }
+                    target.units.push_back(clone);
+                }
+                else if (condition == 22)
                 {
                     SaveBridge::put(role, 8, 0);
                     SaveBridge::put(role, 10, 1);
@@ -1023,7 +1051,25 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
 {
     auto config = opening();
     const bool custom_stage = stage >= 201;
-    if (!custom_stage && stage != (opening_flags[40] ? config.alternate_stage : config.primary_stage))
+    bool content_entry = false;
+    std::optional<std::array<int32_t, 6>> script_statistics;
+    if (std::filesystem::exists(root / "content.json"))
+    {
+        std::ifstream file(root / "content.json");
+        const auto content = nlohmann::json::parse(file);
+        if (content.contains("script_statistics"))
+        {
+            const auto& values = content.at("script_statistics");
+            if (!values.is_array() || values.size() != 6) { return Result<Save::State>::failure(make_error("Invalid initial script statistics")); }
+            script_statistics = values.get<std::array<int32_t, 6>>();
+        }
+        content_entry = stage == content.at("entry_stage").get<unsigned>();
+        for (const auto& entry : content.value("fresh_stages", nlohmann::json::array()))
+        {
+            content_entry |= stage == entry.get<unsigned>();
+        }
+    }
+    if (!custom_stage && !content_entry && stage != (opening_flags[40] ? config.alternate_stage : config.primary_stage))
     {
         return Result<Save::State>::failure(make_error("Fresh stage does not match original opening flag40"));
     }
@@ -1041,6 +1087,7 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
         return Result<Save::State>::failure(loaded.error());
     }
     Save::State raw;
+    raw.script_statistics = script_statistics;
     raw.flags_4f7d10 = expanded.flags;
     raw.event_states = expanded.save_event_states();
     auto put = [](auto& b, size_t p, uint32_t v, unsigned n = 4)
@@ -1089,6 +1136,7 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
     }
     raw.groups[0] = empty_group();
     raw.groups[1] = empty_group();
+    raw.victory_media.reset();
     auto mapResult = try_placement_map(root, expanded.map_id);
     if (!mapResult)
     {

@@ -24,6 +24,7 @@ class SaveBridge
     static void patch_unit(Raw& record, const Events::Unit& unit);
 
 public:
+    static Result<bool> try_script_inventory(const Events& events, Save::State& state, size_t event);
     static Result<bool> try_transfer_carried_item(Events& events, Save::State& state, size_t event);
     static void grant_scripted_item(Save::State& candidate, unsigned item);
     static void order_third_route_roster(Save::State& state);

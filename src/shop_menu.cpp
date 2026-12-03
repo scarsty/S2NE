@@ -114,7 +114,16 @@ auto ShopMenu::try_merchant(std::vector<uint8_t>& image, unsigned portrait) cons
         portrait_index = portraits.at(option_ - 1) * 2 - 2;
     }
     // 41144E ->426728(167,0): CEL group3 portrait pair, index332.
-    size_t g = dword(pal_, 824) - 58, p = g + dword(cel_, g + 2 + portrait_index * 8);
+    ResourceReader palette(pal_), archive(cel_);
+    const auto address = palette.number(824, 4);
+    if (!palette || address < 58) { return s2ne::Result<bool>::failure(make_error("Invalid merchant portrait directory")); }
+    const size_t g = address - 58;
+    const auto count = archive.number(g);
+    if (!archive || portrait_index >= count) { return s2ne::Result<bool>::failure(make_error("Merchant portrait is missing")); }
+    const size_t entry = g + 2 + size_t(portrait_index) * 8;
+    const size_t offset = archive.number(entry, 4), length = archive.number(entry + 4, 4);
+    if (!archive || !archive.extent(g + offset, length) || length < 5) { return s2ne::Result<bool>::failure(make_error("Invalid merchant portrait extent")); }
+    const size_t p = g + offset;
     unsigned w = word(cel_, p + 1) + 1;
     return draw_original_sprite(image, cel_, pal_, p, true, 80 - int(w) / 2, 37, ZeroRun::transparent);
 }
@@ -590,7 +599,7 @@ auto ShopMenu::scan(unsigned code, Save::State& state) -> bool
         }
         if (code == 0x1C || code == 0x39)
         {
-            select_category(unsigned(option_ - 1), state);
+            if (option_) { select_category(unsigned(option_ - 1), state); }
         }
     }
     else if (page_ == Page::sale)
@@ -731,6 +740,7 @@ auto ShopMenu::mouse(int x, int y, bool left, bool right, Save::State& state) ->
     }
     if (page_ == Page::shop)
     {
+        option_ = 0;
         for (unsigned i = 0; i < 4; ++i)
         {
             auto r = rectangles[i];
@@ -799,6 +809,7 @@ auto ShopMenu::draw(const Save::State& state, FullWidthCanvas* canvas) const -> 
     auto image = background_.background();
     if (page_ == Page::shop)
     {
+        if (!option_) { return image; }
         auto r = rectangles[size_t(option_ - 1)];
         auto s = font_.text_bytes(unsigned(option_ == 4 ? 199 : 92 + option_));
         background_.draw_caption(image, unsigned(option_ == 4 ? 199 : 92 + option_), (r.left + r.right) / 2 - int(s.size()) * 4, (r.top + r.bottom) / 2 - 30);

@@ -93,9 +93,12 @@ auto CampaignPersistence::try_settle(Events events, const Campaign::Settlement& 
     }
     auto raw = std::move(captured).value();
     auto& group = raw.groups[0];
-    if (group.inventory.size() != 302)
+    auto items = read_resource(root_ / "ITEMSP.BIN");
+    if (!items) { return Result<RewardState>::failure(items.error()); }
+    const auto item_count = Save::item_count(items.value());
+    if (!item_count || group.inventory.size() != item_count)
     {
-        return Result<RewardState>::failure(make_error("Campaign requires complete original302-item inventory"));
+        return Result<RewardState>::failure(make_error("Campaign inventory does not match content item table"));
     }
     for (const auto& reward : plan.rewards)
     {
@@ -140,7 +143,7 @@ auto CampaignPersistence::try_settle(Events events, const Campaign::Settlement& 
         {
             for (int item : reward.values)
             {
-                if (item < 1 || item > 302)
+                if (item < 1 || size_t(item) > item_count)
                 {
                     return Result<RewardState>::failure(make_error("Invalid original reward item"));
                 }
@@ -153,12 +156,21 @@ auto CampaignPersistence::try_settle(Events events, const Campaign::Settlement& 
         }
     }
     auto staged_random = random;
+    if (events.victory_script_statistic_increment && !events.script_statistics)
+    {
+        return Result<RewardState>::failure(make_error("Victory script statistics baseline unavailable"));
+    }
     for (size_t i = 0; i < group.units.size(); ++i)
     {
         auto& u = events.units.at(i);
         if (!Campaign::living(u))
         {
             continue;
+        }
+        if (events.victory_script_statistic_increment && u.id >= 6 && u.id <= 9)
+        {
+            auto& value = events.script_statistics->at(u.id - 4);
+            value = int32_t(uint32_t(value) + uint32_t(*events.victory_script_statistic_increment));
         }
         u.experience = uint16_t(u.experience + 30u);
         if (!progression_.award_native(u, staged_random, 0, promotion_, [=]
@@ -254,6 +266,7 @@ auto CampaignPersistence::try_deploy_next(const Events& previous, const Save::St
         return Result<Events>::failure(make_error("Original intermediate campaign stage requires dedicated dispatcher: source=" + std::to_string(previous.stage) + " target=" + std::to_string(target) + " mode=" + std::to_string(target ? campaign.stage(target).mode : 0)));
     }
     Events next = previous;
+    next.victory_media.reset();
     next.clear_stage_flags();
     auto loaded = next.try_load_stage(target);
     if (!loaded)

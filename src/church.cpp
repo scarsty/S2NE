@@ -27,6 +27,7 @@ auto Church::load_recipients(Save::State& state, bool promoting) -> void
         role_panel_ = std::make_unique<RolePanel>(root_);
     }
     roles_ = std::make_unique<Events>(root_, state.globals_4f7cd0.at(28));
+    roles_->load_stage(SaveBridge::get(state.globals_4f7cd0, 8, 4));
     roles_->units.clear();
     recipients_.clear();
     std::optional<Promotion> rules;
@@ -520,6 +521,7 @@ auto Church::scan(unsigned code, Save::State& state) -> bool
     {
         return false;
     }
+    if (!selected_) { return false; }
     blocker_.clear();
     if (selected_ == 2)
     {
@@ -614,6 +616,7 @@ auto Church::mouse(int x, int y, bool left, bool right, Save::State& state) -> b
     {
         return false;
     }
+    selected_ = 0;
     for (unsigned i = 0; i < 3; ++i)
     {
         auto r = rectangles[i];
@@ -642,6 +645,7 @@ auto Church::draw(const Save::State& state) const -> std::vector<uint8_t>
     if (page_ == Page::menu || page_ == Page::closed)
     {
         auto image = background_.background();
+        if (page_ == Page::closed || !selected_) { return image; }
         auto r = rectangles[selected_ - 1];
         auto label = font_.text_bytes(195 + selected_);
         background_.draw_caption(image, 195 + selected_, (r.left + r.right) / 2 - int(label.size()) * 4, (r.top + r.bottom) / 2 - 30);
