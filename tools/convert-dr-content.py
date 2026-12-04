@@ -132,14 +132,80 @@ def stage_record(stage, class_base=0):
     texts = struct.pack("<7H", len(name), len(brief), len(victory), len(defeat),
                         len(conditions[0]), len(conditions[1]), len(losses))
     texts += name + brief + victory + words(conditions[0]) + words(conditions[1]) + defeat + words(losses)
-    data = units + texts + script(stage["events"])
+    rewards = stage.get("rewards", [])
+    directory = b"".join(struct.pack("<HH", reward["type"], len(reward["values"])) for reward in rewards)
+    reward_data = directory + b"".join(words(reward["values"]) for reward in rewards)
+    data = reward_data + units + texts + script(stage["events"])
     header = bytearray(30)
     source = bytes(stage["source_header"])
     header[8:18] = source[8:18]
     header[18:21] = source[17:20]
     header[21] = source[20]
+    header[25] = len(rewards)
+    put(header, 26, len(reward_data))
     put(header, 4, len(data))
     return header, data
+
+
+def item_record(entry):
+    source = entry["source_record"]
+    record = bytearray(entry["ne_record"])
+    record[22] = source[22]
+    record[26:28] = bytes(source[25:27])
+    record[31:35] = number(bytes(source), 27, 2).to_bytes(4, "little")
+    record[35:37] = bytes(source[29:31])
+    # NE auto-equipment uses an increasing rank; preserve DR's item order.
+    record[37] = entry["source_id"]
+    return record
+
+
+def class_record(entry):
+    record = bytearray(entry["ne_record"])
+    record[35:37] = bytes(entry["source_record"][26:28])
+    return record
+
+
+def item_help(source, baseline, item_base):
+    palette = (source / "SUPER2.PAL").read_bytes()
+    count = number(palette, 768, 2) - 56 + number(palette, 770, 2) - 11
+    offset = number(palette, 774 + count * 8) - 8
+    size = number(palette, 778 + count * 8) - 8
+    original = (source / "SUPER2.DAT").read_bytes()[offset:offset + size]
+    entries = original[2:].split(b"\0")
+    baseline_entries = baseline[2:].split(b"\0")
+    if (entries[-1] or baseline_entries[-1]
+            or len(entries) - 1 != number(original, 0, 2)
+            or len(baseline_entries) - 1 != item_base + 1):
+        raise ValueError("Invalid item help string table")
+    return struct.pack("<H", item_base + number(original, 0, 2)) + baseline[2:] + b"\0".join(entries[1:])
+
+
+def stage_rewards(source, ident, item_base):
+    palette = (source / "SUPER2.PAL").read_bytes()
+    binary = (source / "SUPER2.BIN").read_bytes()
+    count = number(palette, 768, 2) - 56
+    base = number(palette, 774 + count * 8) - 11
+    header = base + 2 + (ident - 1) * 27
+    start = base + number(binary, header)
+    end = start + number(binary, header + 23)
+    cursor = start + 14 + sum(number(binary, start + i, 2) for i in (0, 2, 4, 6))
+    cursor += 2 * sum(number(binary, start + i, 2) for i in (8, 10, 12))
+    rewards = []
+    sections = binary[header + 22]
+    directory = cursor
+    cursor += sections * 4
+    for index in range(sections):
+        kind, length = struct.unpack_from("<HH", binary, directory + index * 4)
+        if kind not in (1, 2, 3, 4) or cursor + length * 2 > end:
+            raise ValueError(f"Invalid DR reward section: {ident}")
+        values = list(struct.unpack_from(f"<{length}h", binary, cursor))
+        cursor += length * 2
+        if kind == 4:
+            values = [value + item_base for value in values]
+        rewards.append({"type": kind, "values": values})
+    if cursor != end:
+        raise ValueError(f"Invalid DR reward extent: {ident}")
+    return rewards
 
 
 def bundle(palette, source, spans, fnv, kind=2, secondary=None):
@@ -217,6 +283,31 @@ def read_script_configuration(source):
     cursor += 2 + number(data, cursor, 2)
     cursor += 2
     return data[cursor:]
+
+
+def script_visuals(source):
+    palette = (source / "SUPER2.PAL").read_bytes()
+    binary = (source / "SUPER2.BIN").read_bytes()
+    cel = (source / "SUPER2.CEL").read_bytes()
+    cels = number(palette, 768, 2) - 56
+    at = 774 + (cels + 15) * 8
+    offset, size = number(palette, at) - 26, number(palette, at + 4) - 26
+    config = binary[offset:offset + size]
+    count = number(config, 0, 2)
+    sounds_at = 2 + count * 3
+    sounds = config[sounds_at + 2:sounds_at + 2 + number(config, sounds_at, 2)]
+    base = number(palette, 774 + 4 * 8) - 60
+    entries = []
+    for skill in range(1, count + 1):
+        visual = config[1 + skill]
+        at = base + 2 + visual * 8
+        start, length = number(cel, at), number(cel, at + 4)
+        entry = cel[base + start:base + start + length]
+        if len(entry) != length or length < 16 or visual >= len(sounds):
+            raise ValueError("Invalid scripted visual resource")
+        # 591FC only invokes the visual loop; no skill payment or damage transaction.
+        entries.append(bytes((32, config[1 + count * 2 + skill], sounds[visual], 0)) + entry)
+    return table(entries)
 
 
 def read_script_statistics(source):
@@ -370,8 +461,8 @@ def campaign_stage(stage, item_base=0):
         elif kind in (16, 17):
             event.update(flag_event(6, 2 if kind == 16 else 3,
                                     flag, event["source"]["operands"][1:], event["lines"]))
-        elif kind == 4 and flag in (2, 3, 4):
-            event.update(flag_event(3, {2: 2, 3: 5, 4: 6}[flag], subject, (value,), event["lines"]))
+        elif kind == 4 and flag in (1, 2, 3, 4):
+            event.update(flag_event(3, {1: 7, 2: 2, 3: 5, 4: 6}[flag], subject, (value,), event["lines"]))
         elif kind == 5:
             event.update(flag_event(17, 0, flag, (subject, value), event["lines"]))
         elif kind == 19 and value == 1:
@@ -386,6 +477,9 @@ def campaign_stage(stage, item_base=0):
                                     (subject, 0, event["source"]["operands"][3]), event["lines"]))
         elif kind == 19 and value == 9:
             event.update(flag_event(12, 29, flag, (subject,), event["lines"]))
+        elif kind == 19 and value == 15:
+            event.update(flag_event(12, 34, flag,
+                                    (subject, event["source"]["operands"][3]), event["lines"]))
         elif kind == 31 and flag in (1, 2, 3, 4):
             # DR 6E673: mode, then up to three flag operands; NE9 uses an explicit gate.
             operands = event["source"]["operands"][1:]
@@ -416,6 +510,9 @@ def campaign_stage(stage, item_base=0):
         elif kind == 27 and subject in (1, 2, 3, 4, 5):
             condition = {1: 0, 2: 9, 3: 3, 4: 10, 5: 4}[subject]
             event.update(flag_event(8, condition, flag,
+                                    event["source"]["operands"][2:], event["lines"]))
+        elif kind == 27 and subject == 6:
+            event.update(flag_event(8, 11, flag,
                                     event["source"]["operands"][2:], event["lines"]))
         elif kind == 32 and value in (1, 2, 3):
             event.update(flag_event(11, 17, flag, (subject, value), event["lines"]))
@@ -464,6 +561,8 @@ def convert(ne, exported, output, source=None, ffmpeg=None):
         if prior and prior["behavior"] == 4 and unit["behavior"] == 0:
             joined.append(flag_event(12, 22, 19, (unit["id"],)))
     converted_stages[78]["events"][2:2] = joined
+    for ident, converted in converted_stages.items():
+        converted["rewards"] = stage_rewards(source, min(ident, 102), load("items.json")["base_item_count"]) if ident != 103 else []
     source_palette = (source / "SUPER2.PAL").read_bytes()
     source_dat = (source / "SUPER2.DAT").read_bytes()
     source_cels = number(source_palette, 768, 2) - 56
@@ -580,7 +679,7 @@ def convert(ne, exported, output, source=None, ffmpeg=None):
     action_data = bytearray()
     ranges = []
     for entry in classes["records"]:
-        records.extend(bytes(entry["ne_record"]))
+        records.extend(class_record(entry))
         first = len(action_data) // 23
         for action in actions[entry["action_start"]:entry["action_start"] + entry["action_count"]]:
             record = bytes(action["ne_record"])
@@ -635,7 +734,7 @@ def convert(ne, exported, output, source=None, ffmpeg=None):
         raise ValueError("NE item baseline mismatch")
     items = items[:2 + item_count * 38]
     for entry in item_json["records"]:
-        items.extend(bytes(entry["ne_record"]))
+        items.extend(item_record(entry))
     put(items, 0, item_count + len(item_json["records"]), 2)
     item_icons(cel, palette, source, item_json["records"])
 
@@ -687,6 +786,8 @@ def convert(ne, exported, output, source=None, ffmpeg=None):
             offset = number(palette, directory + i * 8) - bias - i
             size = number(palette, directory + i * 8 + 4) - bias - i
             entry = movement if i == 5 else opening_dat.get(i + 1, original[offset:offset + size])
+            if i == 2:
+                entry = item_help(source, entry, item_count)
             dat_spans.append((len(dat_source), len(entry)))
             dat_source.extend(entry)
         put(dat_source, 0, len(dat_source) - 28)
@@ -739,6 +840,7 @@ def convert(ne, exported, output, source=None, ffmpeg=None):
         (inventory_output / f"stage-{ident}.json").write_text(json.dumps([unit["runtime_inventory"] for unit in converted_stage["units"]]) + "\n", encoding="utf-8")
     for name, content in outputs.items():
         (output / name).write_bytes(content)
+    (output / "SCRIPT_EFFECTS.BIN").write_bytes(script_visuals(source))
     portrait_output = output / "texture" / "portraits"
     portrait_output.mkdir(parents=True)
     for png in (exported / "portraits").glob("*.png"):

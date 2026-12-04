@@ -80,6 +80,8 @@ public:
         uint32_t status3c{};               // Full runtime +3C DWORD, not Unit.status3c's low byte.
         unsigned skill_payment_state{};    // Live 505C1C[skill-1], initially BIN10 table2.
         bool friendly_army{ true }, conditions_mode{};
+        bool defer_settlement{};
+        bool departure_ready{};
     };
     // Apply proficiency/learning (group), then 458B03/459309 XP/level-up to
     // the staged unit/RNG only. Return false when the native bridge is absent.
@@ -378,6 +380,7 @@ public:
                         const auto& u = units[n];
                         const bool friendly = selected().raw[31] != 2;
                         const bool self = selected().id != 88 || (u.id == actor.id && u.appearance == actor.appearance);
+                        if (Settings::prevent_friendly_fire && (damage_supported() || drain_supported() || fissure29_supported()) && actor.hostile() == u.hostile()) { continue; }
                         if (u.x == x && u.y == y && u.present(turn) && u.hp > 0 && (u.status_flags & 0x80) && !(u.status_flags & 0x20) && self && (!damage_supported() || u.id != actor.id || u.appearance != actor.appearance) && (selected().raw[31] == 0 || selected().raw[31] == 3 || ((u.hostile() == actor.hostile()) == friendly))) { out.push_back(n); }
                     }
                 }

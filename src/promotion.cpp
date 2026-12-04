@@ -323,6 +323,7 @@ auto Promotion::eligible(Events::Unit& unit, unsigned runtime_threshold, int gam
 
 auto Promotion::target_allowed(const Events::Unit& unit, unsigned kind) const -> bool
 {
+    if (kind == unit.appearance) { return false; }
     const auto c = candidate(kind);
     if (c.ability_mask && !(c.ability_mask & unit.abilities))
     {
@@ -630,7 +631,10 @@ auto Promotion::try_draw(const std::vector<uint8_t>& background) const -> s2ne::
             unsigned name_ink = i == selected_ ? 40 : 51;
             if (hidden_classes && choices_[i].required_item) { name_ink = hidden_ink; }
             text(choices_[i].name, name_x, y, name_ink);
-            small_text(std::to_string(choices_[i].tier), name_x + int(choices_[i].name.size()) * 12 + 4, y + 7, name_ink);
+            if (choices_[i].tier)
+            {
+                small_text(std::to_string(choices_[i].tier), name_x + int(choices_[i].name.size()) * 12 + 4, y + 7, name_ink);
+            }
             ResourceReader palette(pal_), data(prg_);
             const unsigned index_address = palette.number(1320, 4), frame_address = palette.number(1328, 4);
             if (!palette || index_address < 10 || frame_address < 11)

@@ -1,6 +1,7 @@
 ﻿param(
     [Parameter(Mandatory=$true)][string]$Save,
     [string]$Executable = "$PSScriptRoot\..\out\x64\Release\S2NE.exe",
+    [string]$ResourceDirectory = "$PSScriptRoot\..\..",
     [int]$MaxSteps = 200,
     [switch]$VerifyExperienceAssistance,
     [switch]$ContinueStage,
@@ -12,6 +13,7 @@
     [switch]$CheckpointEachTurn,
     [switch]$Visible,
     [switch]$BuiltInAutoBattle,
+    [switch]$DeclineStage80Box,
     [switch]$Campaign002,
     [switch]$ReleaseStage75Threat,
     [switch]$StopAfterPromotion,
@@ -42,7 +44,8 @@ $run = Join-Path $root ('S2NE\out\semantic-campaign-' + [Guid]::NewGuid().ToStri
 New-Item -ItemType Directory -Path $run | Out-Null
 $info = [Diagnostics.ProcessStartInfo]::new()
 $info.FileName = (Resolve-Path $Executable).Path
-$info.Arguments = "--stdio `"$root`" --save-root `"$run\session`" --load `"$((Resolve-Path $Save).Path)`""
+$resources = (Resolve-Path -LiteralPath $ResourceDirectory).Path
+$info.Arguments = "--stdio `"$resources`" --save-root `"$run\session`" --load `"$((Resolve-Path $Save).Path)`""
 if (!$Visible) { $info.Arguments += ' --headless-speed' }
 $info.UseShellExecute = $false
 $info.RedirectStandardInput = $true
@@ -298,8 +301,14 @@ function Send($request) {
     $log.Flush()
     if ($response.id -ne $script:sequence) { throw 'Response sequence mismatch' }
     if (!$response.ok) {
-        if ($request.cmd -eq 'end_turn' -and $response.error -eq 'end turn requires idle player battle' -and $response.state.computer_actions) {
+        if ($request.cmd -eq 'promotion_open' -and $response.error -eq 'original promotion conditions not met' -and $response.state.modal -in @('experience','growth','learning')) {
+            Write-Host "Promotion interrupted by original reward boundary: modal=$($response.state.modal); observing without replay"
+        } elseif ($request.cmd -in @('battle_confirm','battle_cancel') -and $response.error -eq 'battle confirmation unavailable in current state' -and $response.state.modal -in @('experience','growth','learning')) {
+            Write-Host "Battle input interrupted by original reward boundary: modal=$($response.state.modal); observing without replay"
+        } elseif ($request.cmd -eq 'end_turn' -and $response.error -eq 'end turn requires idle player battle' -and $response.state.computer_actions) {
             Write-Host 'Player boundary advanced to computer actions before end_turn; observing returned state without replay'
+        } elseif ($request.cmd -eq 'rewards_confirm' -and $response.error -eq 'reward report unavailable' -and !$response.state.reward_report -and !$response.state.blocker) {
+            Write-Host 'Reward media completed before confirmation; observing returned state without replay'
         } elseif ($request.cmd -eq 'await_state' -and $response.postcondition_met -eq $false -and $response.error -like 'state mismatch:*') {
             if ($response.state.response_required -and ($response.state.dialogue -or $response.state.choosing -or $response.state.modal -in @('experience','growth','learning'))) {
                 Write-Host "Await interrupted by original response boundary: modal=$($response.state.modal) choice=$($response.state.choosing)"
@@ -367,9 +376,17 @@ try {
                 $s = Send @{cmd='story_choose'; index=1}
                 continue
             }
+            if ($DeclineStage80Box -and $s.stage -eq 80 -and $s.story_event -eq 1) {
+                $s = Send @{cmd='story_choose'; index=1}
+                continue
+            }
             if (@($s.choices).Count -eq 0) { throw 'Original story choice has no observable options' }
             Write-Host 'STORY CHOICE unmapped route: selecting original option 1 as the explicit campaign default'
             $s = Send @{cmd='story_choose'; index=0}
+            continue
+        }
+        if ($s.modal -eq 'temporary_text') {
+            $s = Send @{cmd='wait'; ms=1000}
             continue
         }
         if ($s.response_required -and $s.dialogue -and !$s.choosing -and !$s.dialogue_scrolling) {
@@ -386,6 +403,7 @@ try {
             $checkpointResponse = Send @{cmd='save_checkpoint'; slot=$CheckpointSlot}
             if (!$checkpointResponse.saved_slot -or [int]$checkpointResponse.saved_slot -ne $CheckpointSlot) { throw "Checkpoint response did not confirm dedicated slot $CheckpointSlot" }
             $sourceCheckpointPath = Join-Path $run "session\SAVE\UJ$('{0:D2}' -f $CheckpointSlot).SAV"
+            if ([int]$s.campaign -eq 4) { $sourceCheckpointPath = Join-Path $run "session\content\SAVE\UJ$('{0:D2}' -f $CheckpointSlot).SAV" }
             if (!(Test-Path -LiteralPath $sourceCheckpointPath)) { throw "Per-turn checkpoint missing: $sourceCheckpointPath" }
             $checkpointPath = Join-Path $checkpointDirectory "stage$([int]$s.stage)-turn$([int]$s.turn).SAV"
             if (Test-Path -LiteralPath $checkpointPath) { throw "Checkpoint path already exists: $checkpointPath" }
@@ -517,6 +535,7 @@ try {
                 $s = Send @{cmd='save_checkpoint'; slot=4}
                 $result.interstage_checkpoint = 4
             }
+            if (!$s.reward_report) { continue }
             $s = Send @{cmd='rewards_confirm'}
             continue
         }
@@ -569,6 +588,10 @@ try {
                 $churchChecked = $true
             }
             if ($ContinueStage -or $BuiltInAutoBattle) {
+                $s = Send @{cmd='interbattle_select'; index=0; expect_after=@{modal='inn'}}
+                $s = Send @{cmd='inn_auto_equipment'}
+                $s = Send @{cmd='inn_auto_confirm'}
+                $s = Send @{cmd='inn_leave'; expect_after=@{modal='campaign'}}
                 $s = Send @{cmd='interbattle_select'; index=3}
                 $churchChecked = $false
                 continue
@@ -721,6 +744,7 @@ try {
                 $roleKey = [string]$beforePromotion.id
                 if (!$promotionHistory.ContainsKey($roleKey)) { $promotionHistory[$roleKey] = @($beforePromotion.class_id) }
                 $s = Send @{cmd='promotion_open'}
+                if ($s.modal -in @('experience','growth','learning')) { continue }
                 $choices = @($s.promotion_candidates)
                 $preferred = @($choices | Where-Object { ($_.granted_ability -band 0x40000) -ne 0 -and ($beforePromotion.abilities -band 0x40000) -eq 0 })
                 if ($Campaign002) {
@@ -753,6 +777,7 @@ try {
                 if ($afterPromotion.class_id -ne $choice.kind -or (($beforePromotion.abilities -band 0x40000) -ne 0 -and ($afterPromotion.abilities -band 0x40000) -eq 0)) { throw 'Promotion class or retained leadership verification failed' }
                 $promotionHistory[$roleKey] += $choice.kind
                 @{stage=$s.stage; turn=$s.turn; candidates=$choices; chosen=$choice; training_group=$trainingGroup; before=$beforePromotion; after=$afterPromotion} | ConvertTo-Json -Depth 30 -Compress | Add-Content -LiteralPath (Join-Path $run 'promotions.jsonl') -Encoding utf8
+                if ($s.modal -in @('experience','growth','learning')) { continue }
                 $s = Send @{cmd='battle_cancel'}
                 $s = Send @{cmd='save_checkpoint'; slot=3}
                 if ($StopAfterPromotion) {
@@ -1166,7 +1191,7 @@ try {
                 $s = Send @{cmd='command_select'; index=5}
                 continue
             }
-            if ($ContinueStage -and $victoryText -match '脫離' -and !($Campaign002 -and !$EmergencyStage78Escape -and $s.stage -eq 78 -and $s.item_cells.Count -gt 0) -and $s.exit_cells.Count -gt 0 -and $actor -eq 0 -and !$movedTurns.ContainsKey($turnKey) -and ($s.commands | Where-Object { $_.id -eq 1 -and $_.enabled })) {
+            if ($ContinueStage -and $victoryText -match '脫離|撤退成功' -and !($Campaign002 -and !$EmergencyStage78Escape -and $s.stage -eq 78 -and $s.item_cells.Count -gt 0) -and $s.exit_cells.Count -gt 0 -and $actor -eq 0 -and !$movedTurns.ContainsKey($turnKey) -and ($s.commands | Where-Object { $_.id -eq 1 -and $_.enabled })) {
                 $exit = $s.exit_cells | Sort-Object { [math]::Max([math]::Abs(2*($_.x-$unit.x)+($_.y-band 1)-($unit.y-band 1)),[math]::Abs($_.y-$unit.y)) } | Select-Object -First 1
                 $s = Send @{cmd='command_select'; index=1}
                 $cell = $s.reachable_cells | Sort-Object { [math]::Max([math]::Abs(2*($_.x-$exit.x)+($_.y-band 1)-($exit.y-band 1)),[math]::Abs($_.y-$exit.y)) } | Select-Object -First 1
@@ -1430,6 +1455,10 @@ try {
         if ($s.scene -eq 'battle' -or $s.modal -notin @('none','campaign') -or $s.choosing) {
             $result.reason = "Missing semantic controller coverage: scene=$($s.scene), modal=$($s.modal), phase=$($s.prologue_phase)"
             break
+        }
+        if ($s.scene -eq 'prologue' -and $s.prologue_phase -eq 15 -and !$s.blocker) {
+            $s = Send @{cmd='wait'; ms=120}
+            continue
         }
         # 缺少玩家可读对白时，不以内部事件编号代替剧情观察。
         if (!$s.PSObject.Properties['dialogue']) {

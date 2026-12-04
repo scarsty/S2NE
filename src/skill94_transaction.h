@@ -4,8 +4,7 @@
 #include "skills.h"
 namespace s2ne
 {
-// Single94 staging boundary. Unknown scripted death dispatch is rejected, never
-// replaced by physical-combat settlement or a generic dead flag.
+// Single94 staging boundary, with optional post-continuation live settlement.
 class Skill94Transaction
 {
     Skill94Formula formula_;
@@ -22,6 +21,9 @@ public:
         uint32_t seconds{};
         unsigned payment_state{};
         bool original_second_partition{}, target_runtime_known{}, synchronous_death_ready{}, computer{}, player_controlled{};
+        bool defer_settlement{};
+        bool defer_payment{};
+        bool departure_ready{};
         const Events::Unit* partner{};
     };
     enum class Failure
@@ -64,5 +66,8 @@ public:
     Result execute(Skills& menu, Events::Unit& actor, Events::Unit& target, const Events& resources,
         s2ne::Random& random, const Context& ctx, const Award& award,
         std::vector<uint8_t>* army_inventory = nullptr, const PromotionTransaction* equipment = nullptr, bool area_target = false) const;
+    s2ne::Result<bool> settle(const Skills::Record& record, Events::Unit& actor, const Events::Unit& target,
+        const Events& resources, s2ne::Random& random, const Context& context, const Result& outcome,
+        const Award& award, std::vector<uint8_t>& inventory) const;
 };
 }    //namespace s2ne

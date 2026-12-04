@@ -9,6 +9,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '..\src') 
     $source = [IO.File]::ReadAllText($file.FullName)
     foreach ($match in [regex]::Matches($source, '"([A-Z][A-Z0-9_]*\.(?:BIN|PAL|CEL|PRG|CFG|DAT)|chinese\.ttf)"')) {
         if ($match.Groups[1].Value -in @('SUPER2.PAL', 'SUPER2.BIN', 'SUPER2.CEL', 'SUPER2.PRG', 'SUPER2.DAT')) { continue }
+        if ($match.Groups[1].Value -eq 'SCRIPT_EFFECTS.BIN') { continue }
         if ($match.Groups[1].Value -notin $required) { throw "Resource used by $($file.Name) is missing from runtime-resources.txt: $($match.Groups[1].Value)" }
     }
 }
@@ -19,7 +20,7 @@ foreach ($name in $required) {
 $contentRoot = Join-Path $root 'dr'
 $contentFiles = @()
 if (Test-Path -LiteralPath $contentRoot -PathType Container) {
-    foreach ($name in @('content.json', 'SUPERSP.PAL', 'SUPERSP.BIN', 'SUPERSP.CEL', 'SUPERSP.DAT', 'SUPERSP.PRG', 'ITEMSP.BIN', 'KINDSP.BIN')) {
+    foreach ($name in @('content.json', 'SUPERSP.PAL', 'SUPERSP.BIN', 'SUPERSP.CEL', 'SUPERSP.DAT', 'SUPERSP.PRG', 'ITEMSP.BIN', 'KINDSP.BIN', 'SCRIPT_EFFECTS.BIN')) {
         $path = Join-Path $contentRoot $name
         if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing or empty DR resource: $path" }
     }

@@ -26,10 +26,10 @@ auto Drain::create(const std::filesystem::path& root) -> Result<Drain>
 auto Drain::resolve(Events::Unit& actor, Events::Unit& target,
     const Events& resources, const PromotionTransaction& equipment, std::vector<uint8_t>& inventory,
     s2ne::Random& random, Skill94Resolution::DamageContext context,
-    unsigned skill, uint32_t seconds, bool synchronous_death_ready) const -> Result<Packet>
+    unsigned skill, uint32_t seconds, bool synchronous_death_ready, bool defer_settlement, bool departure_ready) const -> Result<Packet>
 {
     if ((skill != 18 && skill != 40) || !actor.action_status_runtime || !target.action_status_runtime
-        || target.hp <= 0 || inventory.size() != equipment.item_count())
+        || target.hp <= 0 || inventory.size() != equipment.item_count() || (departure_ready && !defer_settlement))
     {
         return Result<Packet>::failure(make_error("467625 drain runtime/inventory unavailable"));
     }
@@ -109,19 +109,22 @@ auto Drain::resolve(Events::Unit& actor, Events::Unit& target,
             else if (context.difficulty == 2 && !t.hostile()) { out.revived = true; }
             else
             {
-                if ((t.status_flags & 0x40) || ((t.status_flags & 0x10) && !resources.army_status) || !synchronous_death_ready || !DeathDispatch::continuation(resources, t.id).supported)
+                if (((t.status_flags & 0x40) && !departure_ready) || ((t.status_flags & 0x10) && !resources.army_status) || !synchronous_death_ready || !DeathDispatch::continuation(resources, t.id, {}, {}, departure_ready).supported)
                 {
                     return Result<Packet>::failure(make_error("467625 drain death continuation unavailable"));
                 }
                 out.killed = true;
-                t.status_flags |= 0x20;
-                t.ending_losses = uint16_t(t.ending_losses + 1);
-                a.ending_kills = uint16_t(a.ending_kills + 1);
-                for (auto item : t.initial_status)
+                if (!defer_settlement)
                 {
-                    if (!item) { continue; }
-                    if (item > items.size()) { return Result<Packet>::failure(make_error("468FDF drain loot index invalid")); }
-                    items[item - 1] = uint8_t(std::min(99u, unsigned(items[item - 1]) + 1));
+                    t.status_flags |= 0x20;
+                    t.ending_losses = uint16_t(t.ending_losses + 1);
+                    a.ending_kills = uint16_t(a.ending_kills + 1);
+                    for (auto item : t.initial_status)
+                    {
+                        if (!item) { continue; }
+                        if (item > items.size()) { return Result<Packet>::failure(make_error("468FDF drain loot index invalid")); }
+                        items[item - 1] = uint8_t(std::min(99u, unsigned(items[item - 1]) + 1));
+                    }
                 }
             }
             if (out.revived)

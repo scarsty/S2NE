@@ -116,7 +116,7 @@ auto Battle::recover_rest(std::vector<Events::Unit>& units, size_t index) -> voi
     auto& unit = units.at(index);
     if (physical_status(unit, 0x3E) & 1) { return; }
     int percentage = roll(11) + 10;
-    if (Settings::gameplay_assist && !unit.hostile()) { percentage = 20; }
+    if (!scripted_actor_ && Settings::gameplay_assist && !unit.hostile()) { percentage = 20; }
     auto restore = [percentage](int& current, int maximum, int limit, bool doubled)
     {
         if (maximum <= 0 || current >= maximum) { return 0; }
@@ -128,7 +128,7 @@ auto Battle::recover_rest(std::vector<Events::Unit>& units, size_t index) -> voi
     };
     // 原45424D：同一次随机比例，MP仅装备特殊码63翻倍。
     std::array amounts{
-        restore(unit.hp, unit.max_hp, 300, false),
+        restore(unit.hp, unit.max_hp, scripted_actor_ ? 200 : 300, false),
         restore(unit.mp, unit.max_mp, 100, hostile_resources_ && hostile_resources_->equipment_special(unit, 63)),
         restore(unit.st, unit.max_st, 100, false)
     };
@@ -2926,7 +2926,8 @@ auto Battle::executable_action(const std::vector<Events::Unit>& units, size_t a,
     }
     const auto& u = units[a];
     const auto& v = units[b];
-    if (!u.present(turn_) || !v.present(turn_) || u.hostile() == v.hostile() || (original_rules_ && (!(u.status_flags & 0x80) || (u.status_flags & 0x20) || u.action_points < attack_cost(u))))
+    const bool actor_present = scripted_actor_ == a ? (u.status_flags & 0xA0) == 0x80 : u.present(turn_);
+    if (!actor_present || !v.present(turn_) || u.hostile() == v.hostile() || (original_rules_ && (!(u.status_flags & 0x80) || (u.status_flags & 0x20) || u.action_points < attack_cost(u))))
     {
         return std::nullopt;
     }
@@ -2992,7 +2993,8 @@ auto Battle::can_attack(const std::vector<Events::Unit>& units, size_t a, size_t
     }
     const auto& u = units[a];
     const auto& v = units[b];
-    return u.present(turn_) && v.present(turn_) && u.hostile() != v.hostile() && adjacent({ u.x, u.y }, { v.x, v.y }) && cell({ u.x, u.y }).elevation == cell({ v.x, v.y }).elevation && (!original_rules_ || u.action_points >= attack_cost(u));
+    const bool actor_present = scripted_actor_ == a ? (u.status_flags & 0xA0) == 0x80 : u.present(turn_);
+    return actor_present && v.present(turn_) && u.hostile() != v.hostile() && adjacent({ u.x, u.y }, { v.x, v.y }) && cell({ u.x, u.y }).elevation == cell({ v.x, v.y }).elevation && (!original_rules_ || u.action_points >= attack_cost(u));
 }
 
 auto Battle::attack_command_available(const std::vector<Events::Unit>& units, int index) const -> bool
@@ -3900,6 +3902,7 @@ auto Battle::begin_hostile_actions(std::vector<Events::Unit>& units) -> void
 
 auto Battle::begin_controller_actions(bool hostile) -> void
 {
+    scripted_actor_.reset();
     controller_hostile_ = hostile;
     npc_controller_ = false;
     automatic_actions_completed_ = false;
@@ -3909,6 +3912,90 @@ auto Battle::begin_controller_actions(bool hostile) -> void
     hostile_path_.clear();
     hostile_path_cursor_ = 0;
     hostile_wait_ = 0;
+}
+
+auto Battle::can_suspend_for_scripted_action() const -> bool
+{
+    return physical_exchange_ && physical_exchange_->death && physical_exchange_->death_started
+        && !physical_exchange_->growth_pending && !combat_feedback_.active() && !animating_movement()
+        && !teleport_pending_ && !rest_feedback_ && !ai_skill_waiting_;
+}
+
+auto Battle::suspend_for_scripted_action() -> void
+{
+    physical_exchange_.reset();
+    pending_action_status_.reset();
+    hostile_actions_active_ = false;
+    skill94_death_lock_ = false;
+    ai_skill_.reset();
+    ai_skill_actor_.reset();
+    ai_skill_waiting_ = ai_skill_failed_ = ai_skill_replan_ = false;
+}
+
+auto Battle::resume_scripted_action(Battle& parent) -> void
+{
+    // 只恢复父控制流；子行动已提交的人物、地图及随机流不能被父快照覆盖。
+    physical_exchange_ = std::move(parent.physical_exchange_);
+    pending_action_status_ = std::move(parent.pending_action_status_);
+    physical_sound_ = parent.physical_sound_;
+    hostile_cursor_ = parent.hostile_cursor_;
+    hostile_actor_ = parent.hostile_actor_;
+    hostile_target_ = parent.hostile_target_;
+    hostile_attack_slot_ = parent.hostile_attack_slot_;
+    hostile_wait_ = parent.hostile_wait_;
+    hostile_actions_active_ = parent.hostile_actions_active_;
+    controller_hostile_ = parent.controller_hostile_;
+    automatic_actions_completed_ = parent.automatic_actions_completed_;
+    scripted_actor_ = parent.scripted_actor_;
+    scripted_hostile_side_ = parent.scripted_hostile_side_;
+    hostile_side_ = parent.hostile_side_;
+    hostile_path_ = std::move(parent.hostile_path_);
+    hostile_path_cursor_ = parent.hostile_path_cursor_;
+    hostile_retreat_ = parent.hostile_retreat_;
+    hostile_special_ = parent.hostile_special_;
+    npc_controller_ = parent.npc_controller_;
+    ai_skill_ = std::move(parent.ai_skill_);
+    ai_skill_actor_ = parent.ai_skill_actor_;
+    ai_skill_waiting_ = parent.ai_skill_waiting_;
+    ai_skill_failed_ = parent.ai_skill_failed_;
+    ai_skill_replan_ = parent.ai_skill_replan_;
+    selected_ = parent.selected_;
+    selected_context_ = parent.selected_context_;
+    state_ = parent.state_;
+    command_ = parent.command_;
+    attack_index_ = parent.attack_index_;
+    requested_command_ = parent.requested_command_;
+    requested_detail_unit_ = parent.requested_detail_unit_;
+    moved_ = parent.moved_;
+    acted_ = parent.acted_;
+    cancel_after_movement_ = parent.cancel_after_movement_;
+    inspected_movement_unit_ = parent.inspected_movement_unit_;
+    before_move_ = std::move(parent.before_move_);
+    distances_ = std::move(parent.distances_);
+    previous_ = std::move(parent.previous_);
+    movement_categories_ = std::move(parent.movement_categories_);
+    target_ = parent.target_;
+    path_ = std::move(parent.path_);
+    physical_exchange_diagnostics_ = std::move(parent.physical_exchange_diagnostics_);
+}
+
+auto Battle::begin_scripted_action(std::vector<Events::Unit>& units, size_t actor) -> bool
+{
+    if (actor >= units.size() || hostile_actions_active_ || combat_feedback_active() || animating_movement() || teleport_pending_
+        || (units[actor].status_flags & 0xA0) != 0x80)
+    {
+        return false;
+    }
+    begin_controller_actions(units[actor].hostile());
+    scripted_hostile_side_ = hostile_side_;
+    scripted_actor_ = actor;
+    hostile_cursor_ = actor;
+    units[actor].action_state = 0;
+    selected_ = -1;
+    state_ = State::idle;
+    path_.clear();
+    target_ = -1;
+    return true;
 }
 
 auto Battle::idle_pose(Events::Unit& unit) -> void
@@ -3947,16 +4034,32 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
         hostile_wait_ -= std::min(hostile_wait_, milliseconds);
         return false;
     }
+    if (scripted_actor_ && (hostile_actor_ >= 0 || hostile_cursor_ == *scripted_actor_))
+    {
+        auto& actor = units.at(*scripted_actor_);
+        // DR 5BB28在每次选择行动前按有符号WORD生命比例解除撤退角色。
+        const int maximum = int16_t(actor.max_hp);
+        if (actor.retreat_role14 == 5 && maximum != 0 && int16_t(actor.hp) * 100 / maximum >= 70)
+        {
+            actor.retreat_role14 = 0;
+            if (actor.action_status_runtime)
+            {
+                actor.action_status_runtime->at(0x0E) = 0;
+                actor.action_status_runtime->at(0x0F) = 0;
+            }
+        }
+    }
     if (hostile_actor_ >= 0)
     {
         auto& actor = units.at(hostile_actor_);
+        const bool present = scripted_actor_ ? (actor.status_flags & 0xA0) == 0x80 : actor.present(turn_);
         if (ai_skill_replan_)
         {
             ai_skill_replan_ = false;
             plan_hostile(units, size_t(hostile_actor_));
             return false;
         }
-        if (actor.present(turn_) && hostile_path_cursor_ < hostile_path_.size())
+        if (present && hostile_path_cursor_ < hostile_path_.size())
         {
             // 452AD5的class2走452772，只在起终点演出，路线仍决定可达与AP。
             if (hostile_resources_ && hostile_resources_->movement_class(actor) == 2)
@@ -3999,7 +4102,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
             }
             return false;
         }
-        if (actor.present(turn_) && hostile_retreat_)
+        if (present && hostile_retreat_)
         {
             if (actor.retreat_role14 != 5 && !(actor.action_status_runtime && ((*actor.action_status_runtime)[0x38] & 2)))
             {
@@ -4011,7 +4114,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
                 }
             }
         }
-        if (actor.present(turn_) && !hostile_retreat_ && !hostile_special_)
+        if (present && !hostile_retreat_ && !hostile_special_)
         {
             if (ai_skill_) { return false; }
             int victim = hostile_target_ >= 0 && can_attack(units, size_t(hostile_actor_), size_t(hostile_target_), hostile_attack_slot_) ? hostile_target_ : hostile_contact_target(units, size_t(hostile_actor_));
@@ -4028,24 +4131,45 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
                 return false;
             }
         }
-        if (original_rules_ && actor.action_points >= config_[8])
+        const bool pending_probe = scripted_actor_ && actor.ai_role10 == 1 && !(physical_status(actor, 0x38) & 1) && actor.action_status_runtime
+            && s2ne::word(*actor.action_status_runtime, 0x0C) == 1;
+        if (!pending_probe && original_rules_ && (!scripted_actor_ || (present && !(actor.status34 & 0x80))) && actor.action_points >= config_[8])
         {
             actor.action_points = int(int16_t(actor.action_points - config_[8]));
             actor.carry_points = std::min(actor.carry_points, actor.action_points);
             recover_rest(units, size_t(hostile_actor_));
         }
+        if (scripted_actor_ && hostile_retreat_ && actor.retreat_role14 == 5 && int16_t(actor.max_hp) != 0
+            && int16_t(actor.hp) * 100 / int16_t(actor.max_hp) >= 70)
+        {
+            actor.retreat_role14 = 0;
+        }
         idle_pose(actor);
         actor.action_state = 2;
         actor.status34 |= 0x80;
+        if (scripted_actor_ && actor.action_status_runtime)
+        {
+            actor.action_status_runtime->at(0x34) = actor.status34;
+            actor.action_status_runtime->at(0x0E) = uint8_t(actor.retreat_role14);
+            actor.action_status_runtime->at(0x0F) = uint8_t(unsigned(actor.retreat_role14) >> 8);
+            for (auto [offset, value] : std::array<std::pair<size_t, int>, 5>{ { { 0x124, actor.hp }, { 0x126, actor.mp }, { 0x128, actor.st },
+                     { 0x12E, actor.action_points }, { 0x130, actor.carry_points } } })
+            {
+                actor.action_status_runtime->at(offset) = uint8_t(value);
+                actor.action_status_runtime->at(offset + 1) = uint8_t(unsigned(value) >> 8);
+            }
+        }
         hostile_actor_ = -1;
         selected_ = -1;
         return false;
     }
     while (hostile_cursor_ < units.size())
     {
+        if (scripted_actor_ && hostile_cursor_ != *scripted_actor_) { break; }
         size_t index = hostile_cursor_++;
         bool eligible;
-        if (controller_hostile_) { eligible = units[index].hostile(); }
+        if (scripted_actor_) { eligible = true; }
+        else if (controller_hostile_) { eligible = units[index].hostile(); }
         else if (npc_controller_) { eligible = !units[index].hostile() && units[index].behavior == 1; }
         else
         {
@@ -4053,7 +4177,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
         }
 
         // 原439265／43927F只调度33h的80h已登场单位，剧情待入场NPC不能提前行动。
-        if (!eligible || !units[index].present(turn_) || units[index].action_state != 0
+        if (!eligible || (!scripted_actor_ && !units[index].present(turn_)) || units[index].action_state != 0
             || (original_rules_ && (!(units[index].status_flags & 0x80) || (units[index].status_flags & 0x20))))
         {
             continue;
@@ -4073,7 +4197,13 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
         plan_hostile(units, index);
         return false;
     }
-    if (controller_hostile_)
+    const bool scripted = scripted_actor_.has_value();
+    if (scripted)
+    {
+        // 单角色脚本调用不是整军回合：不重置全军AP、不推进回合或状态持续时间。
+        scripted_actor_.reset();
+    }
+    else if (controller_hostile_)
     {
         settle_teleport_pads(units, true);
         if (teleport_pending_)
@@ -4088,7 +4218,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
     {
         automatic_actions_completed_ = true;
     }
-    hostile_side_ = false;
+    hostile_side_ = scripted && scripted_hostile_side_;
     hostile_actions_active_ = false;
     selected_ = -1;
     state_ = State::idle;
@@ -4193,7 +4323,7 @@ auto Battle::advance_hostile(std::vector<Events::Unit>& units, size_t index, Poi
     return true;
 }
 
-auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) -> void
+auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> void
 {
     if (!hostile_resources_)
     {
@@ -4201,8 +4331,20 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
     }
     ai_candidate_diagnostics.clear();
     ai_unscored_skills.clear();
-    const auto& actor = units[index];
-    if (actor.action_points < attack_cost(actor) && (!ai_skills_ || actor.action_points < ai_skills_->action_cost(actor)))
+    auto& actor = units[index];
+    const int role = actor.ai_role10 >= 0 ? actor.ai_role10 : actor.behavior;
+    const bool scripted_probe = scripted_actor_ == index && !(physical_status(actor, 0x38) & 1)
+        && (role == 1 || actor.retreat_role14 != 5) && (role == 2 || role < 1 || role > 7 || (role == 1 && actor.action_status_runtime && s2ne::word(*actor.action_status_runtime, 0x0C) == 1));
+    // DR5BCAD的角色3直接休息；撤退角色和38h强制行为优先于角色3。
+    if (scripted_actor_ == index && role == 3
+        && actor.retreat_role14 != 5 && !(physical_status(actor, 0x38) & 1))
+    {
+        hostile_special_ = true;
+        return;
+    }
+    const bool scripted_movement = scripted_actor_ == index && !(physical_status(actor, 0x38) & 1)
+        && (role == 4 || role == 5 || role == 7 || (role != 1 && actor.retreat_role14 == 5));
+    if (!scripted_movement && !scripted_probe && actor.action_points < attack_cost(actor) && (!ai_skills_ || actor.action_points < ai_skills_->action_cost(actor)))
     {
         return;
     }
@@ -4267,7 +4409,52 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
     // original ordered route table; no distance-sorted attack substitute.
     // 40D2ED tries mode1 before 40B0BA; a failed exact route falls
     // through to that routine's attack scan and later 40AED5(mode0).
-    if (actor.ai_role10 == 6 && !(actor.action_status_runtime && ((*actor.action_status_runtime)[0x38] & 2)))
+    const bool scripted_goal = scripted_actor_ == index && role == 7
+        && actor.retreat_role14 != 5 && !(physical_status(actor, 0x38) & 1);
+    if (scripted_goal && (actor.status34 & 1))
+    {
+        hostile_special_ = true;
+        return;
+    }
+    if (scripted_actor_ == index && !(physical_status(actor, 0x38) & 1)
+        && (role == 4 || role == 5 || (role != 1 && actor.retreat_role14 == 5)))
+    {
+        // DR5BCCF先走撤退路径，不得先扫描并选中物攻或法术。
+        hostile_special_ = role == 4 && actor.retreat_role14 != 5;
+        hostile_retreat_ = !hostile_special_;
+        if (int16_t(actor.max_hp) <= 0)
+        {
+            report_error(make_error("Script retreat requires positive maximum HP"));
+            return;
+        }
+        auto destination = select_retreat(routes.candidates(), int16_t(actor.hp) * 100 / int16_t(actor.max_hp) < 90, config_[8], [&](Position p)
+            {
+                return occupant(units, { p.x, p.y }) >= 0;
+            },
+            [&](Position p)
+            {
+                return original_target(targets, p, 0, 0);
+            });
+        // DR5E39D仅在没有路线且生命超过70%时回退普通职业AI。
+        if (role == 4 && actor.retreat_role14 != 5 && routes.order.size() <= 1
+            && int16_t(actor.hp) * 100 / int16_t(actor.max_hp) > 70)
+        {
+            hostile_retreat_ = false;
+            hostile_special_ = false;
+        }
+        else
+        {
+            if (!destination) { return; }
+            for (int node = destination->destination_record - 1; node > 0; node = routes.records.at(node).parent)
+            {
+                auto p = routes.records.at(node).route.position;
+                hostile_path_.push_back({ p.x, p.y });
+            }
+            std::reverse(hostile_path_.begin(), hostile_path_.end());
+            return;
+        }
+    }
+    if (!scripted_actor_ && actor.ai_role10 == 6 && !(actor.action_status_runtime && ((*actor.action_status_runtime)[0x38] & 2)))
     {
         std::optional<Position> exact_goal;
         for (unsigned code : controller_hostile_ ? std::array<unsigned, 2>{ 3, 5 } : std::array<unsigned, 2>{ 4, 6 })
@@ -4328,8 +4515,49 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
     }
     int mode = movement_mode(nearby, ranged);
     Selection attack_selection;
+    bool physical_probe = false;
+    if (scripted_probe)
+    {
+        // DR5DFC7只检查动作可执行性；不得用反击风险或评分淘汰代替1A137探测。
+        for (const auto& action : hostile_resources_->action_records(actor))
+        {
+            if (executable_attack_slot(action) < 0) { continue; }
+            auto available = [&](Position position)
+            {
+                auto proposed = actor;
+                proposed.x = position.x;
+                proposed.y = position.y;
+                auto proposed_observers = observers;
+                for (auto& observer : proposed_observers)
+                {
+                    if (observer.id == actor.id && observer.x == actor.x && observer.y == actor.y)
+                    {
+                        observer = proposed;
+                        break;
+                    }
+                }
+                std::vector<Events::Unit> opponents;
+                for (const auto& target : targets) { opponents.push_back(units[target.token]); }
+                return !action_targets(*hostile_resources_, proposed, action, opponents, proposed_observers, 0).empty();
+            };
+            physical_probe = available(origin);
+            if (!physical_probe)
+            {
+                for (const auto& route : routes.candidates())
+                {
+                    if (route.marker && !occupied_unit(route.position) && available(route.position))
+                    {
+                        physical_probe = true;
+                        break;
+                    }
+                }
+            }
+            if (physical_probe) { break; }
+        }
+    }
     std::optional<AiSkill> skillSelection;
-    if (ai_skills_ && !(physical_status(actor, 0x38) & 2))
+    if (!scripted_goal && ai_skills_ && !(physical_status(actor, 0x38) & 2)
+        && !(scripted_actor_ == index && (physical_status(actor, 0x38) & 1)))
     {
         auto scanSkills = [&](Position position, int record)
         {
@@ -4358,7 +4586,7 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
                         if (!probe.select_record(skill.id) || probe.resource_failure(caster, skill) != Skills::Failure::none) { continue; }
                         if (probe.ai_original_unselected()) { continue; }
                         // 原406695恢复族；合作方沿464679/46AC80复核，不借恢复评分放行其它族。
-                        const bool damageFamily = (probe.damage_supported() || probe.drain_supported() || probe.fissure29_supported()) && ai_damage_;
+                        const bool damageFamily = (probe.damage_supported() || probe.sword94_supported() || probe.drain_supported() || probe.fissure29_supported()) && ai_damage_;
                         const bool statusFamily = probe.ai_status_supported();
                         const bool summonFamily = probe.summon_supported();
                         if (summonFamily && !probe.ai_summon_available(caster, *hostile_resources_)) { continue; }
@@ -4633,6 +4861,7 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
     // 若先遍历位置，后一个动作的原地击杀会错误抢在前一个动作的移动击杀之前。
     for (const auto& action : hostile_resources_->action_records(actor))
     {
+        if (scripted_goal) { break; }
         if (executable_attack_slot(action) < 0) { continue; }
         if (s2ne::scan_action_positions(routes.candidates(), (actor.status34 & 1) != 0, [&](Position position, int record)
                 {
@@ -4641,6 +4870,21 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
                 origin))
         {
             break;
+        }
+    }
+    if (scripted_probe && !physical_probe && !skillSelection)
+    {
+        hostile_special_ = true;
+        return;
+    }
+    if (scripted_probe)
+    {
+        actor.ai_role10 = 1;
+        if (actor.action_status_runtime)
+        {
+            auto& runtime = *actor.action_status_runtime;
+            runtime[0x0A] = 1;
+            runtime[0x0B] = runtime[0x0C] = runtime[0x0D] = 0;
         }
     }
     if (attack_selection.candidate)
@@ -4675,7 +4919,11 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
         return;
     }
     // 40AED5 reads the high WORD at runtime+8 (+0Ah), not control+8.
-    auto dispatch = dispatch_40AED5(actor.status34, actor.action_status_runtime ? (*actor.action_status_runtime)[0x38] : 0, actor.ai_role10 >= 0 ? actor.ai_role10 : actor.behavior, int(hostile_resources_->difficulty), 0, controller_hostile_ ? 1 : 0);
+    int dispatchRole = role;
+    // DR角色6调用5BDD1普通职业AI；不同于NE角色6的特殊目标模式。
+    if (scripted_actor_ == index && (scripted_probe || role == 4 || role == 6 || (physical_status(actor, 0x38) & 1))) { dispatchRole = 1; }
+    auto dispatch = dispatch_40AED5(actor.status34, actor.action_status_runtime ? (*actor.action_status_runtime)[0x38] : 0, dispatchRole, int(hostile_resources_->difficulty), 0, controller_hostile_ ? 1 : 0);
+    if (scripted_goal) { dispatch = Default40AED5::special_40D351; }
     ai_plan_diagnostic_ = AiPlanDiagnostic{ actor.id, actor.behavior, kind, int(dispatch), dispatch == Default40AED5::goal_43939D, dispatch == Default40AED5::special_40D351, true };
     ai_plan_diagnostic_->movement_mode = mode;
     ai_plan_diagnostic_->route_count = int(routes.order.size());
@@ -4762,7 +5010,7 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
     {
         hostile_special_ = true;
         std::optional<Position> goal;
-        for (unsigned code : controller_hostile_ ? std::array<unsigned, 2>{ 3, 5 } : std::array<unsigned, 2>{ 4, 6 })
+        for (unsigned code : (scripted_goal || controller_hostile_) ? std::array<unsigned, 2>{ 3, 5 } : std::array<unsigned, 2>{ 4, 6 })
         {
             int nearest = -1;
             for (unsigned y = 0; y < height_ * 2; ++y)
@@ -4800,7 +5048,7 @@ auto Battle::plan_hostile(const std::vector<Events::Unit>& units, size_t index) 
             {
                 continue;
             }
-            if (r.position.x == goal->x && r.position.y == goal->y)
+            if (!scripted_goal && r.position.x == goal->x && r.position.y == goal->y)
             {
                 best = r;
                 break;

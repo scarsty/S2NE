@@ -2,6 +2,84 @@
 
 namespace s2ne
 {
+auto Skill88Visual::create_scripted(const std::filesystem::path& root, unsigned id) -> Result<Skill88Visual>
+{
+    auto loaded = read_resource(root / "SCRIPT_EFFECTS.BIN");
+    if (!loaded) { return Result<Skill88Visual>::failure(loaded.error()); }
+    ResourceReader archive(loaded.value());
+    const unsigned count = archive.number(0);
+    if (!id || id > count || !archive.extent(2, size_t(count) * 8))
+    {
+        return Result<Skill88Visual>::failure(make_error("Invalid scripted visual directory"));
+    }
+    const size_t offset = archive.number(2 + (id - 1) * 8, 4), length = archive.number(6 + (id - 1) * 8, 4);
+    if (length < 20 || offset < 2 + count * 8 || !archive.extent(offset, length))
+    {
+        return Result<Skill88Visual>::failure(make_error("Invalid scripted visual extent"));
+    }
+    const auto entry = std::span<const uint8_t>(loaded.value()).subspan(offset + 4, length - 4);
+    ResourceReader reader(entry);
+    std::array<unsigned, 8> header{};
+    for (unsigned i = 0; i < 8; ++i) { header[i] = reader.number(i * 2); }
+    const int order = int16_t(header[6]);
+    const size_t orders = order > 0 ? size_t(order) : 0;
+    const size_t directory = 16 + header[5] * 2 + orders, data = directory + header[0] * 8;
+    if (!header[0] || header[0] > 4096 || !header[3] || header[3] > 640 || !header[4] || header[4] > 480
+        || header[5] > 256 || !header[7] || !reader.extent(16, data - 16)
+        || loaded.value()[offset + 1] > 100)
+    {
+        return Result<Skill88Visual>::failure(make_error("Invalid scripted visual header"));
+    }
+    Skill88Visual result;
+    result.amounts_.fill(-1);
+    result.tint_source_ = loaded.value()[offset];
+    result.tint_amount_ = loaded.value()[offset + 1];
+    result.anchor_x_ = int16_t(header[1]);
+    result.anchor_y_ = int16_t(header[2]);
+    if (!result.anchor_x_ && !result.anchor_y_)
+    {
+        result.anchor_x_ = int(header[3] / 2);
+        result.anchor_y_ = int(header[4]);
+    }
+    result.frame_delay_ = header[7] * 10;
+    for (unsigned i = 0; i < header[5]; ++i)
+    {
+        const unsigned amount = entry[16 + header[5] + i];
+        if (amount > 100) { return Result<Skill88Visual>::failure(make_error("Invalid scripted visual blend")); }
+        result.amounts_[entry[16 + i]] = int(amount);
+    }
+    std::vector<Skill32Visual::Frame> frames;
+    size_t previous = 0;
+    for (unsigned i = 0; i < header[0]; ++i)
+    {
+        const size_t start = reader.number(directory + i * 8, 4), size = reader.number(directory + i * 8 + 4, 4);
+        if (!reader || start != previous || start > entry.size() - data || size > entry.size() - data - start)
+        {
+            return Result<Skill88Visual>::failure(make_error("Invalid scripted visual frame extent"));
+        }
+        auto decoded = Skill32Visual::try_decode({ entry.begin() + data + start, entry.begin() + data + start + size }, header[3], header[4]);
+        if (!decoded) { return Result<Skill88Visual>::failure(decoded.error()); }
+        frames.push_back(std::move(decoded).value());
+        previous = start + size;
+    }
+    if (previous != entry.size() - data) { return Result<Skill88Visual>::failure(make_error("Scripted visual trailing bytes")); }
+    const size_t timeline = orders ? orders : size_t(1 - order) * frames.size();
+    if (timeline > 4096) { return Result<Skill88Visual>::failure(make_error("Scripted visual timeline too long")); }
+    for (size_t i = 0; i < timeline; ++i)
+    {
+        size_t index = i % frames.size();
+        if (orders)
+        {
+            const unsigned value = entry[16 + header[5] * 2 + i];
+            if (!value || value > frames.size()) { return Result<Skill88Visual>::failure(make_error("Invalid scripted visual frame order")); }
+            index = value - 1;
+        }
+        result.frames_.push_back(frames[index]);
+    }
+    result.texture_frames_ = result.frames_.size();
+    return Result<Skill88Visual>::success(std::move(result));
+}
+
 auto Skill88Visual::shake_frame(const std::vector<uint8_t>& source, const std::vector<uint8_t>& previous, unsigned remaining) -> std::vector<uint8_t>
 {
     if (source.size() != 640u * 480 * 4 || previous.size() != source.size() || !remaining)

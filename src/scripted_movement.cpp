@@ -7,11 +7,15 @@ auto Track::advance(const Battle& battle) -> void
     auto next = path_.at(cursor_);
     unsigned direction = Battle::facing({ pose_.x, pose_.y }, next, pose_.direction);
     unsigned frames = battle.scripted_frame_count(pose_, direction);
+    const unsigned previous_frame = pose_.movement_frame;
     pose_.movement_frame = direction == pose_.direction && frames ? (pose_.movement_frame + 1) % frames : 0;
+    if (movement_class_ >= 4) { pose_.movement_frame = direction == pose_.direction ? previous_frame : 0; }
     pose_.direction = direction;
     pose_.x = next.x;
     pose_.y = next.y;
-    const auto id = battle.scripted_movement_sound_id(pose_);
+    unsigned id = battle.scripted_movement_sound_id(pose_);
+    if (movement_class_ == 3) { id = 133; }
+    else if (movement_class_ >= 4) { id = 132; }
     // 原45E450共用一个返回通道；461808则在全组角色间按四个分支各自复用。
     unsigned* channel = &sound_channel_;
     if (group_channels_)
@@ -25,9 +29,9 @@ auto Track::advance(const Battle& battle) -> void
     *channel = battle.scripted_effect_sound(id, *channel);
 }
 
-auto Track::begin(const Battle& battle, const Events::Unit& unit, Battle::Point destination, unsigned movement_class, std::shared_ptr<std::array<unsigned, 4>> group_channels) -> bool
+auto Track::begin(const Battle& battle, const Events::Unit& unit, Battle::Point destination, unsigned movement_class, std::shared_ptr<std::array<unsigned, 4>> group_channels, bool special_movement) -> bool
 {
-    if (active_ || movement_class > 1)
+    if (active_ || (movement_class > 1 && (!special_movement || movement_class == 2 || movement_class > 5)))
     {
         return false;
     }
@@ -41,6 +45,12 @@ auto Track::begin(const Battle& battle, const Events::Unit& unit, Battle::Point 
     cursor_ = elapsed_ = 0;
     sound_channel_ = 0;
     group_channels_ = group_channels;
+    movement_class_ = movement_class;
+    if (movement_class >= 3)
+    {
+        pose_.movement_visual_class = movement_class;
+        pose_.movement_camera_pose = true;
+    }
     active_ = !path_.empty();
     pose_.animation_action = 1;
     pose_.movement_frame = 0;
@@ -72,6 +82,8 @@ auto Track::tick(const Battle& battle, unsigned milliseconds) -> void
         pose_.movement_frame = 0;
         pose_.movement_pose = false;
         pose_.action_state = 0;
+        pose_.movement_visual_class = 0;
+        pose_.movement_camera_pose = false;
         return;
     }
     advance(battle);
@@ -92,6 +104,8 @@ auto Track::apply(Events::Unit& unit) const -> void
     unit.movement_frame = pose_.movement_frame;
     unit.movement_pose = pose_.movement_pose;
     unit.action_state = pose_.action_state;
+    unit.movement_visual_class = pose_.movement_visual_class;
+    unit.movement_camera_pose = pose_.movement_camera_pose;
 }
 
 auto Group::begin(const Battle& battle, const Events& events, const std::vector<std::pair<size_t, Battle::Point>>& roles, unsigned mode) -> bool

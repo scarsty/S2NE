@@ -529,6 +529,7 @@ auto Campaign::try_completed_story_route(const Events& source, const Events& com
     if (!target && header_next)
     {
         bool exhausted = true;
+        Events predicate_state = completed;
         for (size_t i = 0; i < source.event_count(); ++i)
         {
             if (source.type(i) && completed.type(i))
@@ -538,8 +539,21 @@ auto Campaign::try_completed_story_route(const Events& source, const Events& com
                 {
                     continue;
                 }
+                if (source.type(i) == 5 && source.condition(i) >= 1 && source.condition(i) <= 4 && !completed.branch_trigger(i))
+                {
+                    continue;
+                }
+                if (source.type(i) == 18 || source.type(i) == 20 || source.type(i) == 21)
+                {
+                    const int flag = source.event_word(i, 3);
+                    if (flag >= 1 && flag <= 80 && !completed.flags[size_t(flag - 1)]) { continue; }
+                }
                 // 41B9A3 scans false predicates without consuming their records.
                 if (auto predicate = original_role_predicate(completed, i); predicate && !*predicate)
+                {
+                    continue;
+                }
+                if (auto predicate = original_flag_predicate(predicate_state, i); predicate && !*predicate)
                 {
                     continue;
                 }

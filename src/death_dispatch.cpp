@@ -9,7 +9,7 @@ auto DeathDispatch::inspect(std::span<const Record> records, unsigned role) -> P
     for (size_t i = 0; i < records.size(); ++i)
     {
         const auto& r = records[i];
-        if (r.type != 3 || r.condition != 2 || r.role != role)
+        if (r.type != 3 || (r.condition != 2 && r.condition != 7) || r.role != role)
         {
             continue;
         }
@@ -19,9 +19,8 @@ auto DeathDispatch::inspect(std::span<const Record> records, unsigned role) -> P
         {
             return { Kind::empty_match, i, 0 };
         }
-        // Conditions1/3/4 cannot reach41C161 via this dispatcher's filter.
-        // The reachable native return is hexadecimal12 (decimal18).
-        return { Kind::synchronous_script, i, 0x12 };
+        // 扩展7保留DR43C69的11h返回；原NE条件2仍返回12h。
+        return { Kind::synchronous_script, i, r.condition == 7 ? 0x11u : 0x12u };
     }
     return {};
 }
@@ -49,7 +48,9 @@ auto DeathDispatch::Stack::finish_choice(Events& e, unsigned selected) -> Result
 
 auto DeathDispatch::Stack::presentation_supported(unsigned type, unsigned condition) -> bool
 {
-    return (type == 12 && (condition == 32 || condition == 33)) || (type == 21 && condition <= 4) || (type == 17 && condition == 0) || (type == 19 && condition == 0) || (type == 10 && condition == 0) || (type == 12 && (condition <= 1 || condition == 10 || condition == 16 || condition == 22 || condition == 27 || condition == 28 || condition == 30)) || (type == 7 && condition == 0) || (type == 6 && condition <= 1) || (type == 8 && (condition == 0 || condition == 2 || condition == 3 || condition == 4 || condition == 9 || condition == 10)) || (type == 11 && (condition == 7 || condition == 9));
+    if (type == 12 && (condition == 41 || condition == 42)) { return true; }
+    if (type == 12 && (condition == 39 || condition == 40)) { return true; }
+    return (type == 8 && condition == 11) || (type == 12 && (condition == 32 || condition == 33 || condition == 34 || condition == 35 || condition == 37 || condition == 38)) || (type == 21 && condition <= 4) || (type == 17 && condition == 0) || (type == 19 && condition == 0) || (type == 10 && condition == 0) || (type == 12 && (condition <= 1 || condition == 10 || condition == 16 || condition == 22 || condition == 27 || condition == 28 || condition == 30)) || (type == 7 && condition == 0) || (type == 6 && condition <= 3) || (type == 8 && (condition == 0 || condition == 2 || condition == 3 || condition == 4 || condition == 9 || condition == 10)) || (type == 11 && (condition == 7 || condition == 9));
 }
 
 auto DeathDispatch::Stack::presentation_pending() const -> bool { return presentation_pending_; }
@@ -293,15 +294,21 @@ auto DeathDispatch::Stack::next(Events& e) -> std::optional<size_t>
     return std::nullopt;
 }
 
-auto DeathDispatch::continuation(const Events& events, unsigned role, Stack::AudioHandler audio, Stack::PresentationHandler presentation) -> Continuation
+auto DeathDispatch::continuation(const Events& events, unsigned role, Stack::AudioHandler audio, Stack::PresentationHandler presentation, bool departure_ready) -> Continuation
 {
     auto death = inspect(events, role);
     if (death.settled())
     {
         return { true, {} };
     }
+    if (death.native_return == 0x11 && !departure_ready)
+    {
+        report_error(make_error("Special death departure settlement unavailable"));
+        return {};
+    }
     // 41FF30按实际旗标进入41B9A3；拒绝由Stack在可达事件处执行，不能扫描无关未激活事件提前拒绝。
-    auto staged = events;
+    auto storage = std::make_unique<Events>(events);
+    auto& staged = *storage;
     prepare_conditions(staged, role);
     Stack stack(staged, death.event, std::move(audio), std::move(presentation));
     for (;;)

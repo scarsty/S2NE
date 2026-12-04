@@ -10,10 +10,8 @@ popd
 if not "%RESULT%"=="0" exit /b %RESULT%
 set "SEVENZIP=%ROOT%7z.exe"
 set "BINARY=%ROOT%S2NE\out\x64\Release"
-for %%D in (%DATE%) do set "BUILD_DATE=%%D"
-set "BUILD_DATE=%BUILD_DATE:/=-%"
-set "BUILD_DATE=%BUILD_DATE: =_%"
-set "BUILD_DATE=%BUILD_DATE::=-%"
+set "BUILD_DATE="
+for /f %%D in ('powershell.exe -NoProfile -Command "Get-Date -Format yyyyMMdd"') do set "BUILD_DATE=%%D"
 if not defined BUILD_DATE exit /b 8
 set "ARCHIVE=%ROOT%S2NE-game-win64-%BUILD_DATE%.7z"
 

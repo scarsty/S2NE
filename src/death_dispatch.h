@@ -4,8 +4,7 @@
 #include <functional>
 namespace s2ne
 {
-// 41C02A's ordered type3/condition2 scan. A positive dialogue count
-// requires synchronous41CA6E followed by41FF30; a queue is not equivalent.
+// 原NE41C02A条件2及DR特殊撤离扩展7按序匹配；正对白须同步续接，不能预展开队列。
 class DeathDispatch
 {
 public:
@@ -85,7 +84,7 @@ public:
         bool supported{};
         std::vector<size_t> dialogue;
     };
-    static Continuation continuation(const Events& events, unsigned role, Stack::AudioHandler audio = {}, Stack::PresentationHandler presentation = {});
+    static Continuation continuation(const Events& events, unsigned role, Stack::AudioHandler audio = {}, Stack::PresentationHandler presentation = {}, bool departure_ready = false);
     static Plan inspect(const Events& events, unsigned role);
     static void prepare_conditions(Events& events, unsigned role);
 };

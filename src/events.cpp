@@ -1193,6 +1193,7 @@ auto Events::try_load_stage(unsigned id) -> Result<bool>
                 values[j] = slots.at(j).get<uint16_t>();
             }
             candidate.units[i].carried_items = values;
+            std::copy(values.begin(), values.end(), candidate.units[i].initial_status.begin());
         }
     }
     auto json = candidate.try_load_stage_json(id);

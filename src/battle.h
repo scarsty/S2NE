@@ -188,6 +188,8 @@ private:
     bool hostile_actions_active_ = false;
     bool controller_hostile_ = true;
     bool automatic_actions_completed_ = false;
+    std::optional<size_t> scripted_actor_;
+    bool scripted_hostile_side_{};
     std::vector<Point> hostile_path_;
     size_t hostile_path_cursor_ = 0;
     bool hostile_retreat_ = false;
@@ -590,6 +592,10 @@ public:
     void begin_automatic_actions(std::vector<Events::Unit>& units);
     bool tick_automatic_actions(std::vector<Events::Unit>& units, unsigned milliseconds);
     void begin_hostile_actions(std::vector<Events::Unit>& units);
+    bool begin_scripted_action(std::vector<Events::Unit>& units, size_t actor);
+    bool can_suspend_for_scripted_action() const;
+    void suspend_for_scripted_action();
+    void resume_scripted_action(Battle& parent);
 
 private:
     void begin_controller_actions(bool hostile);
@@ -604,7 +610,7 @@ public:
 private:
     int hostile_contact_target(const std::vector<Events::Unit>& units, size_t actor) const;
     bool advance_hostile(std::vector<Events::Unit>& units, size_t index, Point to);
-    void plan_hostile(const std::vector<Events::Unit>& units, size_t index);
+    void plan_hostile(std::vector<Events::Unit>& units, size_t index);
 
 public:
     void begin_hostile_side(std::vector<Events::Unit>& units);

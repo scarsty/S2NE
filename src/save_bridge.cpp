@@ -73,6 +73,7 @@ auto SaveBridge::try_transfer_carried_item(Events& events, Save::State& state, s
         return Result<bool>::failure(make_error("Carried-item transfer raw state mismatch"));
     }
     *slot = 0;
+    std::copy(source->carried_items->begin(), source->carried_items->end(), source->initial_status.begin());
     state.groups[group].carried_items[index] = source->carried_items;
     auto& count = state.groups[0].inventory[size_t(item - 1)];
     if (count < 99) { ++count; }
@@ -483,7 +484,11 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
         {
             Events::Unit u{};
             decode_unit(record, u);
-            if (!raw.groups[group].carried_items.empty()) { u.carried_items = raw.groups[group].carried_items.at(carriedIndex); }
+            if (!raw.groups[group].carried_items.empty())
+            {
+                u.carried_items = raw.groups[group].carried_items.at(carriedIndex);
+                if (u.carried_items) { std::copy(u.carried_items->begin(), u.carried_items->end(), u.initial_status.begin()); }
+            }
             ++carriedIndex;
             // +8 is the original AI/control class; group supplies allegiance.
             // Preserve the other role words in raw state instead of inventing stage behaviors.

@@ -89,6 +89,22 @@ auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, Re
         if (!std::filesystem::is_regular_file(bank)) { bank = root / "S2NE" / "assets" / "audio" / "GeneralUser-GS.sf2"; }
         const char* override_bank = SDL_getenv("S2NE_SOUNDFONT");
         if (override_bank && *override_bank) { bank = std::filesystem::u8path(override_bank); }
+        else if (!std::filesystem::is_regular_file(bank))
+        {
+            auto base = std::filesystem::u8path(SDL_GetBasePath());
+            while (!base.empty())
+            {
+                auto shared = base / "audio" / "GeneralUser-GS.sf2";
+                if (std::filesystem::is_regular_file(shared))
+                {
+                    bank = shared;
+                    break;
+                }
+                const auto parent = base.parent_path();
+                if (parent == base) { break; }
+                base = parent;
+            }
+        }
         if (!std::filesystem::is_regular_file(bank)) { return Result<bool>::failure(make_error("GM SoundFont missing: " + path_utf8(bank))); }
         auto props = SDL_CreateProperties();
         auto* io = SDL_IOFromConstMem(converted.value().data(), converted.value().size());

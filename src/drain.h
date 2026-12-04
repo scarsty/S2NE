@@ -23,6 +23,6 @@ public:
     Result<Packet> resolve(Events::Unit& actor, Events::Unit& target,
         const Events& resources, const PromotionTransaction& equipment, std::vector<uint8_t>& inventory,
         s2ne::Random& random, Skill94Resolution::DamageContext context,
-        unsigned skill, uint32_t seconds, bool synchronous_death_ready) const;
+        unsigned skill, uint32_t seconds, bool synchronous_death_ready, bool defer_settlement = false, bool departure_ready = false) const;
 };
 }    //namespace s2ne

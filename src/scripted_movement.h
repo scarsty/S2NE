@@ -11,11 +11,12 @@ class Track
     unsigned elapsed_{};
     bool active_{};
     unsigned sound_channel_{};
+    unsigned movement_class_{};
     std::shared_ptr<std::array<unsigned, 4>> group_channels_;
     void advance(const Battle& battle);
 
 public:
-    bool begin(const Battle& battle, const Events::Unit& unit, Battle::Point destination, unsigned movement_class, std::shared_ptr<std::array<unsigned, 4>> group_channels = {});
+    bool begin(const Battle& battle, const Events::Unit& unit, Battle::Point destination, unsigned movement_class, std::shared_ptr<std::array<unsigned, 4>> group_channels = {}, bool special_movement = false);
     void tick(const Battle& battle, unsigned milliseconds);
     bool active() const;
     const Events::Unit& pose() const;

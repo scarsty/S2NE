@@ -5,6 +5,105 @@
 <a id="current-status"></a>
 ## 当前状态
 
+### DR 刑天援军死亡续接修复（2026-12-04）
+
+- 用户“进度3”存档实际为DR6反抗军，读取UJ52仅用于隔离复现，不修改原档。刑天首次被击败触发特殊死亡对白并请求200..211共12名援军，并非直接过关。
+- 同步死亡调度原来只支持6/0与6/1，未接DR6/2入场和6/3退场；援军并不在当前存档军表，不能只翻现有角色在场位。现6/2复用源军表插入及原始存档事务，6/3只处理显式指定角色；保留现有6/1消失呈现。
+- 新专项从真实UJ52恢复后触发刑天特殊死亡，完整绘制／推进对白至返回，确认清风仍在场、12援军实际插入且全部在场，未出现剧情阻塞。Release与完整103条content_binary回归、格式严格校验及Problems通过；不执行自动战役通关。
+- 已同步根S2NE.exe与DR启动副本，二者SHA256与Release一致；个人存档未修改。重启程序并读取击败刑天前的存档即可重新触发修复后的续接。
+
+### DR 转职修炼与状态选框复核（2026-12-04）
+
+- 用户复测选框略大，现将按钮CEL外沿向内收1个原始像素，回归检查左右435/478与上下155/183边界，避免覆盖相邻背景。
+- DR的28字节职业记录没有NE的独立tier字段，原转职列表也不绘制职业阶数；不应将转换占位0当真实等级显示。零阶数现在不显示，NE已有非零阶数保持原样；人物自身等级不变。
+- 修炼并非正常无差异：导出遗漏DR职业+26处WORD修炼掩码。对照原2C8DC界面逐位判定，现映射至NE职业+35；162职业中61个具有非零掩码，覆盖11修炼组。真实资源回归逐个验证可修炼组沿用NE事务增加300内部熟练值（显示30），不追补旧转职的漏发修炼。
+- 35项转换测试、Release构建、含103条资源的完整content_binary通过。独立battle_reports_test仍引用已不存在的try_frame/replay接口而编译失败，未改无关旧测试，未记为通过。格式严格检查、Problems及差异空白检查通过；不自动推进战役。
+- 已正式部署职业资源和Release程序（含DR启动副本），逐文件哈希确认；43个存档哈希不变，正式dr再次完整回归通过，清理本轮临时转换目录。
+
+### DR 奖励、装备与状态选框修复（2026-12-04）
+
+- 转换器补回全部102源关卡的结算奖励目录，按原顺序保留人物、金钱和物品，物品编号统一加302；原先整段未导出。首战持久化结算回归确认原211号物品转换为513号并获得4件，完整胜利对白／DR78转场通过。已结算的旧关卡不追补奖励。
+- 补齐DR装备的职业类别、道德／性别限制、价格和属性字段；自动装备按DR物品顺序生成递增优先级，沿用NE装备算法，不声称还原DR排序公式。真实DR武器的资格、拒绝不符性别、装备库存扣除、自动装备保留及保存编码通过。
+- 同步补齐两个DAT域的DR物品说明，保持NE前302件及空条目。调试器确认综合回归原崩溃来自商店读取新增物品时说明表越界，而非栈溢出；补齐生产资源后全套通过。
+- 状态详细页红色选框改用按钮CEL实际宽高，不再使用过窄的固定右边界；DR按钮右边界434+45的像素及上下边界回归通过。34项Python转换测试、Release构建、103条资源加载／绘制／对白／存档恢复及完整content_binary回归通过。未恢复自动战役流程；保存目录不覆盖。
+- 已将修复正式同步至dr及根Release程序／DLL，包括DR启动副本；5个变化资源与源目录逐文件哈希一致，43个既有存档哈希不变。正式dr再次完整回归通过，临时转换目录随后清理。
+
+### DR 新游戏结算与脚本特效（2026-12-03，战役未完成）
+
+- 用户改为手动试玩验收，自动流程已停止。按用户要求正式部署103条转换资源至工作区dr，并同步Release程序及DLL至根目录；逐文件SHA256与隔离资源／Release一致。原dr资源（不含SAVE）备份至备份/dr-before-deploy-20261203-235542；根SAVE和dr/SAVE均未覆盖。未重新打包，既有7z不是本次部署版本；全关卡可转换不代表已完成全流程验收。
+- 实际新游戏首战按清风撤离目标于第4回合胜利，结算后经过DR78剧情与北行选择进入第2关；伊娃、诺鲁、索妮亚在第2关已为在场主队。第2关于第12回合胜利，经营／教会检查后实际进入第3关。未修改个人存档或强制胜利；这不代表所有分支通关。证据：out/semantic-campaign-4f657c9a144b4090b92c30e33f9709a2、808f6d580af3404fbefc380e4d261908、d4ef49d96f354fd8961fb372e30f6e22。
+- 修复异步技能奖励缓存跨施法者残留：三个延迟发布路径清理skillGrowthAwards，并在重放前校验人物身份；原第5回合身份串用退出段已实际重放至第7回合。继续修复成长待确认时仍能打开转职的入口，以及DR转职表将当前职业列为候选、最终提交因身份不变拒绝的问题；候选现排除当前职业，新增真实DR56回归。Release、死亡呈现专项、含103条资源的完整content_binary、clang-format严格检查与Problems通过。
+- 控制器补临时文字只等待、成长边界打断转职／战斗确认时转回观察，不重发被拒动作。修复后从第3关第28回合合法存档运行至第55回合，未再遇转职提交拒绝；尚有敌军index10位于(7,32)、HP84，步骤预算耗尽，需诊断战术未推进而非继续空转。当前证据out/semantic-campaign-6ede33d264bf45fd851e87d5af9765c6，保留逐回合合法检查点；全流程未完成，正式dr与根EXE仍未替换。
+- 当前目标按用户新要求调整为DR剧情流程完整、战斗AI及公式沿用NE。DR五职业、逐动作探测和精确战斗随机时序不再作为转换前置；保留剧情条件、死亡对白/撤离、人物变化、胜败转场和存读档正确性。以下历史条目中的全战斗还原前置要求不再适用。
+- 重新核实conversion-report的参数：类型19的14/19/21是触发旗，不是模式；五条实际均为模式15百分比扣血。此前评估将其误称为三种模式，现更正。增加19/15→NE12/34和4/1→NE3/7转换；31项转换测试通过，实际102源脚本全部编码成功且无未映射事件。该结果仅表示映射完整，不代表剧情通关。全源角色指令扫描未使用模式2强制行动，不再为其假想组合扩展DR职业AI。
+- 已生成独立dr-story-ne-combat-20261203资源，103条目（102源+入口）全部转换，无pending事件；未替换正式dr。content_binary改按content.json公布条目逐一加载地图/人物、绘制全部对白并逐条SaveBridge恢复事件状态，不再硬编码旧82条范围或把第6关当缺失关。Release与完整综合回归通过，103条目均加载/绘制/存档恢复通过，不等同连续通关。
+- 新资源实际EXE新游戏经过开场、字幕、剧情与部署进入第一战，并在隔离session/content/SAVE保存UJ50；未接触个人存档。语义控制器增加可选ResourceDirectory（默认NE不变），DR内容线每回合检查点使用实际content子目录；正以NE自动战斗进行首战流程测试，撤离目标仍须按实际目标验证，不把自动战斗运行当通关。
+- 范围伤害正式宿主改为逐目标即时resolve：前一目标死亡续接和掉落结束后，才读取实时施法者、目标、合作角色、地形/状态并抽取下一个目标的命中与伤害随机数；每目标收集实时经验和掉落，全部目标结束后统一合作奖励与一次支付，最终不再覆盖预计算人物/库存/RNG。共享呈现支持resolve/prepare/settle三阶段；后续目标resolve失败亦整段撤销。吸取/裂地也已从预奖励支付改为伤害阶段后进入死亡续接，再从实时对象完成奖励、掉落、计数与支付；保留原吸取施法者HP联动和伤害RNG。角色替换、嵌套技能事务、11h/40h实际撤离及五职业AI仍未完成，不能据此转换新关卡或宣布指令完成。
+- 本轮Release、完整DR content_binary、死亡呈现逐目标时序/后续resolve故障回滚、drain全部既有分支及新增延迟结算（吸取HP联动/精确伤害RNG/裂地不提前奖励支付计数库存）、66头边界审计通过。测试只读取既有UJ02夹具，无个人SAVE写入；这不是全关卡或SDL端到端认证。
+- 继续接入显式departure能力：单体94、范围、吸取、裂地的延迟结算宿主可预检11h，反馈使用原400ms提示/传送离场，结算清80h/20h而非写普通死亡位；能力只允许与延迟结算同时使用，旧同步接口仍保留拒绝。显式离场呈现不调用普通死亡音效、40h吸取保持HP/RNG且不提前奖励的专项通过；仍需补真实11h死亡对白、人物替换和嵌套强制施法的完整宿主用例，不能将门禁接通等同两指令验收完成。
+- 已补正行数死亡条件7的实际导入脚本→伤害反馈→11h对白→离场→实时settle整链专项，验证脚本完成旗先于结算、80h/20h清除、唯一发布及可保存边界。无脚本离场另外验证不播放普通死亡声；对白本身可播放文本音效，不以总音效数为零错误代替死亡音效判定。完整正式施法宿主的嵌套/角色替换验收仍有缺口。
+- 11h专项追加对白中恢复中断、脚本完成后的离场中断、离场后settle失败，验证HP/ST/损失数/完成旗/事件状态恢复、随机流回滚、保存锁解除及撤销回调不复活。对照452FB1入口的INC WORD[target+21h]，将延迟技能损失数从宿主settle移到prepare后、死亡脚本前统一计入，三个宿主不再重复增加；对白直接验证先看到已增加的损失数，失败仍整段撤销。Release与呈现专项通过；尚未完成全指令及全关卡。
+- 同轮drain完整回归、严格格式/BOM保持及Problems通过。content_binary首次深层控制器返回313（Original save event count does not match stage），相同EXE独立重跑全过，之后连续两次全过；该非确定性尚未定位，不把重复通过当作已修复，根EXE暂不更新。
+- 单体94成功路径已改为伤害阶段发布HP与命中RNG，再运行死亡续接，最后用续接后的实时人物、库存及随机流计算奖励、掉落与AP/ST支付；最终提交不再覆盖旧人物/库存/RNG快照。奖励适配器改为持有异步生命周期所需的秒数、来源状态与游标，避免引用已经退出的施法栈。人物在死亡期间被替换时显式拒绝结算并整链回滚，尚未实现替换后继续施法。共享呈现增加prepare/settle阶段回调，结算失败也走现有整链撤销。该改动不代表范围、吸取、裂地、11h撤离或五职业AI已经完成。
+- 技能死亡整链继续推进：单体94、范围伤害、吸取及裂地的正式宿主反馈现共用 `begin_damage_area_feedback` 事务，保留整段反馈开始前的Events/Battle/Map及rawSave撤销回调，不再在每个目标死亡对白返回时提前丢弃外部提交的撤销记录。无死亡对白的反馈中断、第一目标消失期间恢复战场、第二目标真实死亡音效失败均验证零最终发布、一次撤销、HP/AP/状态/旗标/事件与精确RNG恢复；取消后的回调不再继续执行，失败明确阻断，不以fatal结束进程。此项只完成失败原子性；成功路径仍有预结算人物/库存/RNG快照覆盖死亡脚本修改的问题，11h技能撤离及五职业完整策略仍未完成，禁止转换新关卡。
+- 上述改动Release构建、独立死亡呈现与回滚专项、完整DR content_binary、action_audio、death_predicate、22份存档往返、66头审计通过。damage_pipeline独立测试缺少既有 `out/strengthened-flow-acceptance/run-43140-stage131-start.sav` 夹具，未生成替代存档、未记通过。测试将呈现入口分离为独立调用帧并将两个Prologue放堆上，未扩大链接栈；源码BOM保持。
+- 推进顺序按用户要求改为：先完成全部DR指令与子模式、指令级事务及回归，再统一实验转换关卡，最后进行连续流程验收。禁止以“补一个指令、发布一批关卡”代替指令完整性。正式资源保持82条，不运行新关卡转换或发布。
+- 生命百分比指令接入共用NE12/34（WORD5角色、WORD7有符号百分比）：按原304FA保留有符号WORD最大生命乘除、截零和当前生命WORD回绕，负百分比允许超过最大生命。普通／剧情／同步呈现入口共用，预检不提交调用方；致死先消耗指令类型防止重入，死亡对白及动画完成后提交死亡／撤离、召唤槽及军表刷新，不生成施法者经验或掉落。父死亡栈可挂起等待子死亡，子结束后恢复父栈；父事务失败仍恢复子死亡前状态。大快照放堆上，避免扩大Prologue导致原测试默认栈溢出。直接致死、撤离、附带对白、嵌套死亡及子对白期间／子完成后父事务失败回归通过；DR19模式15仍未映射或发布，DR4模式1特殊撤离及全指令完整性仍待完成。
+- 上述指令测试进一步覆盖两层子死亡、真实死亡音效失败回滚、经验／携带物不变，以及死亡计数在死亡对白之前增加（原213C1入口）。NE3/7新增DR4模式1的有序匹配及11h返回识别，空／负对白首匹配仍终止扫描；完整特殊撤离结算尚未接入时，continuation明确拒绝，不能误当普通死亡执行。此扩展没有转换器映射，暂不开放正式资源。
+- 补充恢复边界回归：生命扣除致死已排队但尚未播放时重新恢复战斗，待执行死亡及同步栈被清除，恢复后的HP、死亡位和完成旗不被旧事务污染；恢复后的正常tick可能重新触发仍有效的脚本，不应将合法重触发当作残留事务。二进制综合测试再次通过，触及C++文件严格格式及原BOM检查通过，资源根与Release EXE哈希一致。
+- 原304FA模式14固定生命扣除接入共用NE12/35，WORD5指定角色、WORD7指定扣除值；先执行WORD减法回绕，再按有符号结果归零，不按最大生命计算。普通／剧情／同步入口复用NE12/34的死亡事务，死亡计数、召唤释放、对白／撤离呈现和父子回滚不另建旁路。固定31点与百分比30%的不同结果、负数恢复、WORD边界、非致死／致死／撤离／附带对白、两层嵌套和失败恢复综合回归通过；原NE死亡条件、22份存档往返与头文件边界审计通过。尚未添加DR19模式14转换映射，正式资源仍不新增。
+- 原304FA模式17接入共用NE12/36：仅存活在场角色清除在场80h，保留原撤离40h、死亡20h、HP及损失计数，不冒充模式9的永久撤离。同步更新原角色状态字节并重建军表；普通／剧情及同步状态调度共用。80h／C0h／A0h／40h四种输入和生产战场自动调度、完成旗提交回归通过；无死亡动画或死亡奖励。转换器尚未映射。
+- 原304FA模式3接入共用NE12/37，直接进入已有死亡事务，不先扣HP（原305C7没有写生命字段）。保留角色当时HP，损失计数只增加一次；普通死亡与原40h撤离分别呈现，死亡／未在场角色不重复处理。80h／C0h／A0h／40h真实呈现、只读预检、存档门禁、完成旗、经验及携带物不变回归通过。特殊死亡返回11h／13h仍未开放，不能将本项等同于DR4模式1完成；转换映射仍暂停。
+- 原304FA模式4接入共用NE12/38，对照21213使用非死亡消失动画后仅清80h，不增加损失、不置40h／20h、不触发死亡对白或掉落，不释放召唤死亡槽。沿用已排队呈现及快照事务，附带对白后才提交完成旗；普通／剧情／同步入口共用。与模式17的立即隐藏区分，生产动画、HP与计数不变、附带对白及恢复中断回归通过；转换器仍未映射。
+- 非死亡消失追加父死亡栈内呈现、消失前／消失后父事务失败回滚验证；子角色保持HP且不触发其死亡对白，未被消失的孙角色和完成旗不受影响。测试恢复专项提取到独立函数，避免本已较大的综合测试main栈帧越过默认栈上限，未增加生产栈或修改链接选项。
+- 原304FA模式8接共用NE12/39，WORD5为移动角色、WORD7为目标角色；按原2EB7A先主军后敌军选择存活在场目标，以目标坐标调用原占位选点，再复用303FC传送呈现、两次104音效及提交事务。目标格已占用时落到相邻合法格，不覆盖目标角色；缺目标返回未匹配，预检不修改调用方。普通战场、同步死亡内传送、呈现门控、完成旗及两次音效回归通过，尚无DR转换映射。
+- 原304FA模式7接共用NE12/40，WORD5为移动角色、WORD7为目标角色，复用上述占位选点及现有Track分段步行；不扣战斗AP或支付技能。只读预检仅查路线，不播放脚步音效；普通战场及父死亡栈内步行至目标邻格、完成旗、无传送104音效回归通过。缺目标保持未匹配，路线或特殊移动类型未实现时明确拒绝，不假装移动成功；全移动类型和原2FC15细节仍需完整性核验，尚未映射或发布。
+- 脚本步行／群组移动活跃期间显式关闭原存档边界，避免中途坐标被保存但事件尚未提交；目标步行专项验证HP/AP不变、移动期间不可保存、完成后恢复可保存。综合测试将大型Prologue宿主改为堆持有，消除主栈帧接近默认上限导致的布局敏感溢出，未扩大生产或测试栈。最新content_binary、原NE死亡条件、22份存档往返、严格格式、BOM及66头边界审计通过，根EXE与Release输出哈希一致。
+- 继续核2FC15→2FED9：移动类型2调用302AC，不是普通步行动画；NE12/40对此类型先验证分段路线，再复用194消失／出现及两次104音效。普通战场和父死亡对白内的实际呈现、只读预检、目标占位避让、HP/AP保持和完成后存档门禁回归通过。未将此行为扩散至其他NE脚本步行或群组移动；类型3..5仍明确拒绝，未转换新关卡。
+- 新增共用NE12/41承载DR19模式18角色刷新：角色WORD5、显式保留上限WORD7（signed byte范围），沿用NE标准禁止恢复位而非混用DR字节偏移。恢复200/100/100封顶、同一随机比例、装备63加倍MP、静默呈现，AP保留按当前剩余／上限取小值且总和达到120清零；清行动及34h状态DWORD。普通战场／剧情／同步呈现入口接入，预检不抽随机，父死亡失败时使用现有Battle快照回滚随机流。未改普通NE休息或转换器；DR状态映射与配置47h导出仍待统一转换验证。
+- NE12/41普通与同步执行、200/100/100封顶／最小5／缺量／负AP／120门槛、父死亡失败恢复角色和精确RNG状态回归通过；原NE死亡与22份存档回归、66头边界审计通过。NE12/40再接类型3..5到共用Track的显式特殊移动模式，沿用现有地图特殊姿态渲染及133/132音效，原300FC的80ms步进；默认NE步行／群组入口仍拒特殊类型，不改变原默认分支。普通和同步执行回归通过，未新增转换映射；路线失败与原版逐帧视觉认证仍未完成。
+- 类型3/4/5专项进一步断言实际移动类、特殊姿态及Battle音效适配器收到133/132；content_binary全套通过。独立scripted_movement_test因缺少既有stage10-route-blocked-96712.sav验收夹具而无法执行，未伪造或使用个人存档替代；原死亡条件与22份存档回归另行通过。默认Track对特殊类型的拒绝门禁已在content_binary覆盖，不能将此替代原独立验收的完整验证。
+- DR19模式2确认是5B8EC→5B9C2强制角色AI，而非状态窗口。先新增共用NE12/42及Battle单角色控制器入口：只调度指定存活在场角色，可重新执行已结束角色，不触发整军AP重置／状态计时／回合递增；117／129特定职业音效保留，事件在控制器结束后才消耗，行动期间禁止保存。普通战场零AP我方及敌方单角色实际执行和其他角色AP／行动态隔离回归通过。嵌套死亡脚本明确拒绝；技能、攻击、击杀、撤离及失败恢复尚未完成验证，模式2仍不得标完整，不生成转换映射。
+- 单角色控制器增加非零AP休息实际支付／HP恢复验证；保留原hostile_side，显式脚本以80h／20h在场位判断，不被默认回合入场窗口吞掉。content_binary、death_predicate、save回归通过。battle_test的assist-rest入口在到达休息测试前被既有“right edge is outside command bar”断言阻断；未修改该无关UI断言，不能将全battle_test记为通过。嵌套NE12/42不列入DeathDispatch允许表，确保预检即拒绝，而非运行至中途失败。
+- 单角色控制器进一步验证真实DR资源的相邻物攻结算，以及1HP目标恰好一次死亡回调；保持回合不递增，原调度的role10行为仍生效（不强行把非攻击AI改成攻击AI）。恢复战场中断清理活动事件、嵌套死亡预检无副作用拒绝也通过。补共用移动镜头跟随及剧情模式的附对白返回；尚不是宿主完整技能／击杀奖励／特殊撤离全链认证，继续保留指令完整性未完成状态。
+- NE12/42再经Prologue真实宿主执行非致死物攻与1HP目标致死演出，等待成长、死亡及控制器结算后完成旗才置位，回合不递增；接入期间先屏蔽当前事件并保留旧旗标，防止被致死脚本再次扫描而重入。content_binary完整回归通过；技能、特殊撤离、父死亡内强制行动与原程序全分支仍未认证。
+- 强制行动补正入场时间窗的后续执行门禁：指定角色已有80h在场位时，移动推进与物攻可执行检查不再被first_turn／last_turn再次拦截；普通回合及目标筛选仍保持原规则。专项将攻击者的入场窗口设在50..51回合、实际在第1回合执行，验证真实资源物攻与宿主致死续接。新增目标死亡对白及其完成旗断言，确认当前强制事件屏蔽不会吞掉目标死亡对白或重入自身；content_binary通过。全指令尚未完成，不转换新关卡。
+- 对照DR5BB28补强制行动每次选择前的撤退状态恢复：按有符号WORD生命比例，达到70%才将retreat_role14=5清零，不影响普通NE回合控制器；69%／70%边界实测通过。新增DR资源下强制行动的治疗技能专项，显式连接现有Skills适配器，验证AI提出技能1、共用execute_pipeline、MP/AP支付、反馈完成后发布及单角色控制器续接结束。此为控制器与技能管线验证，不是app_runtime全界面技能验收；特殊撤离与父死亡内强制行动仍未完成。测试新增大对象分支独立提取，未扩大默认栈。
+- 对照222F7→22541修正强制行动尾部休息：HP恢复上限200而非普通NE的300，显式强制行动不套友方辅助模式固定20%；普通NE休息保持既有行为。10000最大HP、1当前HP的实际控制器执行精确恢复至201回归通过，治疗与物攻／死亡对白综合回归同时通过。
+- 对照5BCAD补强制行动AI角色3的直接休息分支，仍保留撤退角色与38h强制行为的优先级；相邻敌人存在时不误攻击，只支付休息。按222F7入口补死亡／已结算80h的休息门禁，行动过程中死亡不再支付休息或恢复生命。相邻敌人不受伤、正常支付／死亡不支付、恢复200精确上限及治疗技能综合回归通过；未以该分支覆盖其余AI角色的完整认证。
+- 继续两项指令：强制行动角色5及非角色1的撤退role14优先走原撤退选路，不再先选物攻／技能；真实相邻敌人下断言实际改变坐标且敌人不受伤。角色6按DR5EF4E→5BDD1使用普通职业AI，不误套NE角色6特殊地图目标；真实物攻结算回归通过。休息后70%恢复撤退位同步补齐；其余角色与嵌套事务仍未完成。
+- 特殊死亡11h仅在物攻调用方显式开放：预先保留死亡返回结果，死亡对白后使用400ms撤离提示（角色名与既有菜单文本）及FE消失，清80h、不置20h，沿用原物攻奖励事务。强制物攻1HP目标的特殊对白、完成旗、撤离位与控制器续接综合回归通过。默认DeathDispatch仍拒11h，脚本HP／技能调用方未完成前不放开，也不增加转换映射。复核6D26E汇编确认其正常返回恒0，先前怀疑该尾调用动态覆盖13h不能作为已证实行为。
+- 生命指令现也显式承接11h：子死亡结果由各自闭包保留，不复用父结果或临时置40h；嵌套子角色特殊撤离后继续孙角色普通死亡，父控制器正确恢复。综合用例覆盖对白中／撤离后注入失败并恢复父子孙HP、状态及完成旗。死亡预检中的大型Events快照改堆分配，避免深层同步预检随编译栈布局触发0xC00000FD；不增大链接栈。技能事务与父死亡内强制行动仍未开放，不转换关卡。
+- 对照DR5E39D/5E486补强制行动角色4先选撤退路径再休息，不得先扫描攻击；只有路线表仅原点且生命超过70%时才回退普通职业AI。相邻敌人下实际移动、不攻击及行动中死亡不额外支付回归通过；技能特殊死亡、角色7及父死亡内强制行动仍不完整。
+- 对照5EF70→5CD21→5EF92补角色7无38h强制位时先走特殊目标，不先选相邻物攻／技能；有34h移动位直接休息，目标类别固定先3后5，候选占用过滤保留。综合角色7相邻敌人不攻击／死亡中止用例通过；尚缺专用特殊目标地图的路线终点验证，不记完整认证。
+- 角色4/5/7的移动／休息选择不再错误受物攻AP门槛拦截；100与300 AP两档角色3/4/5/7用例通过。DR5E486保留休息费用取原4Ah（共用config[8]），不误取NE撤退策略配置F0h。角色4移动不额外持久化撤退角色，实际坐标／敌人未伤／死亡不付费及完整内容回归通过。
+- 增加独立数值地图夹具：从当前资源属性表解析类别3物件，使用共用地图导入而非转换正式关卡；角色7真实行动后到目标的原版距离缩短，回合数不变。该用例不再只验证相邻敌人未受伤；第二次34h移动位禁止继续移动也纳入回归。
+- 同一专项追加类别3终点被友军占用：实际靠近但不重叠，通过。角色2没有可执行攻击／技能时依5BC98直接休息，不落入NE特殊目标寻路；有地图目标但无敌人的夹具验证原地休息及支付通过。角色1的0Ch探测／角色转换完整语义仍待接通，未以通用AI扫描代替认证。
+- 继续5BBB7/5BC1F角色转换：角色2探测到可执行行动时转角色1；角色1的0Ch探测位成功后清零，失败不误支付休息、保留探测位。测试同时验证角色1成功清位／失败不付费、角色2成功转角色1／失败原地休息及角色6实际物攻。仍未把现有NE动作评分当作DR5DFC7逐记录顺序与完整职业策略等价证明。
+- 综合测试ScrollText的大型Menu成员移至堆上，消除条件死亡测试之后调用滚屏构造时随优化布局变化复现的栈溢出；不改生产滚屏行为或链接栈大小。
+- 默认角色0/8沿原default分支探测成功也转角色1，真实物攻用例通过。38h强制位覆盖角色1的0Ch待探测分支，不能因待探测而跳过正常休息支付；失败探测保留角色2、角色1失败／成功、0/8成功及强制位支付综合回归通过。66头审计、Problems、格式及death/save回归通过，尚未完成技能特殊死亡与父死亡内强制行动，不转换关卡。
+- 特殊死亡嵌套专项从固定HP扩展至百分比HP、固定HP与不扣血强制死亡三入口：子角色清80h、不置20h/40h，孙角色普通死亡，父对白续接；对白中／撤离后两处故障注入均恢复父子孙生命、状态及完成旗。完整content_binary_test通过。
+- 角色7数值地图专项增强为同时放置类别3／5目标，精确验证先靠近类别3；移除类别3后转向类别5，均无目标时原地休息。占用测试改为阻挡实际选中的邻格，避免只阻挡本就不会选的物件格。对照DR3C35D确认同格距离返回80（从半径1起扫），5EF92严格小于更新并保留首个同距候选，因此不能把“必须踏进物件格”作为正确性断言；原数值图实测终点分别为(6,7)与(4,7)。
+- 修正角色0/1/2/8的物攻探测：DR5DFC7→1A137检查动作可执行性，不以反击危险或非正收益评分代替。强反击使所有候选评分均非正时，仍须完成角色1转换／清0Ch；零AP也不能跳过原地可执行性探测。独立检测沿动作顺序、原点及可落脚且未占用的有序路线，不抽反击随机；原实际行动评分仍保留。上述四角色负收益／零AP及类别目标全套内容回归通过；技能探测顺序、五类职业策略、技能特殊死亡事务及父死亡内强制行动仍未完成，不转换新关卡。
+- 探测成功但评分无可选动作时，后备派发也必须使用转换后的角色1，不能继续沿旧角色2／默认分支；角色1即使携带未恢复的撤退位5仍应探测（原5BB90只有非角色1才重定向撤退）。低HP、强反击全非正评分、撤退位保留及清0Ch组合回归通过。最新content_binary、death_predicate与22份SAVE字节往返回归通过；未开放未完成入口。
+- 父死亡脚本内NE12/42现可挂起父栈，指定角色行动完成后再恢复父附带对白及完成旗；挂起延至下一tick，避免在正在执行的Stack回调内移动自身。休息、真实物攻致死→子11h特殊撤离→父续接，以及子撤离完成后父对白故障回滚的内容回归通过。启动42时清理旧呈现完成位，防止上一轮死亡呈现使新控制器提前完成。物攻发布存档增加父事务撤销登记，但真实AppCampaignAdapter掉落／存档回滚尚待专项验证；物攻死亡期间再次嵌套强制控制器、技能特殊死亡事务及职业全策略仍未完成，不转换新关卡。
+- 上述父行动现进一步使用真实AppCampaignAdapter验证普通击杀／11h撤离两条路径：实际发布rawSave，普通击杀物品1精确增加一件；子死亡对白中和子结算后父附对白中分别注入故障，角色HP/AP/状态、随机流及完整序列化存档恢复原值。适配器仅绑定独立测试宿主，避免留下悬空回调；临时JSON按两种死亡使用不同路径，避免资源缓存复用错误夹具。呈现通知不再把正在运行的42误标为完成。此验证不覆盖技能事务或死亡过程中再启动第二个强制控制器，未发布新关卡。
+- 子死亡脚本再追加NE12/41真实刷新呈现，确认父42挂起时子栈仍接收呈现通知，不因强制事件门禁而卡住；两条死亡路径全部通过。子结算后父附对白期间直接恢复战场，已发布rawSave精确撤销，旧父回调不执行、活动控制器清除且保存门禁恢复。测试运行器为本综合用例链接生产app_campaign适配器，不使用测试替身或扩大默认栈。
+- 同一真实适配器专项增加实际音效回调失败：普通死亡及11h撤离都明确阻断父续接，HP/AP/状态、父／子完成旗、随机流及序列化存档恢复原值；未把错误当作成功完成。完整content_binary回归通过，技能特殊死亡与职业全策略仍为未完成项。
+- 新增物攻结算后的运行态33h一致性断言，复现特殊撤离清80h后缓存仍保留旧在场位；finish_physical_death现同时更新action_status_runtime[33h]，普通死亡／特殊撤离和父事务回滚完整内容回归通过。治疗技能专项再验证无敌人时仅靠技能探测将角色2转1，并清运行态0Ch待探测字；不是逐动作顺序或五类职业策略已完成的证明。
+- 强制行动结尾34h结束位与70%撤退恢复0Eh字再增加缓存一致性回归，两项原先均失败；现在强制控制器结束同步34h／0Eh，选择前达到70%也立即清运行态0Eh整WORD。69%保留、70%清零、治疗后行动结束及完整内容回归通过；改动限定显式强制控制器，不改变普通NE回合。
+- 治疗后强制休息的HP/MP/ST/AP/保留AP缓存一致性同样先复现失败，强制行动结束统一同步124h/126h/128h/12Eh/130h WORD，避免后续按运行态读取旧支付／恢复值；新增五字段精确断言及完整内容回归通过。
+- 物攻死亡／11h撤离增加124h生命缓存断言，先复现旧HP残留，再于结算同步HP WORD。父42期间的子死亡脚本进一步致死攻击者，验证普通／特殊目标结算、父续接、故障及恢复中断回滚；攻击者已显式在场但不在first_turn窗口时，技能死亡共用呈现仅调整临时绘制姿态，不修改真实入场时间。两分支完整内容回归通过。
+- 按DR5BDD1→5BE9B补38h bit0强制物攻策略：显式强制控制器不再扫描技能，已有治疗资源且无敌人时原先错误提出治疗的用例先失败再通过；普通NE技能扫描保持不变。此用例只认证候选选择，不宣称五职业策略或整个强制控制器全部完成。content_binary、death_predicate、22份存档、严格格式、BOM、Problems通过，根EXE与Release输出一致；技能死亡正式事务、物攻死亡内再次42及五职业全策略仍待完成，不转换新关卡。
+- 强制行动嵌套改为完整父帧栈：物攻死亡回调中的42先排队，在下一tick安全点挂起物攻exchange、控制器、父死亡续接及物攻事务基线；子完成只恢复父控制流，保留子已提交人物、地图及随机流，不用整Battle赋回覆盖结果。支持父42→物攻击杀→子42→再次物攻击杀→孙42→逐层返回，也支持普通物攻直接进入此链；恢复父手动选择／移动上下文，原回合不递增。真实AppCampaignAdapter验证两级物攻物品1／2各精确增加一件、普通／11h父目标、对白及完成旗续接。
+- 上述整链在子与孙控制器活跃时分别注入失败、恢复战场中断及真实子物攻死亡音效失败，验证HP/AP/状态、完成旗、精确随机流和完整序列化rawSave回滚、父子控制器清理、存档门禁恢复。物攻内部失败现在显式向外层死亡事务传播并阻断重新调度，不再只回滚内层后继续父行动。测试故障入口增加挂起父帧支持，不用它替代真实音效错误专项。仍未完成技能特殊死亡提交事务及五职业全策略，不开放新关卡转换。
+- 本轮最终验证：Release及完整content_binary_test通过，death_predicate与save_test通过，66头边界审计、严格clang-format、BOM保持、Problems及diff whitespace检查通过；根EXE已同步，SHA256为412C0F8477C485498C940496D54DA5A3AA90C3E45D3B96175F43329AF38E2398。未修改个人存档，未转换或打包新关卡。
+- 首战结算阻塞已从用户旧档复现：缺少六项脚本统计，胜利统计事务拒绝提交。按用户要求不补旧档兼容；新游戏统计初始化、存档往返、受控首战出口→胜利对白→持久结算→78关→队友加入→2关回归通过。结算适配器拒绝现在返回明确错误，不再保持成功形状无限等待。此项是受控回归，不是完整人工首战或全战役通关。
+- 对照591FC／54DB9，将DR27模式6转换为共用NE8/11纯视觉指令：离线`SCRIPT_EFFECTS.BIN`保留技能视觉映射、音效、32号基色调色、混合表、帧序与延时；不调用技能支付／伤害。实测DR与NE全256色调色板一致，无需近似重映射。地面特效复用地形／角色遮挡，全屏特效使用原锚点。
+- 四种真实特效6／46／49／83完成解码、7／44／22／36帧顺序、未呈现不推进、像素变化、HP／MP／ST不变、完成旗与同步死亡续接回归。普通／剧情／同步入口共用呈现，播放期间禁止保存，恢复／回滚清理临时视觉。
+- 正式DR新增58／59／67关，共82条标准记录，剩21条源关卡仍被未映射事件阻止发布。剩余主要缺口仍为DR4模式1特殊死亡撤离、DR19模式15生命百分比事务；尚未验证连续通关至结局。旧发布压缩包未重打，不含本次新增资源。
+- 验证：Release构建、clang-format严格校验、头文件边界审计、29项转换测试、正式DR二进制综合回归、原NE死亡条件／死亡呈现及22份存档字节一致往返通过；标题NE→DR→NE→DR及开始游戏通过。生成目录与正式DR所有生成文件SHA256逐项一致，个人SAVE未改。死亡续接完整历史fixture依赖已不存在的旧流程存档，未宣称该完整fixture通过；其独立呈现分支和本次DR同步续接专项已通过。
+
 ### 标题切换退出与纯BAT发布修复（2026-12-03）
 
 - 复现标题点击DR后以`Unsupported FLIC type`退出：切换会重新初始化内容会话，却仍将DR DAT21/22（三图剧情图片）当作NE开场影片。切换会话及直接指定转换内容目录时跳过NE开场加载，进入对应标题；首次正常NE启动仍播放原开场。影片循环同时增加索引边界保护。
@@ -14,7 +113,7 @@
 
 ### DR 全关转换：79条记录与共用事务扩展（2026-12-03，未完成）
 
-- 最新正式目录包含79条标准NE关卡记录（102条源记录中的78条，加人工开场103）；仍有24条源记录包含未实现事件，详见`dr/conversion-report.json`。未映射事件继续阻止发布，不删事件或用空操作代替。以下旧记录中的78／77／76／38／34条为历史进度，不是当前数量。
+- 最新正式目录包含82条标准NE关卡记录（102条源记录中的81条，加人工开场103）；仍有21条源记录包含未实现事件，详见`dr/conversion-report.json`。未映射事件继续阻止发布，不删事件或用空操作代替。以下旧记录中的79／78／77／76／38／34条为历史进度，不是当前数量。
 - 复核43B52后纠正DR4模式3：它检查指定角色是否在任一军存活在场，不是NE3/3的指定击杀者。模式3／4分别转换为共用NE3/5、3/6，同步死亡调度按当时角色存在／不存在判断；保持原NE3/3语义不变，空对白仍终止首次匹配扫描。存活在场／未在场／死亡三种状态双向回归通过，新增24关资源与军表恢复验证。
 - DR19模式11接共用NE12/33转敌事务：原军表保留撤离副本，敌军追加克隆，恢复在场位并清撤离位，重编号和清位图缓存；控制字读取目标军模式，四槽个人库存随副本复制。容量／侧表不一致明确拒绝，不擦除源角色，不直接改Events阵营。普通／剧情／同步呈现入口接同一持久事务；军表／库存回读与再次捕获、重复触发不复制、容量拒绝、共用呈现handler只读预检与实际提交通过。新增31关资源和军表恢复验证；尚非真实31关连续通关。
 - DR35图片5三图序列已转为共用字幕背景目录：DAT41使用S2NESL01、WORD数量和逐项图片／毫秒时长，DAT21／22各呈现500ms后，DAT23接原字幕5。最后项时长0表示字幕背景，非法目录明确拒绝；每张预演须实际呈现才推进，超长tick不跳图。音乐仍由NE13/6延迟至胜利结算后播放，结束恢复原音乐。新增17关；三图精确499+1／500ms门控、第三图字幕、取消、真实胜利影片→三图字幕→78关，以及17关地图／人物／军表恢复回归通过。未扩张PAL目录，避免原固定目录偏移失效。
@@ -1793,6 +1892,33 @@ SDL资源实验（2026-11-16）：已按用户授权生成`out/textures-sdl`简�
 - Closing the menu and a menu draw failure both clear that flag.
 - `OriginalBattleMenu` no longer reports the palette transform error every frame when the texture framebuffer is not indexed; it preserves the battlefield image instead. This prevents the prior fatal/error flood, but does not yet reproduce the original indexed-palette translucency in texture mode.
 - No claim is made that the translucent personal battle-option backing or the complete original UI reproduction is finished.
+
+## DR Xingtian settlement continuation (2026-12-04)
+
+- Shared-bank follow-up: removed the redundant DR SoundFont/license copies and converter duplication. MIDI lookup now retains resource-local and explicit environment override behavior, then searches the executable directory and its ancestors for shared `audio/GeneralUser-GS.sf2`, matching the existing resource-root ancestor search pattern. The workspace-level bank/license remain authoritative for both routes. Replayed the preserved settlement checkpoint without a DR-local bank and reached stage 7 with MIDI music active and no missing-bank blocker.
+- NE AI source check: original `40B0BA` scans skills before physical actions (`40B538` then `40B5B3`); both compare through `40814F`. Physical scoring includes hit-weighted damage, priority/kill multipliers and counterattack subtraction. Equal scores do not replace an earlier candidate. There is no unconditional physical-over-skill preference. Current AI has explicit unscored-skill exclusions, so full original-AI equivalence is not claimed. `ai_test` passed; `ai_skill_test` could not execute because its historical caster-save fixture is absent.
+
+- Replayed the real UJ52 save with built-in automatic combat. The post-victory blocker was a missing GeneralUser GS SoundFont in the DR resource directory, not a deadlocked battle. Installed the bank and its license under `dr/audio`; future DR conversions now copy both from the project assets.
+- Exchange panels no longer draw during synchronous death presentation or campaign modals. The boss-death regression checks that drawing leaves the framebuffer unchanged while that presentation is active.
+- Checked the original stage-6 reward table: its sole reward is type 3, 3000 money; this stage has no item reward. No synthetic item reward was added.
+- Fixed the semantic campaign driver's stale reward-confirm request when victory media completes between observation and input; unexpected rejections still fail explicitly.
+- Real replay passed stage 6, subsequent story stage 79, and entered playable stage 7 (149 requests). A second run continued stage 7 through turn 35 and exhausted its bounded step budget without a game blocker; this is not a stage-7 victory claim.
+- Verification: 35 converter tests, the focused boss-death test, full 103-entry DR binary regression, Release build, and clang-format checks passed. Personal save files remain untouched.
+
+## DR staff objective, deployment timing and skill AI (2026-12-04)
+
+- Friendly-fire follow-up: ordinary area target collection duplicated the original faction filter but omitted PREVENT_FRIENDLY_FIRE, although the preview/status-area and radial target paths checked it. Actual collection now excludes same-side ordinary damage/drain/fissure targets when prevention is enabled, preserving the original filter when disabled. The target-only skills regression now checks actual collected targets with both settings (including an originally eligible ordinary-area ally), not just the preview predicate. Release, focused target tests, formatting and IDE diagnostics passed.
+
+- Voyage/deployment follow-up: Initialization's raw-save stage transition copied the prior stage's victory_media even though the Events-side transition cleared it. The raw field is now reset on stage changes, preventing voyage illustrations/subtitles from being replayed at subsequent settlements. Existing same-stage saves retain their pending media; no save data was rewritten.
+- Deployment now waits until the opening dialogue reaches enter_stage_battle, rather than interrupting between briefing and opening dialogue. A fresh-stage regression checks dialogue precedes deployment; transition regression checks media is cleared without changing the source save. Release and 103-entry content regression passed. An isolated replay of player slot 7 completed stage 20 and entered stage 21 with deployment and combat (out/semantic-campaign-75a5b72a6e54480bbab89e6255cf113c). Later turn-triggered battle dialogue remains in battle by design.
+
+- Follow-up: refusing the hermit's box inspection reproduced a stall after the farewell dialogue. Header-route exhaustion incorrectly counted inactive flag-gated item transfer/statistic/item events from the acceptance branch as unfinished work. It now ignores those events only when their gate is false, without granting the refused gifts. Regression covers both inactive and active gates. Actual refusal replay reaches stage 17, deploys and runs combat (out/semantic-campaign-495fd4cf4e514f579481fc2f94e14c1f); subsequent automatic defeat is outside this branch-transition fix.
+
+- Stage 7's crystal staff is carried by the cave beast at (1,52), not a missing chest. Sidecar inventory and restored carried items now populate combat loot slots; scripted transfers clear those slots too. The existing save 4 had already killed its bearer without receiving the staff. A separate repaired copy is provided in unused slot 5; slot 4 is unchanged.
+- Deployment is requested after travel/briefing finishes, not when briefing starts. NE's original 416333 call sequence presents travel/briefing before 44AED2 deployment; the corresponding DR executable sequence has not been independently established.
+- Skill 94 now participates in existing damage AI scoring. No blanket skill preference or speculative scores for intentionally unselected skills were added. A controlled AI test selects skill 94.
+- Real save replay exposed story 80 carried-item transfers, combined-flag dialogue and unselected-branch route completion gaps. These are handled through existing transaction/predicate paths. Replay now completes stage 7, plays the hermit's gift dialogue, reaches stage 17 and deploys into battle. Continued automatic combat lost stage 17; this is not a claim of full campaign completion.
+- Release build, 103-entry content regression, AI test, touched-file formatting and IDE diagnostics passed. Replay evidence: out/semantic-campaign-e6dfdc4a980a43e4bd1bd19c6c85a7f4.
 
 ## Third-route deployment checkpoint
 

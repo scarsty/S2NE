@@ -37,6 +37,11 @@ void AppCampaignAdapter::connect()
             {
                 auto captured = SaveBridge::try_capture(prologue->events, prologue->battle_turn(), prologue->camera(), &*physicalLoot);
                 if (!captured) { return Result<bool>::failure(captured.error()); }
+                auto baseline = std::make_shared<std::optional<Save::State>>(rawSave);
+                prologue->retain_death_rollback([this, baseline]()
+                    {
+                        rawSave = *baseline;
+                    });
                 rawSave = std::move(captured).value();
             }
             physicalLoot.reset();

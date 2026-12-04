@@ -2916,7 +2916,7 @@ auto Map::skill88_frame(const std::vector<uint8_t>& background, const Skill88Vis
     if (visual.anchor_y() == -1) { top = 0; }
     int elevation = prg_.at(item(6, map_id - 1) + 28 + (size_t(actor.y) * width + actor.x) * 5);
     if (visual.anchor_y() != -1) { top -= std::max(0, elevation - 1) * 16; }
-    if (texture_resources.active())
+    if (texture_resources.active() && visual.texture_visual())
     {
         auto drawn = texture_resources.draw_masked(image, "spells/" + std::to_string(visual.texture_visual()), unsigned(visual.texture_frame(frame_index.value_or(visual.frame()))), left, top, frame.width, frame.height, pixels);
         if (drawn) { return image; }

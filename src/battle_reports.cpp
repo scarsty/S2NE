@@ -99,7 +99,11 @@ s2ne::Result<bool> BattleReports::try_detail(std::vector<uint8_t>& image, FullWi
         icon = try_sprite(image, 0xE0, 0x226 - stored_width, 0x19);
         if (!icon) { return icon; }
     }
-    const int button_left = 0x1B2 + int(detail_button_) * 50, button_right = 0x1D9 + int(detail_button_) * 50;
+    const int button_left = 0x1B2 + int(detail_button_) * 50;
+    const size_t button_offset = archive.number(group + 2 + (0xDC + detail_button_ - 142) * 8, 4);
+    const int button_right = button_left + int(archive.number(group + button_offset));
+    const int button_bottom = 0x9A + int(archive.number(group + button_offset + 2));
+    if (!archive) { return s2ne::Result<bool>::failure(archive.error()); }
     if (page_ != Page::detail)
     {
         auto pressed = try_sprite(image, 0xDC + detail_button_, button_left, 0x9A);
@@ -107,11 +111,11 @@ s2ne::Result<bool> BattleReports::try_detail(std::vector<uint8_t>& image, FullWi
     }
     else
     {
-        for (int y = 0x9A; y <= 0xB8; ++y)
+        for (int y = 0x9B; y < button_bottom; ++y)
         {
-            for (int x = button_left; x <= button_right; ++x)
+            for (int x = button_left + 1; x < button_right; ++x)
             {
-                if (x == button_left || x == button_right || y == 0x9A || y == 0xB8) { pixel(image, x, y, 60); }
+                if (x == button_left + 1 || x == button_right - 1 || y == 0x9B || y == button_bottom - 1) { pixel(image, x, y, 60); }
             }
         }
     }

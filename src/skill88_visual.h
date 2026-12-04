@@ -24,6 +24,7 @@ public:
     Skill88Visual() = default;
     static Result<Skill88Visual> create(const std::filesystem::path& root, bool healing1 = false, bool blessing3 = false);
     static Result<Skill88Visual> create_sleep2(const std::filesystem::path& root);
+    static Result<Skill88Visual> create_scripted(const std::filesystem::path& root, unsigned id);
     static Result<Skill88Visual> create_strengthening_status(const std::filesystem::path& root, unsigned skill, unsigned cursor = 0);
     unsigned tint_source() const;
     unsigned texture_visual() const;

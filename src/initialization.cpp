@@ -822,7 +822,7 @@ auto Initialization::try_insert_scripted_roles(const Save::State& before, const 
     {
         return try_learn_scripted_range(before, expanded, event);
     }
-    if (expanded.type(event) != 6 || expanded.condition(event) != 0)
+    if (expanded.type(event) != 6 || (expanded.condition(event) != 0 && expanded.condition(event) != 2))
     {
         return Result<Save::State>::failure(make_error("Unsupported original scripted role operation stage " + std::to_string(expanded.stage) + " event " + std::to_string(event) + " opcode " + std::to_string(expanded.type(event)) + " condition " + std::to_string(expanded.condition(event))));
     }
@@ -1271,6 +1271,7 @@ auto Initialization::try_transition_stage(const std::filesystem::path& root, con
     source.flags = deployed.flags;
     source.load_stage(deployed.stage);
     auto raw = settled;
+    raw.victory_media.reset();
     {
         // Both 40FEE9 (battle) and 410478 (story) call44A4A9 before loading arrivals.
         auto& army = raw.groups[0];

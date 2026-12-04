@@ -1035,7 +1035,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
         auto openSelectedPromotion = [&](int hubSelected = -1)
         {
             const bool hub = prologue->interbattle_active() && !churchMenu && !shopMenu && !innMenu;
-            if (!rawSave || (!prologue->in_battle() && !hub) || prologue->computer_actions() || prologue->battle().combat_feedback_active() || prologue->battle().animating_movement())
+            if (!rawSave || (!prologue->in_battle() && !hub) || prologue->growth_active() || prologue->computer_actions() || prologue->battle().combat_feedback_active() || prologue->battle().animating_movement())
             {
                 return;
             }
@@ -3183,7 +3183,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                     pendingSkillTarget.reset();
                     s2ne::Skills::HostileResult result;
                     bool swordFeedbackPending = false;
-                    size_t growthAwardCursor = 0;
+                    auto growthAwardCursor = std::make_shared<size_t>(0);
                     bool applied = false;
                     bool growthSuspended = false;
                     try
@@ -3197,12 +3197,16 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                 context.friendly_army = !prologue->events.units.at(size_t(selected)).hostile();
                                 context.seconds = seconds;
                                 context.skill_payment_state = skillMenu->initial_payment_state(skillMenu->selected().id);
-                                auto award = [&](auto& unit, auto& stream, int xp, int proficiency, unsigned group)
+                                auto award = [&, growthAwardCursor, seconds, aiReward = aiSkillActive, itemReward = skillMenu->item_source()](auto& unit, auto& stream, int xp, int proficiency, unsigned group)
                                 {
-                                    if (growthAwardCursor < skillGrowthAwards.size())
+                                    if (*growthAwardCursor < skillGrowthAwards.size())
                                     {
-                                        const auto& saved = skillGrowthAwards[growthAwardCursor++];
-
+                                        const auto& saved = skillGrowthAwards[(*growthAwardCursor)++];
+                                        if (saved.unit.id != unit.id || saved.unit.appearance != unit.appearance || saved.unit.hostile() != unit.hostile())
+                                        {
+                                            s2ne::report_error(s2ne::make_error("Skill reward replay participant mismatch"));
+                                            return false;
+                                        }
                                         unit = saved.unit;
                                         stream.restore_stream(saved.random.seed, saved.random.calls);
                                         return true;
@@ -3210,7 +3214,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                     // 4659BD skips capped proficiency, not the remaining XP/payment transaction.
                                     const auto beforeLearning = unit;
                                     // 原4659BD电脑施法跳熟练；458B03军DA==1仍累积经验并调用459309。
-                                    if (!aiSkillActive && !skillMenu->item_source()) { promotionTransaction.award_proficiency(unit, 6 + group, unsigned(proficiency)); }
+                                    if (!aiReward && !itemReward) { promotionTransaction.award_proficiency(unit, 6 + group, unsigned(proficiency)); }
                                     auto learnedName = promotionTransaction.newly_learned_name(beforeLearning, unit, group);
                                     s2ne::RandomStream native({ stream.seed_state(), stream.draw_count() });
                                     s2ne::Progression progression(root);
@@ -3218,7 +3222,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                     if (unit.hostile() && !hostileReward)
                                     {
                                         skillGrowthAwards.push_back({ unit, native.state() });
-                                        ++growthAwardCursor;
+                                        ++*growthAwardCursor;
                                         return true;
                                     }
                                     auto pending = progression.stage(unit, native, xp, hostileReward, prologue->events.difficulty, true);
@@ -3243,7 +3247,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                     auto state = native.state();
                                     stream.restore_stream(state.seed, state.calls);
                                     skillGrowthAwards.push_back({ unit, state });
-                                    ++growthAwardCursor;
+                                    ++*growthAwardCursor;
                                     return true;
                                 };
                                 if (skillMenu->selected().id == 94)
@@ -3258,9 +3262,11 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                     sword.player_controlled = prologue->battle().player_controlled(actor, size_t(selected));
                                     sword.original_second_partition = true;
                                     sword.target_runtime_known = true;
-                                    sword.synchronous_death_ready = prologue->synchronous_death_supported(victim.id);
+                                    sword.departure_ready = true;
+                                    sword.synchronous_death_ready = prologue->synchronous_death_supported(victim.id, true);
                                     sword.seconds = seconds;
                                     sword.payment_state = context.skill_payment_state;
+                                    sword.defer_settlement = true;
                                     auto a = prologue->battle().original_42c88f_bytes(prologue->events, actor), b = prologue->battle().original_42c88f_bytes(prologue->events, victim);
                                     sword.hit = { actor.learned_proficiency[9], victim.learned_proficiency[9], actor.fencing, victim.fencing, victim.tactics, int(int8_t(a[1])), int(int8_t(b[2])) };
                                     sword.elevation = s2ne::terrain_height_difference(prologue->battle().cell({ actor.x, actor.y }).elevation, prologue->battle().cell({ victim.x, victim.y }).elevation, prologue->events.difficulty == 1);
@@ -3286,61 +3292,86 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                     auto outcome = sword94.execute(stagedMenu, stagedActor, stagedVictim, prologue->events, stagedRandom, sword, award, &stagedInventory, &promotionTransaction);
                                     if (outcome.applied)
                                     {
-                                        // The accepted transaction remains unpublished through468BAC's
-                                        // numbers. Do not invoke physical settlement/reward a second time.
                                         auto finalActor = std::make_shared<s2ne::Events::Unit>(std::move(stagedActor));
                                         auto finalVictim = std::make_shared<s2ne::Events::Unit>(std::move(stagedVictim));
                                         auto inventory = std::make_shared<std::vector<uint8_t>>(std::move(stagedInventory));
                                         auto seed = stagedRandom.seed_state(), calls = stagedRandom.draw_count();
-                                        swordFeedbackPending = prologue->battle().begin_skill94_feedback(size_t(selected), target, victim.hp, outcome.damage, [&, selected, target, finalActor, finalVictim, inventory, seed, calls, outcome]()
+                                        auto presentation = std::make_shared<std::vector<s2ne::Prologue::DamagePresentation>>();
+                                        presentation->push_back({ unsigned(target), victim.hp, outcome.damage,
+                                            outcome.revived ? finalVictim->max_hp : outcome.healed, outcome.hp_snapshot,
+                                            outcome.killed, outcome.revived, outcome.reverse_heal, *finalVictim,
+                                            1, 0, 0, false, outcome.hit && outcome.damage != 0 });
+                                        presentation->back().departure = (victim.status_flags & 0x40) || s2ne::DeathDispatch::inspect(prologue->events, victim.id).native_return == 0x11;
+                                        const auto actorId = actor.id, victimId = victim.id;
+                                        const auto record = skillMenu->selected();
+                                        presentation->back().prepare = [&, selected, target, actorId, victimId, finalActor, finalVictim, inventory, seed, calls]() -> s2ne::Result<bool>
+                                        {
+                                            auto& liveActor = prologue->events.units.at(size_t(selected));
+                                            auto& liveVictim = prologue->events.units.at(target);
+                                            if (liveActor.id != actorId || liveVictim.id != victimId || liveActor.appearance != finalActor->appearance || liveVictim.appearance != finalVictim->appearance)
                                             {
-                                                auto publish = [&, selected, target, finalActor, finalVictim, inventory, seed, calls]()
+                                                return s2ne::Result<bool>::failure(s2ne::make_error("94 participant replaced before damage"));
+                                            }
+                                            liveActor = *finalActor;
+                                            liveVictim = *finalVictim;
+                                            rawSave->groups[0].inventory = *inventory;
+                                            prologue->battle().mutate_combat_random([&](auto& stream, uint32_t)
                                                 {
-                                                    finalActor->animation_action = 0;
-                                                    prologue->events.units.at(size_t(selected)) = std::move(*finalActor);
-                                                    prologue->events.units.at(target) = std::move(*finalVictim);
-                                                    rawSave->groups[0].inventory = std::move(*inventory);
-                                                    prologue->battle().mutate_combat_random([&](auto& stream, uint32_t)
-                                                        {
-                                                            stream.restore_stream(seed, calls);
-                                                            return true;
-                                                        });
-                                                    publishItemSpell();
-                                                    prologue->battle().commit_external_action();
-                                                    skillCastVerified = true;
-                                                    *rawSave = s2ne::SaveBridge::capture(prologue->events, prologue->battle_turn(), prologue->camera(), &*rawSave);
-                                                    std::print("Original94 feedback/death complete; staged HP/reward/ST/AP/inventory/RNG published once\n");
-                                                };
-                                                if (finalVictim->hp == 0)
+                                                    stream.restore_stream(seed, calls);
+                                                    return true;
+                                                });
+                                            return s2ne::Result<bool>::success(true);
+                                        };
+                                        presentation->back().settle = [&, selected, target, actorId, victimId, actorAppearance = actor.appearance, victimAppearance = victim.appearance, record, sword, outcome, award, departure = presentation->back().departure]() -> s2ne::Result<bool>
+                                        {
+                                            auto& liveActor = prologue->events.units.at(size_t(selected));
+                                            auto& liveVictim = prologue->events.units.at(target);
+                                            if (liveActor.id != actorId || liveVictim.id != victimId || liveActor.appearance != actorAppearance || liveVictim.appearance != victimAppearance)
+                                            {
+                                                return s2ne::Result<bool>::failure(s2ne::make_error("94 participant replaced during death continuation"));
+                                            }
+                                            auto settlement = s2ne::Result<bool>::failure(s2ne::make_error("94 settlement random stream unavailable"));
+                                            prologue->battle().mutate_combat_random([&](auto& stream, uint32_t)
                                                 {
-                                                    auto death = [&, target, publish = std::move(publish)]() mutable
-                                                    {
-                                                        if (!prologue->begin_skill94_death(unsigned(target), std::move(publish)))
-                                                        {
-                                                            s2ne::fatal("Original94 death presentation rejected before settlement");
-                                                        }
-                                                    };
-                                                    if (!prologue->begin_synchronous_death(finalVictim->id, std::move(death), finalVictim.get()))
-                                                    {
-                                                        s2ne::fatal("Original94 synchronous death rejected before settlement");
-                                                    }
-                                                }
-                                                else if (outcome.revived || outcome.reverse_heal)
-                                                {
-                                                    const int hp = outcome.revived ? 0 : outcome.hp_snapshot;
-                                                    const int healing = outcome.revived ? finalVictim->max_hp : outcome.healed;
-                                                    if (!prologue->battle().begin_healing_feedback(size_t(selected), target, hp, healing, std::move(publish)))
-                                                    {
-                                                        s2ne::fatal("Original94 secondary468BAC feedback rejected before settlement");
-                                                    }
-                                                    std::print("Original94 secondary468BAC revived={} reverse={} consumed={} healing={}\n", outcome.revived, outcome.reverse_heal, outcome.consumed_item, healing);
-                                                }
+                                                    settlement = sword94.settle(record, liveActor, liveVictim, prologue->events, stream, sword, outcome, award, rawSave->groups[0].inventory);
+                                                    return bool(settlement) && settlement.value();
+                                                });
+                                            if (settlement && settlement.value() && outcome.killed)
+                                            {
+                                                if (departure) { liveVictim.status_flags &= ~0xA0u; }
                                                 else
                                                 {
-                                                    publish();
+                                                    liveVictim.status_flags |= 0x20;
                                                 }
+                                                prologue->events.release_summon_slot(liveVictim);
+                                                prologue->events.rebuild_army_modes(0);
+                                                prologue->battle().set_hostile_resources(prologue->events);
+                                            }
+                                            if (settlement && settlement.value() && liveVictim.action_status_runtime)
+                                            {
+                                                liveVictim.action_status_runtime->at(0x33) = uint8_t(liveVictim.status_flags);
+                                                liveVictim.action_status_runtime->at(0x124) = uint8_t(liveVictim.hp);
+                                                liveVictim.action_status_runtime->at(0x125) = uint8_t(unsigned(liveVictim.hp) >> 8);
+                                            }
+                                            return settlement;
+                                        };
+                                        auto damageSaveBaseline = std::make_shared<s2ne::Save::State>(*rawSave);
+                                        swordFeedbackPending = prologue->begin_damage_area_feedback(unsigned(selected), presentation, 0, [&, selected]()
+                                            {
+                                                prologue->events.units.at(size_t(selected)).animation_action = 0;
+                                                publishItemSpell();
+                                                prologue->battle().commit_external_action();
+                                                skillCastVerified = true;
+                                                skillGrowthAwards.clear();
+                                                *rawSave = s2ne::SaveBridge::capture(prologue->events, prologue->battle_turn(), prologue->camera(), &*rawSave);
+                                                std::print("Original94 feedback/death complete; live reward/ST/AP/inventory/RNG settled once\n");
                                             },
-                                            1, 0, 0, false, outcome.hit && outcome.damage != 0);
+                                            [&, damageSaveBaseline]()
+                                            {
+                                                *rawSave = *damageSaveBaseline;
+                                                skillGrowthNotices.clear();
+                                                skillCastVerified = false;
+                                            });
                                         if (!swordFeedbackPending)
                                         {
                                             s2ne::fatal("94 feedback staging rejected");
@@ -3352,7 +3383,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                     result.roll = outcome.roll;
                                     if (swordFeedbackPending)
                                     {
-                                        std::print("Original94 accepted and suspended for468BAC numbers; no live payment yet\n");
+                                        std::print("Original94 accepted and suspended for468BAC numbers; reward/payment follows live death continuation\n");
                                     }
                                     std::print("Original94 damage={} xp={} proficiency={} runtime39={} masks={},{} failure={}\n", outcome.damage, outcome.raw_xp, outcome.proficiency, sword.damage.target_status39, masks[0], masks[1], int(outcome.failure));
                                     return false;
@@ -3406,9 +3437,10 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                         damage.damage.friendly_army = !a.hostile();
                                         damage.original_second_partition = skillMenu->request()->second;
                                         damage.target_runtime_known = victim.action_status_runtime.has_value();
-                                        damage.synchronous_death_ready = prologue->synchronous_death_supported(victim.id);
+                                        damage.synchronous_death_ready = prologue->synchronous_death_supported(victim.id, true);
                                         damage.seconds = seconds;
                                         damage.payment_state = context.skill_payment_state;
+                                        damage.departure_ready = true;
                                         auto actorTerrain = prologue->battle().original_42c88f_bytes(prologue->events, a);
                                         auto targetTerrain = prologue->battle().original_42c88f_bytes(prologue->events, victim);
                                         const auto group = menu.selected().group;
@@ -3427,55 +3459,198 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                         damage.damage.profession_weakness = masks[1];
                                         contexts.push_back(damage);
                                     }
-                                    auto inventory = rawSave->groups[a.hostile() ? 1 : 0].inventory;
-                                    auto packet = sword94.execute_area(menu, a, victims, center, prologue->events, stream, contexts, award, inventory, promotionTransaction, partner ? &*partner : nullptr);
-                                    if (!packet)
-                                    {
-                                        s2ne::report_error(packet.error());
-                                        return false;
-                                    }
+                                    if (indices.empty() || !menu.sleep2_center_in_range(a, center)) { return false; }
+                                    const auto actorId = a.id, actorAppearance = a.appearance;
+                                    const bool cooperative = menu.selected().raw[32] & 7;
+                                    if (cooperative && !partnerIndex) { return false; }
+                                    auto rewards = std::make_shared<s2ne::Skill94Transaction::AreaResult>();
+                                    rewards->targets.resize(indices.size());
+                                    const auto initialKills = a.ending_kills;
+                                    const auto partnerId = partner ? partner->id : 0;
+                                    const auto partnerAppearance = partner ? partner->appearance : 0;
                                     auto presentation = std::make_shared<std::vector<s2ne::Prologue::DamagePresentation>>();
                                     for (size_t n = 0; n < indices.size(); ++n)
                                     {
-                                        const auto& outcome = packet.value().targets[n];
-                                        presentation->push_back({ unsigned(indices[n]), prologue->events.units[indices[n]].hp, outcome.damage, outcome.revived ? victims[n].max_hp : outcome.healed, outcome.hp_snapshot, outcome.killed, outcome.revived, outcome.reverse_heal, victims[n], 1, 0, 0, false, outcome.hit && outcome.damage != 0 });
-                                    }
-                                    auto seed = stream.seed_state(), calls = stream.draw_count();
-                                    swordFeedbackPending = prologue->begin_damage_area_feedback(unsigned(selected), presentation, 0,
-                                        [&, selected, a = std::move(a), victims = std::move(victims), inventory = std::move(inventory), indices, seed, calls, partnerIndex, partner = std::move(partner)]() mutable
+                                        const auto index = indices[n];
+                                        const auto victimId = victims[n].id, victimAppearance = victims[n].appearance;
+                                        presentation->push_back({ unsigned(index) });
+                                        auto damageContext = contexts[n];
+                                        damageContext.defer_settlement = true;
+                                        damageContext.defer_payment = true;
+                                        presentation->back().resolve = [&, selected, index, n, actorId, actorAppearance, victimId, victimAppearance, menu, damageContext, cooperative, partnerIndex, partnerId, partnerAppearance, rewards](auto& entry) mutable -> s2ne::Result<bool>
                                         {
-                                            a.animation_action = 0;
-                                            auto& liveActor = prologue->events.units.at(size_t(selected));
-                                            if (liveActor.id == a.id && liveActor.appearance == a.appearance) { liveActor = std::move(a); }
-                                            if (partnerIndex && partner)
+                                            const auto& liveActor = prologue->events.units.at(size_t(selected));
+                                            const auto& liveTarget = prologue->events.units.at(index);
+                                            if (liveActor.id != actorId || liveActor.appearance != actorAppearance || liveTarget.id != victimId || liveTarget.appearance != victimAppearance)
                                             {
-                                                partner->animation_action = 0;
-                                                auto& livePartner = prologue->events.units.at(*partnerIndex);
-                                                if (livePartner.id == partner->id && livePartner.appearance == partner->appearance) { livePartner = std::move(*partner); }
+                                                return s2ne::Result<bool>::failure(s2ne::make_error("Area participant replaced before target resolution"));
                                             }
-                                            for (size_t n = 0; n < indices.size(); ++n)
+                                            if (cooperative)
                                             {
-                                                auto& liveVictim = prologue->events.units[indices[n]];
-                                                // 同步死亡脚本461215已重置的槽位不能被施法前快照复活。
-                                                if (liveVictim.id == victims[n].id && liveVictim.appearance == victims[n].appearance) { liveVictim = std::move(victims[n]); }
-                                                const auto& unit = prologue->events.units[indices[n]];
-                                                if (unit.status_flags & 0x20) { prologue->events.release_summon_slot(unit); }
-                                            }
-                                            rawSave->groups[prologue->events.units.at(size_t(selected)).hostile() ? 1 : 0].inventory = std::move(inventory);
-                                            prologue->events.rebuild_army_modes(0);
-                                            prologue->battle().set_hostile_resources(prologue->events);
-                                            prologue->battle().mutate_combat_random([&](auto& live, uint32_t)
+                                                const auto& livePartner = prologue->events.units.at(*partnerIndex);
+                                                if (livePartner.id != partnerId || livePartner.appearance != partnerAppearance || !menu.cooperative_pair(liveActor, livePartner))
                                                 {
-                                                    live.restore_stream(seed, calls);
+                                                    return s2ne::Result<bool>::failure(s2ne::make_error("Area cooperation changed during death continuation"));
+                                                }
+                                                damageContext.partner = &livePartner;
+                                            }
+                                            auto actorTerrain = prologue->battle().original_42c88f_bytes(prologue->events, liveActor);
+                                            auto targetTerrain = prologue->battle().original_42c88f_bytes(prologue->events, liveTarget);
+                                            const auto group = menu.selected().group;
+                                            damageContext.hit = { liveActor.learned_proficiency[group], liveTarget.learned_proficiency[group], liveActor.fencing, liveTarget.fencing, liveTarget.tactics, int(int8_t(actorTerrain[1])), int(int8_t(targetTerrain[2])), liveActor.st, liveTarget.st };
+                                            damageContext.elevation = s2ne::terrain_height_difference(prologue->battle().cell({ liveActor.x, liveActor.y }).elevation, prologue->battle().cell({ liveTarget.x, liveTarget.y }).elevation, prologue->events.difficulty == 1);
+                                            const auto& runtime = liveTarget.action_status_runtime;
+                                            damageContext.damage.attack_mode = s2ne::Battle::attack_mode({ liveActor.x, liveActor.y }, { liveTarget.x, liveTarget.y }, liveTarget.direction, prologue->events.difficulty == 1);
+                                            damageContext.damage.target_status39 = runtime ? runtime->at(0x39) : liveTarget.status39.value_or(0);
+                                            damageContext.damage.target_status3c = runtime ? runtime->at(0x3C) : liveTarget.status3c;
+                                            damageContext.damage.target_status3d = runtime ? runtime->at(0x3D) : liveTarget.status3d;
+                                            damageContext.damage.target_status3f = runtime ? runtime->at(0x3F) : liveTarget.status3f;
+                                            damageContext.damage.target_special13 = prologue->events.equipment_special(liveTarget, 13);
+                                            const auto masks = prologue->events.skill_class_masks(liveTarget);
+                                            damageContext.damage.profession_resistance = masks[0];
+                                            damageContext.damage.profession_weakness = masks[1];
+                                            damageContext.synchronous_death_ready = prologue->synchronous_death_supported(liveTarget.id, true);
+                                            damageContext.target_runtime_known = s2ne::Skill94Transaction::target_supported(prologue->events, liveTarget);
+                                            auto stagedActor = liveActor, stagedTarget = liveTarget;
+                                            auto stagedMenu = menu;
+                                            auto stagedInventory = std::make_shared<std::vector<uint8_t>>(rawSave->groups[liveActor.hostile() ? 1 : 0].inventory);
+                                            s2ne::Skill94Transaction::Result outcome;
+                                            uint32_t seed = 0, calls = 0;
+                                            prologue->battle().mutate_combat_random([&](auto& random, uint32_t)
+                                                {
+                                                    auto stagedRandom = random;
+                                                    outcome = sword94.execute(stagedMenu, stagedActor, stagedTarget, prologue->events, stagedRandom, damageContext, [](auto&, auto&, int, int, unsigned)
+                                                        {
+                                                            return true;
+                                                        },
+                                                        stagedInventory.get(), &promotionTransaction, true);
+                                                    seed = stagedRandom.seed_state();
+                                                    calls = stagedRandom.draw_count();
+                                                    return false;
+                                                });
+                                            if (!outcome.applied) { return s2ne::Result<bool>::failure(s2ne::make_error("Live area target resolution failed: " + std::to_string(int(outcome.failure)))); }
+                                            rewards->targets[n] = outcome;
+                                            entry.hp = liveTarget.hp;
+                                            entry.damage = outcome.damage;
+                                            entry.healing = outcome.revived ? stagedTarget.max_hp : outcome.healed;
+                                            entry.snapshot = outcome.hp_snapshot;
+                                            entry.killed = outcome.killed;
+                                            entry.departure = (liveTarget.status_flags & 0x40) || s2ne::DeathDispatch::inspect(prologue->events, liveTarget.id).native_return == 0x11;
+                                            entry.revived = outcome.revived;
+                                            entry.reverse = outcome.reverse_heal;
+                                            entry.dying = stagedTarget;
+                                            entry.hit_flash = outcome.hit && outcome.damage != 0;
+                                            entry.prepare = [&, selected, index, stagedActor, stagedTarget, stagedInventory, seed, calls]() -> s2ne::Result<bool>
+                                            {
+                                                prologue->events.units.at(size_t(selected)) = stagedActor;
+                                                prologue->events.units.at(index) = stagedTarget;
+                                                rawSave->groups[stagedActor.hostile() ? 1 : 0].inventory = *stagedInventory;
+                                                prologue->battle().mutate_combat_random([&](auto& random, uint32_t)
+                                                    {
+                                                        random.restore_stream(seed, calls);
+                                                        return true;
+                                                    });
+                                                return s2ne::Result<bool>::success(true);
+                                            };
+                                            return s2ne::Result<bool>::success(true);
+                                        };
+                                        presentation->back().settle = [&, selected, index, n, actorId, actorAppearance, victimId, victimAppearance, rewards, menu, damageContext, cooperative, partnerIndex, partnerId, partnerAppearance, initialKills, finalTarget = n + 1 == indices.size(), award]() mutable -> s2ne::Result<bool>
+                                        {
+                                            auto& liveActor = prologue->events.units.at(size_t(selected));
+                                            auto& liveTarget = prologue->events.units.at(index);
+                                            if (liveActor.id != actorId || liveActor.appearance != actorAppearance || liveTarget.id != victimId || liveTarget.appearance != victimAppearance)
+                                            {
+                                                return s2ne::Result<bool>::failure(s2ne::make_error("Area participant replaced during target death"));
+                                            }
+                                            auto settled = s2ne::Result<bool>::failure(s2ne::make_error("Area settlement stream unavailable"));
+                                            prologue->battle().mutate_combat_random([&](auto& random, uint32_t)
+                                                {
+                                                    settled = sword94.settle(menu.selected(), liveActor, liveTarget, prologue->events, random, damageContext, rewards->targets[n], [&](auto&, auto&, int xp, int, unsigned)
+                                                        {
+                                                            rewards->raw_xp += xp;
+                                                            return true;
+                                                        },
+                                                        rawSave->groups[liveActor.hostile() ? 1 : 0].inventory);
+                                                    return bool(settled) && settled.value();
+                                                });
+                                            if (!settled || !settled.value()) { return settled; }
+                                            if (rewards->targets[n].killed)
+                                            {
+                                                const bool departure = (liveTarget.status_flags & 0x40) || s2ne::DeathDispatch::inspect(prologue->events, liveTarget.id).native_return == 0x11;
+                                                if (departure) { liveTarget.status_flags &= ~0xA0u; }
+                                                else
+                                                {
+                                                    liveTarget.status_flags |= 0x20;
+                                                }
+                                                prologue->events.release_summon_slot(liveTarget);
+                                            }
+                                            if (liveTarget.action_status_runtime)
+                                            {
+                                                liveTarget.action_status_runtime->at(0x33) = uint8_t(liveTarget.status_flags);
+                                                liveTarget.action_status_runtime->at(0x124) = uint8_t(liveTarget.hp);
+                                                liveTarget.action_status_runtime->at(0x125) = uint8_t(unsigned(liveTarget.hp) >> 8);
+                                            }
+                                            if (!finalTarget) { return settled; }
+                                            int successes = 0;
+                                            for (const auto& result : rewards->targets) { successes += result.damage != 0; }
+                                            rewards->proficiency = (6 + successes + int(uint16_t(liveActor.ending_kills - initialKills)) - int(damageContext.damage.difficulty)) * 10 / 3 + 10;
+                                            auto partnerUnit = liveActor;
+                                            if (cooperative)
+                                            {
+                                                const auto& livePartner = prologue->events.units.at(*partnerIndex);
+                                                if (livePartner.id != partnerId || livePartner.appearance != partnerAppearance)
+                                                {
+                                                    return s2ne::Result<bool>::failure(s2ne::make_error("Area partner replaced before payment"));
+                                                }
+                                                partnerUnit = livePartner;
+                                                rewards->raw_xp = std::max(1, rewards->raw_xp / 2);
+                                            }
+                                            auto actorUnit = liveActor;
+                                            bool awarded = false;
+                                            prologue->battle().mutate_combat_random([&](auto& random, uint32_t)
+                                                {
+                                                    auto stagedRandom = random;
+                                                    if (cooperative && !award(partnerUnit, stagedRandom, rewards->raw_xp, rewards->proficiency, menu.selected().group)) { return false; }
+                                                    if (!award(actorUnit, stagedRandom, rewards->raw_xp, rewards->proficiency, menu.selected().group)) { return false; }
+                                                    random = stagedRandom;
+                                                    awarded = true;
                                                     return true;
                                                 });
+                                            if (!awarded) { return s2ne::Result<bool>::failure(s2ne::make_error("Area live reward failed")); }
+                                            s2ne::Skills::ExecutionContext payment;
+                                            payment.skill_payment_state = damageContext.payment_state;
+                                            menu.pay_staged(actorUnit, payment, liveActor.abilities);
+                                            if (cooperative)
+                                            {
+                                                menu.pay_staged(partnerUnit, payment, prologue->events.units.at(*partnerIndex).abilities);
+                                                prologue->events.units.at(*partnerIndex) = std::move(partnerUnit);
+                                            }
+                                            liveActor = std::move(actorUnit);
+                                            return s2ne::Result<bool>::success(true);
+                                        };
+                                    }
+                                    auto damageSaveBaseline = std::make_shared<s2ne::Save::State>(*rawSave);
+                                    swordFeedbackPending = prologue->begin_damage_area_feedback(unsigned(selected), presentation, 0, [&, selected, partnerIndex, cooperative, indices]() mutable
+                                        {
+                                            auto& liveActor = prologue->events.units.at(size_t(selected));
+                                            liveActor.animation_action = 0;
+                                            if (cooperative) { prologue->events.units.at(*partnerIndex).animation_action = 0; }
+                                            prologue->events.rebuild_army_modes(0);
+                                            prologue->battle().set_hostile_resources(prologue->events);
                                             publishItemSpell();
                                             prologue->battle().commit_external_action();
                                             skillCastVerified = true;
+                                            skillGrowthAwards.clear();
                                             *rawSave = s2ne::SaveBridge::capture(prologue->events, prologue->battle_turn(), prologue->camera(), &*rawSave);
-                                            std::print("Original466082 area damage published once targets={}\n", indices.size());
+                                            std::print("Original466082 live sequential damage settled targets={}\n", indices.size());
+                                        },
+                                        [&, damageSaveBaseline]()
+                                        {
+                                            *rawSave = *damageSaveBaseline;
+                                            skillGrowthNotices.clear();
+                                            skillCastVerified = false;
                                         });
-                                    if (!swordFeedbackPending) { s2ne::fatal("466082 feedback staging rejected"); }
+                                    if (!swordFeedbackPending) { prologue->set_campaign_blocker("466082 live feedback rejected; transaction rolled back"); }
                                     return false;
                                 }
                                 auto drainInventory = rawSave->groups[a.hostile() ? 1 : 0].inventory;
@@ -3539,6 +3714,9 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                         return true;
                                     };
                                 }
+                                context.defer_settlement = handler == s2ne::Skills::Handler::drain467625 || handler == s2ne::Skills::Handler::fissure467625;
+                                context.departure_ready = context.defer_settlement;
+                                const auto settlementMenu = menu;
                                 auto packet = menu.execute_pipeline(a, victims, center, &prologue->events, &promotionTransaction, stream, context, award, partner ? &*partner : nullptr,
                                     &drain.value(), &drainInventory, summonAdapter);
                                 if (!packet)
@@ -3640,6 +3818,14 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                 }
                                 if (handler == s2ne::Skills::Handler::drain467625 || handler == s2ne::Skills::Handler::fissure467625)
                                 {
+                                    if (indices.size() != 1)
+                                    {
+                                        prologue->set_campaign_blocker("Drain/fissure live settlement requires one target");
+                                        return false;
+                                    }
+                                    const auto actorId = a.id, actorAppearance = a.appearance;
+                                    const auto victimId = victims.front().id, victimAppearance = victims.front().appearance;
+                                    const auto targetIndex = indices.front();
                                     auto presentation = std::make_shared<std::vector<s2ne::Prologue::DamagePresentation>>();
                                     for (size_t n = 0; n < indices.size(); ++n)
                                     {
@@ -3649,34 +3835,91 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                             outcome.healing, outcome.snapshot, outcome.killed, outcome.revived, outcome.reverse, victims[n],
                                             skillMenu->selected().effect(), outcome.caster_before, a.max_hp, outcome.reversed_damage, outcome.hit,
                                             handler == s2ne::Skills::Handler::fissure467625 && outcome.hit });
+                                        presentation->back().departure = (victims[n].status_flags & 0x40) || s2ne::DeathDispatch::inspect(prologue->events, victims[n].id).native_return == 0x11;
                                     }
                                     const auto seed = stream.seed_state(), calls = stream.draw_count();
-                                    swordFeedbackPending = prologue->begin_damage_area_feedback(unsigned(selected), presentation, 0,
-                                        [&, selected, a = std::move(a), victims = std::move(victims), inventory = std::move(drainInventory), indices, seed, calls]() mutable
-                                        {
-                                            a.animation_action = 0;
-                                            prologue->events.units.at(size_t(selected)) = std::move(a);
-                                            for (size_t n = 0; n < indices.size(); ++n)
+                                    presentation->front().prepare = [&, selected, targetIndex, a, victim = victims.front(), inventory = drainInventory, seed, calls]() -> s2ne::Result<bool>
+                                    {
+                                        prologue->events.units.at(size_t(selected)) = a;
+                                        prologue->events.units.at(targetIndex) = victim;
+                                        rawSave->groups[a.hostile() ? 1 : 0].inventory = inventory;
+                                        prologue->battle().mutate_combat_random([&](auto& random, uint32_t)
                                             {
-                                                prologue->events.units.at(indices[n]) = std::move(victims[n]);
-                                                const auto& unit = prologue->events.units.at(indices[n]);
-                                                if (unit.status_flags & 0x20) { prologue->events.release_summon_slot(unit); }
+                                                random.restore_stream(seed, calls);
+                                                return true;
+                                            });
+                                        return s2ne::Result<bool>::success(true);
+                                    };
+                                    presentation->front().settle = [&, selected, targetIndex, actorId, actorAppearance, victimId, victimAppearance, outcome = result.drain_targets.front(), reward = result, settlementMenu, context, award, departure = presentation->front().departure]() mutable -> s2ne::Result<bool>
+                                    {
+                                        auto& liveActor = prologue->events.units.at(size_t(selected));
+                                        auto& liveTarget = prologue->events.units.at(targetIndex);
+                                        if (liveActor.id != actorId || liveActor.appearance != actorAppearance || liveTarget.id != victimId || liveTarget.appearance != victimAppearance)
+                                        {
+                                            return s2ne::Result<bool>::failure(s2ne::make_error("Drain/fissure participant replaced during death continuation"));
+                                        }
+                                        auto actorUnit = liveActor;
+                                        auto inventory = rawSave->groups[liveActor.hostile() ? 1 : 0].inventory;
+                                        if (outcome.killed)
+                                        {
+                                            actorUnit.ending_kills = uint16_t(actorUnit.ending_kills + 1);
+                                            for (const auto item : liveTarget.initial_status)
+                                            {
+                                                if (!item) { continue; }
+                                                if (item > inventory.size()) { return s2ne::Result<bool>::failure(s2ne::make_error("Live drain/fissure loot index invalid")); }
+                                                inventory[item - 1] = uint8_t(std::min(99u, unsigned(inventory[item - 1]) + 1));
                                             }
-                                            rawSave->groups[prologue->events.units.at(size_t(selected)).hostile() ? 1 : 0].inventory = std::move(inventory);
+                                        }
+                                        bool awarded = false;
+                                        prologue->battle().mutate_combat_random([&](auto& random, uint32_t)
+                                            {
+                                                auto stagedRandom = random;
+                                                if (!award(actorUnit, stagedRandom, reward.raw_xp, reward.proficiency, settlementMenu.selected().group)) { return false; }
+                                                random = stagedRandom;
+                                                awarded = true;
+                                                return true;
+                                            });
+                                        if (!awarded) { return s2ne::Result<bool>::failure(s2ne::make_error("Live drain/fissure reward failed")); }
+                                        settlementMenu.pay_staged(actorUnit, context, liveActor.abilities);
+                                        liveActor = std::move(actorUnit);
+                                        rawSave->groups[liveActor.hostile() ? 1 : 0].inventory = std::move(inventory);
+                                        if (outcome.killed)
+                                        {
+                                            if (departure) { liveTarget.status_flags &= ~0xA0u; }
+                                            else
+                                            {
+                                                liveTarget.status_flags |= 0x20;
+                                            }
+                                            prologue->events.release_summon_slot(liveTarget);
+                                        }
+                                        if (liveTarget.action_status_runtime)
+                                        {
+                                            liveTarget.action_status_runtime->at(0x33) = uint8_t(liveTarget.status_flags);
+                                            liveTarget.action_status_runtime->at(0x124) = uint8_t(liveTarget.hp);
+                                            liveTarget.action_status_runtime->at(0x125) = uint8_t(unsigned(liveTarget.hp) >> 8);
+                                        }
+                                        return s2ne::Result<bool>::success(true);
+                                    };
+                                    auto damageSaveBaseline = std::make_shared<s2ne::Save::State>(*rawSave);
+                                    swordFeedbackPending = prologue->begin_damage_area_feedback(unsigned(selected), presentation, 0, [&, selected]() mutable
+                                        {
+                                            prologue->events.units.at(size_t(selected)).animation_action = 0;
                                             prologue->events.rebuild_army_modes(0);
                                             prologue->battle().set_hostile_resources(prologue->events);
-                                            prologue->battle().mutate_combat_random([&](auto& live, uint32_t)
-                                                {
-                                                    live.restore_stream(seed, calls);
-                                                    return true;
-                                                });
                                             publishItemSpell();
                                             prologue->battle().commit_external_action();
                                             skillCastVerified = true;
+                                            skillGrowthAwards.clear();
                                             *rawSave = s2ne::SaveBridge::capture(prologue->events, prologue->battle_turn(), prologue->camera(), &*rawSave);
-                                            std::print("Original467625 drain feedback/payment/reward published once\n");
+                                            std::print("Original467625 drain/fissure live death/reward/payment settled once\n");
+                                        },
+                                        [&, damageSaveBaseline]()
+                                        {
+                                            *rawSave = *damageSaveBaseline;
+                                            skillGrowthNotices.clear();
+                                            skillCastVerified = false;
                                         });
-                                    if (!swordFeedbackPending) { s2ne::fatal("467625 drain feedback staging rejected"); }
+                                    if (!swordFeedbackPending) { prologue->set_campaign_blocker("467625 live feedback rejected; transaction rolled back"); }
                                     return false;
                                 }
                                 const bool revealArmy = result.reveal_army;

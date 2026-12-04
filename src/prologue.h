@@ -80,7 +80,22 @@ class Prologue
     bool skill94_death_presented_{};
     unsigned skill94_death_frame_{};
     bool skill94_departure_{};
+    std::optional<size_t> script_visual_event_;
+    Result<bool> begin_scripted_hp(Events& source, size_t event, bool dry_run);
+    Result<Battle::Point> scripted_destination(const Events& source, int x, int y) const;
+    Result<bool> begin_scripted_role_movement(Events& source, size_t event, bool dry_run);
+    struct ScriptHpDeath
+    {
+        size_t event{}, target{};
+    };
+    std::optional<ScriptHpDeath> script_hp_death_;
+    std::unique_ptr<Events> script_hp_baseline_;
+    std::unique_ptr<Battle> script_hp_battle_baseline_;
+    std::unique_ptr<Map> script_hp_map_baseline_;
+    Result<bool> start_scripted_hp_death();
+    void commit_scripted_hp_death();
     unsigned skill94_departure_wait_ms_{};
+    size_t skill94_departure_target_{};
     struct Teleport
     {
         unsigned target{}, phase{};
@@ -114,6 +129,9 @@ class Prologue
     std::optional<DeathDispatch::Stack> synchronous_death_stack_;
     std::optional<Events> synchronous_death_baseline_;
     std::optional<Events> damage_area_baseline_;
+    std::unique_ptr<Battle> damage_area_battle_baseline_;
+    std::unique_ptr<Map> damage_area_map_baseline_;
+    std::function<void()> damage_area_rollback_;
     std::vector<unsigned> damage_area_hidden_;
     std::vector<Events::Unit> damage_area_poses() const;
     std::pair<int, int> damage_area_camera_;
@@ -173,6 +191,25 @@ class Prologue
         campaign_blocked
     };
     Phase synchronous_death_phase_ = Phase::battle;
+    struct SuspendedDeath
+    {
+        DeathDispatch::Stack stack;
+        std::function<void()> resume;
+        Phase phase{};
+    };
+    std::vector<SuspendedDeath> suspended_deaths_;
+    std::unique_ptr<SuspendedDeath> forced_action_parent_;
+    struct SuspendedAction
+    {
+        std::unique_ptr<Battle> battle;
+        std::unique_ptr<SuspendedDeath> parent;
+        std::optional<Events> physical_baseline;
+        std::optional<std::pair<int, int>> physical_camera;
+        std::optional<size_t> event;
+    };
+    std::vector<SuspendedAction> suspended_actions_;
+    std::optional<std::pair<size_t, size_t>> pending_forced_action_;
+    bool starting_nested_death_{};
     mutable std::optional<Campaign> campaign_;
     std::optional<Interbattle> interbattle_;
     bool deployment_requested_{};
@@ -246,6 +283,7 @@ private:
     std::optional<s2ne::Track> story_movement_;
     size_t story_movement_event_{}, story_movement_unit_{};
     bool story_movement_follow_{};
+    std::optional<size_t> scripted_action_event_;
     size_t story_disappearance_event_{}, story_disappearance_unit_{};
     unsigned story_disappearance_slot_{};
     std::optional<size_t> death_presentation_event_;
@@ -371,6 +409,7 @@ public:
     void clear_autosave_requests();
     void set_campaign_reward_adapter(std::function<bool(Events&, const Campaign::Settlement&)> callback);
     void set_physical_loot_finish(std::function<Result<bool>(bool)> callback);
+    void retain_death_rollback(std::function<void()> rollback);
     bool growth_active() const;
     bool begin_reward_growth(Progression::PendingGrowth pending, uint32_t seconds, std::function<void(bool)> finish);
     const Progression::PendingGrowth& reward_growth() const;
@@ -446,9 +485,9 @@ public:
     void cancel_temporary_text();
     bool deployment_requested() const;
     void commit_deployment(Events events);
-    bool synchronous_death_supported(unsigned role);
-    bool begin_synchronous_death(unsigned role, std::function<void()> resume, const Events::Unit* dying = nullptr);
-    bool begin_skill94_death(unsigned target, std::function<void()> commit);
+    bool synchronous_death_supported(unsigned role, bool departure_ready = false);
+    bool begin_synchronous_death(unsigned role, std::function<void()> resume, const Events::Unit* dying = nullptr, bool departure_ready = false);
+    bool begin_skill94_death(unsigned target, std::function<void()> commit, bool forced_departure = false);
     struct DamagePresentation
     {
         unsigned target{};
@@ -460,9 +499,13 @@ public:
         bool reversed_damage{};
         bool hit_flash{};
         bool direct_death{};
+        std::function<Result<bool>()> prepare;
+        std::function<Result<bool>()> settle;
+        std::function<Result<bool>(DamagePresentation&)> resolve;
+        bool departure{};
     };
     bool begin_damage_area_feedback(unsigned actor, std::shared_ptr<std::vector<DamagePresentation>> targets,
-        size_t cursor, std::function<void()> publish);
+        size_t cursor, std::function<void()> publish, std::function<void()> rollback = {});
     void frame_presented();
     struct ItemPresentation
     {

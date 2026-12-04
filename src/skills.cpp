@@ -1398,6 +1398,8 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
         return s2ne::Result<HostileResult>::failure(make_error("Original cast pipeline rejected request/target/resources/adapter"));
     };
     const auto kind = handler(bool(summon));
+    if (context.departure_ready && !context.defer_settlement) { return fail(); }
+    if (context.defer_settlement && kind != Handler::drain467625 && kind != Handler::fissure467625) { return fail(); }
     if (kind == Handler::damage466082 || kind == Handler::unavailable || page_ != Page::requested || !request_ || request_->unit_id != actor.id || request_->appearance != actor.appearance || !source_authorized(actor, request_->group, request_->bit) || (!item_source_ && !entry_available(actor, context_)) || resource_failure(actor, selected()) != Failure::none || (!context.friendly_army && !context_.computer) || context.difficulty < 1 || context.difficulty > 5 || !award || (targets.empty() && kind != Handler::army4666C5 && kind != Handler::summon465E04)) { return fail(); }
     if (context.conditions_mode && (kind == Handler::healing465C14 || kind == Handler::status4668F0)) { return fail(); }
     if ((kind == Handler::healing465C14 || strengthening4_supported() || ability_buff_supported()) && !events) { return fail(); }
@@ -1496,19 +1498,22 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
                 t.status3e = runtime[0x3E] &= uint8_t(~2u);
                 if (!(context.difficulty == 2 && !a.hostile()))
                 {
-                    if ((t.status_flags & 0x40) || ((t.status_flags & 0x10) && !events->army_status) || !DeathDispatch::continuation(*events, t.id).supported) { return fail(); }
+                    if (((t.status_flags & 0x40) && !context.departure_ready) || ((t.status_flags & 0x10) && !events->army_status) || !DeathDispatch::continuation(*events, t.id, {}, {}, context.departure_ready).supported) { return fail(); }
                     packet.killed = true;
                     t.hp = 0;
-                    t.status_flags |= 0x20;
+                    if (!context.defer_settlement) { t.status_flags |= 0x20; }
                     runtime[0x33] = uint8_t(t.status_flags);
                     runtime[0x124] = runtime[0x125] = 0;
-                    t.ending_losses = uint16_t(t.ending_losses + 1);
-                    a.ending_kills = uint16_t(a.ending_kills + 1);
-                    for (const auto item : t.initial_status)
+                    if (!context.defer_settlement)
                     {
-                        if (!item) { continue; }
-                        if (item > inventory.size()) { return fail(); }
-                        inventory[item - 1] = uint8_t(std::min(99u, unsigned(inventory[item - 1]) + 1));
+                        t.ending_losses = uint16_t(t.ending_losses + 1);
+                        a.ending_kills = uint16_t(a.ending_kills + 1);
+                        for (const auto item : t.initial_status)
+                        {
+                            if (!item) { continue; }
+                            if (item > inventory.size()) { return fail(); }
+                            inventory[item - 1] = uint8_t(std::min(99u, unsigned(inventory[item - 1]) + 1));
+                        }
                     }
                     out.raw_xp = 1;
                 }
@@ -1527,7 +1532,7 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
             modifiers.friendly_army = context.friendly_army;
             modifiers.conditions_mode = context.conditions_mode;
             auto packet = drain->resolve(a, t, *events, *equipment, inventory, stream, modifiers,
-                selected().id, context.seconds, DeathDispatch::continuation(*events, t.id).supported);
+                selected().id, context.seconds, DeathDispatch::continuation(*events, t.id, {}, {}, context.departure_ready).supported, context.defer_settlement, context.departure_ready);
             if (!packet) { return fail(); }
             out.drain_targets.push_back(packet.value());
             out.chance = packet.value().chance;
@@ -1831,16 +1836,19 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
         if ((kind != Handler::drain467625 && kind != Handler::fissure467625) || out.raw_xp != 1) { out.raw_xp = 5; }
         out.proficiency = (selected().word(13) + 6 - int(context.difficulty)) * 5 / 2 + 10;
     }
-    if (cooperative_supported())
+    if (!context.defer_settlement && cooperative_supported())
     {
         const int half_xp = std::max(1, out.raw_xp / 2);
         // 46570C/4659F6 both add the unchanged +24h proficiency; only +1Ch/+20h are halved.
         if (!award(p, stream, half_xp, out.proficiency, group)) { return fail(); }
         out.raw_xp = half_xp;
     }
-    if (!award(a, stream, out.raw_xp, out.proficiency, group)) { return fail(); }
-    pay_staged(a, context, actor.abilities);
-    if (cooperative_supported()) { pay_staged(p, context, partner->abilities); }
+    if (!context.defer_settlement)
+    {
+        if (!award(a, stream, out.raw_xp, out.proficiency, group)) { return fail(); }
+        pay_staged(a, context, actor.abilities);
+        if (cooperative_supported()) { pay_staged(p, context, partner->abilities); }
+    }
     for (auto& t : staged)
     {
         if (same_unit(t, actor)) { t = a; }

@@ -6,7 +6,10 @@ auto Skill94Transaction::kill_experience(const Events& resources, const Events::
 {
     auto snapshot = target;
     snapshot.ending_combat_value = hp_snapshot;
-    const int av = resources.combat_value(actor, 1), tv = resources.combat_value(snapshot, 1);
+    const auto actorValue = resources.try_combat_value(actor, 1), targetValue = resources.try_combat_value(snapshot, 1);
+    if (!actorValue) { return s2ne::Result<int>::failure(actorValue.error()); }
+    if (!targetValue) { return s2ne::Result<int>::failure(targetValue.error()); }
+    const int av = actorValue.value(), tv = targetValue.value();
     if (av <= 0) { return s2ne::Result<int>::failure(make_error("Invalid skill kill experience source value")); }
     return s2ne::Result<int>::success(std::max(1, config_[0xE2] * tv / av + 3));
 }
@@ -229,6 +232,7 @@ auto Skill94Transaction::execute(Skills& menu, Events::Unit& actor, Events::Unit
     std::vector<uint8_t>* army_inventory, const PromotionTransaction* equipment, bool area_target) const -> Result
 {
     Result out;
+    if (ctx.departure_ready && !ctx.defer_settlement) { return out; }
     if (menu.page() != Skills::Page::requested || !menu.request())
     {
         return out;
@@ -395,28 +399,34 @@ auto Skill94Transaction::execute(Skills& menu, Events::Unit& actor, Events::Unit
             // Scripted deaths require the synchronous41C02A continuation.
             // Departure requires its own presentation; summoned slots release on publication.
             auto dispatch = DeathDispatch::inspect(resources, t.id);
-            if (!army_inventory || !equipment || (!dispatch.settled() && !ctx.synchronous_death_ready) || (t.status_flags & 0x40) || ((t.status_flags & 0x10) && !resources.army_status))
+            if (!army_inventory || !equipment || (!dispatch.settled() && !ctx.synchronous_death_ready) || ((t.status_flags & 0x40) && !ctx.departure_ready) || (dispatch.native_return == 0x11 && !ctx.departure_ready) || ((t.status_flags & 0x10) && !resources.army_status))
             {
                 out.failure = Failure::scripted_death;
                 return out;
             }
             out.killed = true;
-            t.ending_losses = uint16_t(t.ending_losses + 1);
-            t.status_flags |= 0x20;
-            a.ending_kills = uint16_t(a.ending_kills + 1);
+            if (!ctx.defer_settlement)
+            {
+                t.ending_losses = uint16_t(t.ending_losses + 1);
+                t.status_flags |= 0x20;
+                a.ending_kills = uint16_t(a.ending_kills + 1);
+            }
             // 468FDF mode0/friendly army collects initial_status WORDs, not
             // equipped items.458B03 merges the byte buffer with cap99.
             std::vector<uint8_t> loot(inventory.size());
-            for (auto id : t.initial_status)
+            if (!ctx.defer_settlement)
             {
-                if (id)
+                for (auto id : t.initial_status)
                 {
-                    if (id > loot.size())
+                    if (id)
                     {
-                        out.failure = Failure::scripted_death;
-                        return out;
+                        if (id > loot.size())
+                        {
+                            out.failure = Failure::scripted_death;
+                            return out;
+                        }
+                        ++loot[id - 1];
                     }
-                    ++loot[id - 1];
                 }
             }
             for (size_t i = 0; i < inventory.size(); ++i)
@@ -438,12 +448,12 @@ auto Skill94Transaction::execute(Skills& menu, Events::Unit& actor, Events::Unit
     }
     // 469101 mode1 uses the last468BAC+132 HP snapshot, other stats live.
     t.ending_combat_value = out.hp_snapshot;
-    if (!out.killed)
+    if (!ctx.defer_settlement && !out.killed)
     {
         int av = resources.combat_value(a, 1), tv = resources.combat_value(t, 1);
         out.raw_xp = std::max(1, out.damage * config_[0xE6] * tv / (tv + av) / config_[0xE1]);
     }
-    if (out.killed)
+    if (!ctx.defer_settlement && out.killed)
     {
         // 469101+38 的 JNZ 是仍存活时才进入一点经验分支；HP为零继续计算击杀奖励。
         const auto xp = kill_experience(resources, a, t, out.hp_snapshot);
@@ -457,17 +467,17 @@ auto Skill94Transaction::execute(Skills& menu, Events::Unit& actor, Events::Unit
     }
     // 466082: successful targets + kill-count delta; resurrection is not a kill.
     out.proficiency = (6 + int(out.damage != 0) + int(out.killed) - int(ctx.damage.difficulty)) * 10 / 3 + 10;
-    if (!award(a, rng, out.raw_xp, out.proficiency, record.group))
+    if (!ctx.defer_settlement && !award(a, rng, out.raw_xp, out.proficiency, record.group))
     {
         out.failure = Failure::award;
         return out;
     }
-    a.action_points -= config_[0xEF] + ((a.status34 & 8) ? config_[0xF3] : 0);
-    a.status34 |= 8;
-    a.carry_points = std::min(a.carry_points, a.action_points);
-    if (ctx.payment_state != 2)
+    if (!ctx.defer_settlement)
     {
-        a.st -= record.word(13);
+        a.action_points -= config_[0xEF] + ((a.status34 & 8) ? config_[0xF3] : 0);
+        a.status34 |= 8;
+        a.carry_points = std::min(a.carry_points, a.action_points);
+        if (ctx.payment_state != 2) { a.st -= record.word(13); }
     }
     actor = std::move(a);
     target = std::move(t);
@@ -480,5 +490,56 @@ auto Skill94Transaction::execute(Skills& menu, Events::Unit& actor, Events::Unit
     out.applied = true;
     out.failure = Failure::none;
     return out;
+}
+
+auto Skill94Transaction::settle(const Skills::Record& record, Events::Unit& actor, const Events::Unit& target,
+    const Events& resources, s2ne::Random& random, const Context& context, const Result& outcome,
+    const Award& award, std::vector<uint8_t>& inventory) const -> s2ne::Result<bool>
+{
+    if (!context.defer_settlement || !outcome.applied || !award)
+    {
+        return s2ne::Result<bool>::failure(make_error("Invalid deferred skill settlement"));
+    }
+    auto unit = actor;
+    auto stream = random;
+    auto items = inventory;
+    int xp = 0;
+    if (outcome.killed)
+    {
+        auto reward = kill_experience(resources, unit, target, outcome.hp_snapshot);
+        if (!reward) { return s2ne::Result<bool>::failure(reward.error()); }
+        xp = reward.value();
+        unit.ending_kills = uint16_t(unit.ending_kills + 1);
+        for (auto item : target.initial_status)
+        {
+            if (!item) { continue; }
+            if (item > items.size()) { return s2ne::Result<bool>::failure(make_error("Deferred skill loot index invalid")); }
+            items[item - 1] = uint8_t(std::min(99u, unsigned(items[item - 1]) + 1));
+        }
+    }
+    else
+    {
+        const auto actorValue = resources.try_combat_value(unit, 1), targetValue = resources.try_combat_value(target, 1);
+        if (!actorValue) { return s2ne::Result<bool>::failure(actorValue.error()); }
+        if (!targetValue) { return s2ne::Result<bool>::failure(targetValue.error()); }
+        const int av = actorValue.value(), tv = targetValue.value();
+        if (tv + av <= 0) { return s2ne::Result<bool>::failure(make_error("Invalid deferred skill experience value")); }
+        xp = std::max(1, outcome.damage * config_[0xE6] * tv / (tv + av) / config_[0xE1]);
+    }
+    if (!award(unit, stream, xp, outcome.proficiency, record.group))
+    {
+        return s2ne::Result<bool>::failure(make_error("Deferred skill reward rejected"));
+    }
+    if (!context.defer_payment)
+    {
+        unit.action_points -= config_[0xEF] + ((unit.status34 & 8) ? config_[0xF3] : 0);
+        unit.status34 |= 8;
+        unit.carry_points = std::min(unit.carry_points, unit.action_points);
+        if (context.payment_state != 2) { unit.st -= record.word(13); }
+    }
+    actor = std::move(unit);
+    random = stream;
+    inventory = std::move(items);
+    return s2ne::Result<bool>::success(true);
 }
 }    //namespace s2ne

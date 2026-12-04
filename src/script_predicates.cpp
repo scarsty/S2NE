@@ -2,6 +2,61 @@
 
 namespace s2ne
 {
+auto script_refresh_role(Events::Unit& unit, unsigned percentage, int carry_limit, bool doubled_mp) -> void
+{
+    // 使用标准NE禁止恢复状态；DR22541的模式18恢复不显示浮字。
+    const uint8_t status = unit.action_status_runtime ? (*unit.action_status_runtime)[0x3E] : unit.status3e;
+    if (!(status & 1))
+    {
+        auto restore = [percentage](int& current, int maximum, int limit, bool doubled)
+        {
+            const int value = int16_t(current), ceiling = int16_t(maximum);
+            if (value >= ceiling) { return; }
+            int amount = ceiling * int(percentage) / 100;
+            if (doubled) { amount *= 2; }
+            current = int16_t(value + std::min({ std::max(5, amount), ceiling - value, limit }));
+        };
+        restore(unit.hp, unit.max_hp, 200, false);
+        if (int16_t(unit.max_mp) > 0) { restore(unit.mp, unit.max_mp, 100, doubled_mp); }
+        if (int16_t(unit.max_st) > 0) { restore(unit.st, unit.max_st, 100, false); }
+    }
+    int carry = std::min(int(int16_t(unit.action_points)), int(int8_t(carry_limit)));
+    if (int(int16_t(unit.base_action_points)) + carry >= 120) { carry = 0; }
+    unit.carry_points = carry;
+    unit.action_points = int16_t(unit.base_action_points + carry);
+    unit.action_state = 0;
+    unit.status34 = 0;
+    if (unit.action_status_runtime)
+    {
+        auto& bytes = *unit.action_status_runtime;
+        bytes[0x2D] = 0;
+        std::fill(bytes.begin() + 0x34, bytes.begin() + 0x38, 0);
+    }
+}
+
+auto script_percentage_hp(int maximum, int current, int percentage) -> int
+{
+    const int damage = int(int16_t(uint16_t(maximum))) * int(int16_t(uint16_t(percentage))) / 100;
+    return script_fixed_hp(current, damage);
+}
+
+auto script_fixed_hp(int current, int damage) -> int
+{
+    return std::max(0, int(int16_t(uint16_t(uint32_t(current) - uint32_t(damage)))));
+}
+
+auto script_event_hp(const Events& events, size_t event, const Events::Unit& unit) -> int
+{
+    if (events.condition(event) == 37 || events.condition(event) == 38) { return unit.hp; }
+    if (events.condition(event) == 35) { return script_fixed_hp(unit.hp, events.event_word(event, 7)); }
+    return script_percentage_hp(unit.max_hp, unit.hp, events.event_word(event, 7));
+}
+
+auto script_hp_death_required(const Events& events, size_t event, const Events::Unit& unit) -> bool
+{
+    return (unit.status_flags & 0xA0) == 0x80 && (events.condition(event) == 37 || events.condition(event) == 38 || !script_event_hp(events, event, unit));
+}
+
 auto original_script_role(Events& events, int id) -> Events::Unit*
 {
     for (bool hostile : { false, true })
@@ -14,9 +69,21 @@ auto original_script_role(Events& events, int id) -> Events::Unit*
     return nullptr;
 }
 
+auto script_present_role(const Events& events, int id) -> const Events::Unit*
+{
+    for (bool hostile : { false, true })
+    {
+        for (const auto& unit : events.units)
+        {
+            if (unit.hostile() == hostile && int(unit.id) == id && (unit.status_flags & 0xA0) == 0x80) { return &unit; }
+        }
+    }
+    return nullptr;
+}
+
 auto original_death_state_handler_supported(unsigned type, unsigned condition) -> bool
 {
-    return (type == 13 && (condition == 5 || condition == 6)) || (type == 20 && condition == 0) || (type == 14 && condition <= 1) || (type == 12 && (condition == 25 || condition == 29 || condition == 31)) || (type == 9 && condition == 6) || (type == 8 && condition == 8);
+    return (type == 13 && (condition == 5 || condition == 6)) || (type == 20 && condition == 0) || (type == 14 && condition <= 1) || (type == 12 && (condition == 25 || condition == 29 || condition == 31 || condition == 34 || condition == 35 || condition == 36 || condition == 37 || condition == 38)) || (type == 9 && condition == 6) || (type == 8 && condition == 8);
 }
 
 auto original_death_state_handler(Events& events, size_t event) -> Result<bool>
@@ -56,9 +123,27 @@ auto original_death_state_handler(Events& events, size_t event) -> Result<bool>
     }
     auto* unit = original_script_role(events, events.event_word(event, 5));
     if (!unit) { return Result<bool>::success(false); }
+    if (events.type(event) == 12 && (events.condition(event) == 34 || events.condition(event) == 35 || events.condition(event) == 37 || events.condition(event) == 38))
+    {
+        if ((unit->status_flags & 0xA0) != 0x80) { return Result<bool>::success(true); }
+        const int hp = script_event_hp(events, event, *unit);
+        if (script_hp_death_required(events, event, *unit)) { return Result<bool>::failure(make_error("Script HP requires synchronous death transaction")); }
+        unit->hp = hp;
+        return Result<bool>::success(true);
+    }
     if (events.type(event) == 12 && events.condition(event) == 29)
     {
         unit->status_flags = (unit->status_flags | 0x40u) & ~0x80u;
+        return Result<bool>::success(true);
+    }
+    if (events.type(event) == 12 && events.condition(event) == 36)
+    {
+        if ((unit->status_flags & 0xA0) == 0x80)
+        {
+            unit->status_flags &= ~0x80u;
+            if (unit->action_status_runtime) { (*unit->action_status_runtime)[0x33] = uint8_t(unit->status_flags); }
+            events.rebuild_army_modes(0);
+        }
         return Result<bool>::success(true);
     }
     if (events.type(event) == 12 && events.condition(event) == 31)
