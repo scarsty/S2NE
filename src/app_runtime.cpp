@@ -58,16 +58,15 @@
 
 namespace s2ne
 {
-static int run_content_session(int argc, char** argv, const std::optional<std::filesystem::path>& contentRoot, std::optional<std::filesystem::path>& nextContent)
+static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, const std::optional<std::filesystem::path>& contentRoot, std::optional<std::filesystem::path>& nextContent)
 {
     s2ne::StartupTrace startup;
     startup.mark("entry");
     s2ne::configure_runtime_diagnostics();
-    s2ne::AppSdlSession sdl;
     auto& window = sdl.window;
     auto& renderer = sdl.renderer;
     auto& texture = sdl.texture;
-    SDL_Texture* ownedPresentationTexture{};
+    SDL_Texture* ownedPresentationTexture = texture;
     struct PresentationTextureRestore
     {
         SDL_Texture*& current;
@@ -159,7 +158,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
         auto setup = std::move(setupResult).value();
         startup.mark("setup");
 
-        if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
+        if (!window && !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
         {
             s2ne::fatal(SDL_GetError());
         }
@@ -175,12 +174,11 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
 #ifdef __ANDROID__
         windowFlags = SDL_WINDOW_FULLSCREEN;
 #endif
-        if (!SDL_CreateWindowAndRenderer("Northern Envoy - original intro and menu", s2ne::screen_width, s2ne::screen_height,
-                windowFlags, &window, &renderer))
+        if (!window && !SDL_CreateWindowAndRenderer("Northern Envoy - original intro and menu", s2ne::screen_width, s2ne::screen_height, windowFlags, &window, &renderer))
         {
             s2ne::fatal(SDL_GetError());
         }
-        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, 640, 480);
+        if (!texture) { texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, 640, 480); }
         ownedPresentationTexture = texture;
         s2ne::texture_resources.bind(renderer);
         auto font = s2ne::texture_resources.initialize_font(s2ne::resolve_content_file(root, "chinese.ttf"));
@@ -203,16 +201,29 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
         }
         // Present the original opening frame before preparing battle-only data or audio.
         auto firstFrame = title;
-        if ((!clips.empty() && !clips.front().next(firstFrame)) || !SDL_UpdateTexture(texture, nullptr, firstFrame.data(), 640 * 4) || !SDL_RenderClear(renderer) || !s2ne::render_logical_frame(renderer, texture) || !SDL_RenderPresent(renderer))
+        if (clips.empty())
+        {
+            title = s2ne::load_title(root);
+            firstFrame = s2ne::compose_fixed_page(title);
+            auto uploaded = s2ne::texture_resources.upload_frame(firstFrame);
+            if (!uploaded) { s2ne::fatal(uploaded.error()); }
+            texture = uploaded.value();
+        }
+        else if (!clips.front().next(firstFrame) || !SDL_UpdateTexture(texture, nullptr, firstFrame.data(), 640 * 4))
+        {
+            s2ne::fatal("Cannot prepare original opening frame: " + std::string(SDL_GetError()));
+        }
+        if (!SDL_RenderClear(renderer) || !s2ne::render_logical_frame(renderer, texture) || !SDL_RenderPresent(renderer))
         {
             s2ne::fatal("Cannot present original opening frame: " + std::string(SDL_GetError()));
         }
         startup.mark("opening-first-present");
+        startup.mark("opening-first-size=" + std::to_string(firstFrame.size()));
         startup.mark("opening-frame-hash=" + std::to_string(s2ne::resource_hash(firstFrame)));
         SDL_PumpEvents();
         startup.mark("opening-events-pumped");
         auto stdioLogicalFrame = firstFrame;
-        if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+        if (!(SDL_WasInit(SDL_INIT_AUDIO) & SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO))
         {
             s2ne::fatal(SDL_GetError());
         }
@@ -323,6 +334,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
             }
         };
         showMenu();
+        startup.mark("menu-background-hash=" + std::to_string(s2ne::resource_hash(s2ne::compose_fixed_page(title))));
         std::unique_ptr<s2ne::Prologue> prologue;
         std::optional<s2ne::Settings> settings;
         std::optional<s2ne::BattleMenu> battleMenu;
@@ -1222,6 +1234,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
             state["music_position"] = audio.music_position();
             state["mixed_samples"] = audio.mixed_samples();
             if (battleItems) { state["item_id"] = battleItems->selected_item(); }
+            state["window_id"] = SDL_GetWindowID(window);
             if (inMenu) { state["scene"] = "title"; }
             if (inSetup) { state["scene"] = "setup"; }
             if (inSetup) { state["difficulty"] = setup.difficulty + 1; }
@@ -3259,6 +3272,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                         return false;
                                     }
                                     s2ne::Skill94Transaction::Context sword;
+                                    sword.computer = aiSkillActive;
                                     sword.player_controlled = prologue->battle().player_controlled(actor, size_t(selected));
                                     sword.original_second_partition = true;
                                     sword.target_runtime_known = true;
@@ -3324,8 +3338,12 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                         };
                                         presentation->back().settle = [&, selected, target, actorId, victimId, actorAppearance = actor.appearance, victimAppearance = victim.appearance, record, sword, outcome, award, departure = presentation->back().departure]() -> s2ne::Result<bool>
                                         {
-                                            auto& liveActor = prologue->events.units.at(size_t(selected));
-                                            auto& liveVictim = prologue->events.units.at(target);
+                                            auto actorSlot = prologue->damage_participant(size_t(selected));
+                                            auto targetSlot = prologue->damage_participant(target);
+                                            if (!actorSlot) { return s2ne::Result<bool>::failure(actorSlot.error()); }
+                                            if (!targetSlot) { return s2ne::Result<bool>::failure(targetSlot.error()); }
+                                            auto& liveActor = prologue->events.units.at(actorSlot.value());
+                                            auto& liveVictim = prologue->events.units.at(targetSlot.value());
                                             if (liveActor.id != actorId || liveVictim.id != victimId || liveActor.appearance != actorAppearance || liveVictim.appearance != victimAppearance)
                                             {
                                                 return s2ne::Result<bool>::failure(s2ne::make_error("94 participant replaced during death continuation"));
@@ -3479,15 +3497,21 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                         damageContext.defer_payment = true;
                                         presentation->back().resolve = [&, selected, index, n, actorId, actorAppearance, victimId, victimAppearance, menu, damageContext, cooperative, partnerIndex, partnerId, partnerAppearance, rewards](auto& entry) mutable -> s2ne::Result<bool>
                                         {
-                                            const auto& liveActor = prologue->events.units.at(size_t(selected));
-                                            const auto& liveTarget = prologue->events.units.at(index);
+                                            auto actorSlot = prologue->damage_participant(size_t(selected));
+                                            auto targetSlot = prologue->damage_participant(index);
+                                            if (!actorSlot) { return s2ne::Result<bool>::failure(actorSlot.error()); }
+                                            if (!targetSlot) { return s2ne::Result<bool>::failure(targetSlot.error()); }
+                                            const auto& liveActor = prologue->events.units.at(actorSlot.value());
+                                            const auto& liveTarget = prologue->events.units.at(targetSlot.value());
                                             if (liveActor.id != actorId || liveActor.appearance != actorAppearance || liveTarget.id != victimId || liveTarget.appearance != victimAppearance)
                                             {
                                                 return s2ne::Result<bool>::failure(s2ne::make_error("Area participant replaced before target resolution"));
                                             }
                                             if (cooperative)
                                             {
-                                                const auto& livePartner = prologue->events.units.at(*partnerIndex);
+                                                auto partnerSlot = prologue->damage_participant(*partnerIndex);
+                                                if (!partnerSlot) { return s2ne::Result<bool>::failure(partnerSlot.error()); }
+                                                const auto& livePartner = prologue->events.units.at(partnerSlot.value());
                                                 if (livePartner.id != partnerId || livePartner.appearance != partnerAppearance || !menu.cooperative_pair(liveActor, livePartner))
                                                 {
                                                     return s2ne::Result<bool>::failure(s2ne::make_error("Area cooperation changed during death continuation"));
@@ -3542,8 +3566,12 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                             entry.hit_flash = outcome.hit && outcome.damage != 0;
                                             entry.prepare = [&, selected, index, stagedActor, stagedTarget, stagedInventory, seed, calls]() -> s2ne::Result<bool>
                                             {
-                                                prologue->events.units.at(size_t(selected)) = stagedActor;
-                                                prologue->events.units.at(index) = stagedTarget;
+                                                auto actorSlot = prologue->damage_participant(size_t(selected));
+                                                auto targetSlot = prologue->damage_participant(index);
+                                                if (!actorSlot) { return s2ne::Result<bool>::failure(actorSlot.error()); }
+                                                if (!targetSlot) { return s2ne::Result<bool>::failure(targetSlot.error()); }
+                                                prologue->events.units.at(actorSlot.value()) = stagedActor;
+                                                prologue->events.units.at(targetSlot.value()) = stagedTarget;
                                                 rawSave->groups[stagedActor.hostile() ? 1 : 0].inventory = *stagedInventory;
                                                 prologue->battle().mutate_combat_random([&](auto& random, uint32_t)
                                                     {
@@ -3556,8 +3584,12 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                         };
                                         presentation->back().settle = [&, selected, index, n, actorId, actorAppearance, victimId, victimAppearance, rewards, menu, damageContext, cooperative, partnerIndex, partnerId, partnerAppearance, initialKills, finalTarget = n + 1 == indices.size(), award]() mutable -> s2ne::Result<bool>
                                         {
-                                            auto& liveActor = prologue->events.units.at(size_t(selected));
-                                            auto& liveTarget = prologue->events.units.at(index);
+                                            auto actorSlot = prologue->damage_participant(size_t(selected));
+                                            auto targetSlot = prologue->damage_participant(index);
+                                            if (!actorSlot) { return s2ne::Result<bool>::failure(actorSlot.error()); }
+                                            if (!targetSlot) { return s2ne::Result<bool>::failure(targetSlot.error()); }
+                                            auto& liveActor = prologue->events.units.at(actorSlot.value());
+                                            auto& liveTarget = prologue->events.units.at(targetSlot.value());
                                             if (liveActor.id != actorId || liveActor.appearance != actorAppearance || liveTarget.id != victimId || liveTarget.appearance != victimAppearance)
                                             {
                                                 return s2ne::Result<bool>::failure(s2ne::make_error("Area participant replaced during target death"));
@@ -3595,9 +3627,12 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                             for (const auto& result : rewards->targets) { successes += result.damage != 0; }
                                             rewards->proficiency = (6 + successes + int(uint16_t(liveActor.ending_kills - initialKills)) - int(damageContext.damage.difficulty)) * 10 / 3 + 10;
                                             auto partnerUnit = liveActor;
+                                            auto partnerSlot = actorSlot;
                                             if (cooperative)
                                             {
-                                                const auto& livePartner = prologue->events.units.at(*partnerIndex);
+                                                partnerSlot = prologue->damage_participant(*partnerIndex);
+                                                if (!partnerSlot) { return s2ne::Result<bool>::failure(partnerSlot.error()); }
+                                                const auto& livePartner = prologue->events.units.at(partnerSlot.value());
                                                 if (livePartner.id != partnerId || livePartner.appearance != partnerAppearance)
                                                 {
                                                     return s2ne::Result<bool>::failure(s2ne::make_error("Area partner replaced before payment"));
@@ -3622,8 +3657,8 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                             menu.pay_staged(actorUnit, payment, liveActor.abilities);
                                             if (cooperative)
                                             {
-                                                menu.pay_staged(partnerUnit, payment, prologue->events.units.at(*partnerIndex).abilities);
-                                                prologue->events.units.at(*partnerIndex) = std::move(partnerUnit);
+                                                menu.pay_staged(partnerUnit, payment, prologue->events.units.at(partnerSlot.value()).abilities);
+                                                prologue->events.units.at(partnerSlot.value()) = std::move(partnerUnit);
                                             }
                                             liveActor = std::move(actorUnit);
                                             return s2ne::Result<bool>::success(true);
@@ -3852,8 +3887,12 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                                     };
                                     presentation->front().settle = [&, selected, targetIndex, actorId, actorAppearance, victimId, victimAppearance, outcome = result.drain_targets.front(), reward = result, settlementMenu, context, award, departure = presentation->front().departure]() mutable -> s2ne::Result<bool>
                                     {
-                                        auto& liveActor = prologue->events.units.at(size_t(selected));
-                                        auto& liveTarget = prologue->events.units.at(targetIndex);
+                                        auto actorSlot = prologue->damage_participant(size_t(selected));
+                                        auto targetSlot = prologue->damage_participant(targetIndex);
+                                        if (!actorSlot) { return s2ne::Result<bool>::failure(actorSlot.error()); }
+                                        if (!targetSlot) { return s2ne::Result<bool>::failure(targetSlot.error()); }
+                                        auto& liveActor = prologue->events.units.at(actorSlot.value());
+                                        auto& liveTarget = prologue->events.units.at(targetSlot.value());
                                         if (liveActor.id != actorId || liveActor.appearance != actorAppearance || liveTarget.id != victimId || liveTarget.appearance != victimAppearance)
                                         {
                                             return s2ne::Result<bool>::failure(s2ne::make_error("Drain/fissure participant replaced during death continuation"));
@@ -4068,7 +4107,7 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
                     }
                     if (aiSkillActive && !applied && !swordFeedbackPending)
                     {
-                        s2ne::report_error(s2ne::make_error("AI cast transaction rejected; controller remains locked"));
+                        s2ne::report_error(s2ne::make_error("AI cast transaction rejected; skill=" + std::to_string(skillMenu->selected().id) + " failure=" + std::to_string(int(result.failure)) + " actor=" + std::to_string(selected) + " target=" + std::to_string(target)));
                         prologue->set_campaign_blocker("AI cast transaction rejected; no effect/payment committed; reload required");
                         prologue->battle().fail_ai_skill();
                     }
@@ -6268,11 +6307,12 @@ static int run_content_session(int argc, char** argv, const std::optional<std::f
 
 int s2ne::run_application(int argc, char** argv)
 {
+    s2ne::AppSdlSession sdl;
     std::optional<std::filesystem::path> contentRoot;
     for (;;)
     {
         std::optional<std::filesystem::path> nextContent;
-        const int result = run_content_session(argc, argv, contentRoot, nextContent);
+        const int result = run_content_session(argc, argv, sdl, contentRoot, nextContent);
         if (!nextContent || result != 0) { return result; }
         contentRoot = std::move(nextContent);
     }

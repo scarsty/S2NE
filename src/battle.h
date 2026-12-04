@@ -459,6 +459,7 @@ public:
     void set_physical_loot_commit(std::function<Result<bool>(const std::vector<Events::Unit>&, const std::vector<PhysicalSettlement>&)> callback);
     void set_physical_death_presenter(std::function<Result<bool>(size_t, size_t)> callback, std::function<void(bool)> finish);
     void resume_physical_death();
+    Result<bool> relocate_physical_participants(const Events& current, std::span<const Events::Unit> previous);
 
 private:
     struct PhysicalExchangeDiagnostic

@@ -85,7 +85,7 @@ auto Events::deployment_slots() const -> std::vector<DeploymentSlot>
         }
         const int first = int(int8_t(bin_.at(p + 51))), last = int(int8_t(bin_.at(p + 52)));
         const bool arrives = last == 0 ? first == 1 : first <= 1 && last >= 1;
-        if (arrives && (behavior == 0 || behavior == 6))
+        if (arrives && (behavior == 0 || behavior == 6 || behavior == 7))
         {
             result.push_back({ int(int16_t(word(p + 23))), int(int16_t(word(p + 25))), bin_.at(p + 50), int(int16_t(word(p))), bool(bin_.at(p + 15) & 0x10) });
         }
@@ -306,6 +306,26 @@ auto Events::rebuild_army_modes(unsigned mode) -> void
             if (items_.at(p + 25) == 58) { value |= 4; }
         }
     }
+}
+
+auto Events::relocated_unit(std::span<const Unit> previous, size_t index) const -> Result<size_t>
+{
+    if (index >= previous.size()) { return Result<size_t>::failure(make_error("Combat participant source index invalid")); }
+    const auto& source = previous[index];
+    auto matches = [&](const Unit& unit)
+    {
+        return unit.id == source.id && unit.appearance == source.appearance && unit.hostile() == source.hostile();
+    };
+    size_t occurrence = 0;
+    // 同职业的无名敌兵共享ID；按同阵营中的原有出现次序区分，不能只取首个匹配。
+    for (size_t i = 0; i < index; ++i) { occurrence += matches(previous[i]); }
+    for (size_t i = 0; i < units.size(); ++i)
+    {
+        if (!matches(units[i])) { continue; }
+        if (!occurrence) { return Result<size_t>::success(i); }
+        --occurrence;
+    }
+    return Result<size_t>::failure(make_error("Combat participant removed or replaced during script"));
 }
 
 auto Events::try_adjust_battle_entry_stats() -> Result<bool>

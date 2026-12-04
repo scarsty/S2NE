@@ -1,4 +1,5 @@
 ﻿#include "promotion.h"
+#include "skill_visual.h"
 
 namespace s2ne
 {
@@ -343,10 +344,16 @@ auto Promotion::candidates(const Events::Unit& unit) const -> std::vector<Candid
             result.push_back(candidate(kind));
         }
     }
-    if (protagonist_class_tree && (unit.id == 11 || unit.id == 1))
+    const bool dr_bai = count_ == 252 && unit.id == 5;
+    const bool ne_protagonist = count_ == 136 && (unit.id == 11 || unit.id == 1);
+    if (protagonist_class_tree && (ne_protagonist || dr_bai))
     {
-        const unsigned base = unit.id == 11 ? 81u : 87u;
-        const unsigned first = unit.id == 11 ? 1u : 36u;
+        unsigned base = 232, first = 163;
+        if (!dr_bai)
+        {
+            base = unit.id == 11 ? 81u : 87u;
+            first = unit.id == 11 ? 1u : 36u;
+        }
         const bool exclusive_highest = unit.appearance >= base + 3 && unit.appearance <= base + 5;
         const bool ordinary_highest = candidate(unit.appearance).tier == 5 && unit.appearance >= first && unit.appearance < first + 35;
         if (exclusive_highest || ordinary_highest)
@@ -663,9 +670,21 @@ auto Promotion::try_draw(const std::vector<uint8_t>& background) const -> s2ne::
                 sprite_x = x + (i == selected_ ? int(i % 4) : 0) - int(w / 2);
                 sprite_y = y + 190 - int(h);
             }
-            auto rendered = draw_original_sprite(compact ? scaled_source : image, std::span<const uint8_t>(prg_).subspan(frames + offset, length), pal_, 0, false,
-                sprite_x, sprite_y, ZeroRun::transparent);
-            if (!rendered) { return s2ne::Result<std::vector<uint8_t>>::failure(rendered.error()); }
+            auto decoded = Skill32Visual::try_decode({ prg_.begin() + frames + offset, prg_.begin() + frames + offset + length }, w, h);
+            if (!decoded) { return s2ne::Result<std::vector<uint8_t>>::failure(decoded.error()); }
+            auto& surface = compact ? scaled_source : image;
+            for (unsigned sy = 0; sy < h; ++sy)
+            {
+                for (unsigned sx = 0; sx < w; ++sx)
+                {
+                    const unsigned ink = decoded.value().pixels[size_t(sy) * w + sx];
+                    const int dx = sprite_x + int(sx), dy = sprite_y + int(sy);
+                    if (!ink || dx < 0 || dx >= 640 || dy < 0 || dy >= 480) { continue; }
+                    const size_t dest = (size_t(dy) * 640 + dx) * 4;
+                    for (unsigned c = 0; c < 3; ++c) { surface[dest + c] = uint8_t(unsigned(pal_[ink * 3 + c]) * 255 / 63); }
+                    surface[dest + 3] = 255;
+                }
+            }
             if (compact)
             {
                 const unsigned scale = std::max({ 110u, h, (w * 110 + 119) / 120 });

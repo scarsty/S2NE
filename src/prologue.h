@@ -488,6 +488,7 @@ public:
     bool synchronous_death_supported(unsigned role, bool departure_ready = false);
     bool begin_synchronous_death(unsigned role, std::function<void()> resume, const Events::Unit* dying = nullptr, bool departure_ready = false);
     bool begin_skill94_death(unsigned target, std::function<void()> commit, bool forced_departure = false);
+    Result<size_t> damage_participant(size_t index) const;
     struct DamagePresentation
     {
         unsigned target{};

@@ -2150,6 +2150,49 @@ auto Battle::resume_physical_death() -> void
     }
 }
 
+auto Battle::relocate_physical_participants(const Events& current, std::span<const Events::Unit> previous) -> Result<bool>
+{
+    if (!physical_exchange_) { return Result<bool>::success(true); }
+    auto staged = *physical_exchange_;
+    auto relocate = [&](size_t& index) -> bool
+    {
+        auto result = current.relocated_unit(previous, index);
+        if (!result) { return false; }
+        index = result.value();
+        return true;
+    };
+    for (auto* steps : { &staged.forward, &staged.replies })
+    {
+        for (auto& step : *steps)
+        {
+            if (!relocate(step.context.actor) || !relocate(step.context.target))
+            {
+                return Result<bool>::failure(make_error("Physical participant removed during death script"));
+            }
+        }
+    }
+    for (auto* awards : { &staged.forward_awards, &staged.counter_awards })
+    {
+        for (auto& award : *awards)
+        {
+            if (!relocate(award.actor) || !relocate(award.target))
+            {
+                return Result<bool>::failure(make_error("Physical reward participant removed during death script"));
+            }
+        }
+    }
+    for (auto& death : staged.deaths)
+    {
+        if (!relocate(death.first) || !relocate(death.second)) { return Result<bool>::failure(make_error("Physical death participant removed during script")); }
+    }
+    if (staged.death && (!relocate(staged.death->first) || !relocate(staged.death->second)))
+    {
+        return Result<bool>::failure(make_error("Physical pending death participant removed during script"));
+    }
+    *physical_exchange_ = std::move(staged);
+    return Result<bool>::success(true);
+}
+
 auto Battle::apply_physical_action_status(std::vector<Events::Unit>& units, size_t b, const Events::ActionRecord& action, int result, std::optional<int> status_roll) -> int
 {
     auto& target = units[b];

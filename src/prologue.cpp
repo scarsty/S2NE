@@ -6,8 +6,23 @@ namespace s2ne
 auto Prologue::damage_area_poses() const -> std::vector<Events::Unit>
 {
     auto units = events.units;
-    for (unsigned target : damage_area_hidden_) { units.at(target).status_flags &= ~0x80u; }
+    for (unsigned target : damage_area_hidden_)
+    {
+        auto relocated = damage_participant(target);
+        if (!relocated)
+        {
+            report_error(relocated.error());
+            continue;
+        }
+        units.at(relocated.value()).status_flags &= ~0x80u;
+    }
     return units;
+}
+
+auto Prologue::damage_participant(size_t index) const -> Result<size_t>
+{
+    if (!damage_area_baseline_) { return Result<size_t>::failure(make_error("Damage participant baseline unavailable")); }
+    return events.relocated_unit(damage_area_baseline_->units, index);
 }
 
 auto Prologue::advance_growth() -> void
@@ -160,8 +175,17 @@ auto Prologue::connect_combat_progression() -> void
             }
             events.units[target].status_flags &= ~0x20u;
             const bool departure = DeathDispatch::inspect(events, events.units[target].id).native_return == 0x11;
-            auto disappear = [this, target, departure]()
+            auto disappear = [this, target, departure, previous = events.units]() mutable
             {
+                auto relocated = events.relocated_unit(previous, target);
+                auto exchange = battle_->relocate_physical_participants(events, previous);
+                if (!relocated || !exchange)
+                {
+                    battle_->rollback_physical_exchange(events.units);
+                    report_error(!relocated ? relocated.error() : exchange.error());
+                    return;
+                }
+                target = relocated.value();
                 auto pose = events.units;
                 pose[target].hp = 1;
                 // 死亡对白可先清除在场位；消失动画仍须使用可绘制的临时姿态。
@@ -4383,6 +4407,13 @@ auto Prologue::begin_damage_area_feedback(unsigned actor, std::shared_ptr<std::v
         }
         return true;
     }
+    auto relocated = damage_participant(targets->at(cursor).target);
+    if (!relocated)
+    {
+        rollback_synchronous_death();
+        set_campaign_blocker(relocated.error().message);
+        return false;
+    }
     if (targets->at(cursor).resolve)
     {
         auto resolved = targets->at(cursor).resolve(targets->at(cursor));
@@ -4394,7 +4425,8 @@ auto Prologue::begin_damage_area_feedback(unsigned actor, std::shared_ptr<std::v
             return false;
         }
     }
-    const auto entry = targets->at(cursor);
+    auto entry = targets->at(cursor);
+    entry.target = unsigned(relocated.value());
     auto next = [this, actor, targets, cursor, publish = std::move(publish)]() mutable
     {
         if (targets->at(cursor).settle)
@@ -4408,7 +4440,17 @@ auto Prologue::begin_damage_area_feedback(unsigned actor, std::shared_ptr<std::v
                 return;
             }
         }
-        if (targets->at(cursor).killed) { damage_area_hidden_.push_back(targets->at(cursor).target); }
+        if (targets->at(cursor).killed)
+        {
+            auto target = damage_participant(targets->at(cursor).target);
+            if (!target)
+            {
+                rollback_synchronous_death();
+                set_campaign_blocker(target.error().message);
+                return;
+            }
+            damage_area_hidden_.push_back(targets->at(cursor).target);
+        }
         if (!begin_damage_area_feedback(actor, targets, cursor + 1, std::move(publish)))
         {
             rollback_synchronous_death();
@@ -4440,9 +4482,10 @@ auto Prologue::begin_damage_area_feedback(unsigned actor, std::shared_ptr<std::v
                 auto& target = events.units[entry.target];
                 target.ending_losses = uint16_t(target.ending_losses + 1);
             }
-            auto animation = [this, entry, next = std::move(next)]() mutable
+            auto animation = [this, entry, previous = events.units, next = std::move(next)]() mutable
             {
-                if (!begin_skill94_death(entry.target, std::move(next), entry.departure))
+                auto target = events.relocated_unit(previous, entry.target);
+                if (!target || !begin_skill94_death(unsigned(target.value()), std::move(next), entry.departure))
                 {
                     rollback_synchronous_death();
                     set_campaign_blocker("467AB7 death presentation rejected; transaction rolled back");
@@ -4480,9 +4523,10 @@ auto Prologue::begin_damage_area_feedback(unsigned actor, std::shared_ptr<std::v
                         auto& target = events.units[entry.target];
                         target.ending_losses = uint16_t(target.ending_losses + 1);
                     }
-                    auto death = [this, entry, next = std::move(next)]() mutable
+                    auto death = [this, entry, previous = events.units, next = std::move(next)]() mutable
                     {
-                        if (!begin_skill94_death(entry.target, std::move(next), entry.departure))
+                        auto target = events.relocated_unit(previous, entry.target);
+                        if (!target || !begin_skill94_death(unsigned(target.value()), std::move(next), entry.departure))
                         {
                             rollback_synchronous_death();
                             set_campaign_blocker("46618D death feedback rejected; transaction rolled back");
@@ -5102,6 +5146,13 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         if (!presentation_driven_) { travel_map_->travel_presented(); }
         travel_map_->tick_travel(milliseconds);
         return Result<bool>::success(true);
+    }
+    if (phase_ == Phase::briefing && !travel_map_ && std::none_of(briefing_page_.begin(), briefing_page_.end(), [](uint8_t value)
+            {
+                return value > 0x80;
+            }))
+    {
+        return try_advance();
     }
     if (travel_map_ && phase_ == Phase::briefing)
     {

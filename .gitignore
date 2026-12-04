@@ -16,3 +16,8 @@ tools/__pycache__
 analysis
 *.png
 tools/opening.idc
+/.env
+/.env.*
+/tools/.env
+/tools/.env.*
+/tools/imagegen.local.*

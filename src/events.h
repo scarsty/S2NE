@@ -155,6 +155,7 @@ public:
     bool action_equipment_allowed(const Unit& unit, const ActionRecord& action) const;
     void expire_army_reveal();
     void rebuild_army_modes(unsigned mode = 1);
+    Result<size_t> relocated_unit(std::span<const Unit> previous, size_t index) const;
     int stage_adjustment{};
     Result<bool> try_adjust_battle_entry_stats();
     void adjust_battle_entry_stats();

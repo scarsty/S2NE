@@ -105,7 +105,16 @@ auto BattleMenu::draw_page(std::vector<uint8_t>& image, Page page, int selection
     }
     else
     {
+        const auto background = image;
         sprite(image, page == Page::overview ? 201 : 200, submenu_left(), submenu_top(), true);
+        if (page == Page::system)
+        {
+            for (int y = submenu_top() + 200; y < submenu_top() + 234; ++y)
+            {
+                const size_t offset = (size_t(y) * 640 + submenu_left()) * 4;
+                std::copy_n(background.begin() + offset, 125 * 4, image.begin() + offset);
+            }
+        }
         unsigned title = page == Page::overview ? 122 : 127;
         auto bytes = font_.text_bytes(title);
         int x = page == Page::overview ? 320 - int(bytes.size()) * 6 : submenu_left() + 36;
