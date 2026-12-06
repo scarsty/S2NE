@@ -95,7 +95,16 @@ auto Worldmap::begin_travel() -> void
 
 auto Worldmap::travel_done() const -> bool { return travel_done_; }
 
-auto Worldmap::text_color(unsigned ink) const -> std::array<uint8_t, 3> { return { channel(ink, 0), channel(ink, 1), channel(ink, 2) }; }
+auto Worldmap::text_color(unsigned ink) const -> std::array<uint8_t, 3>
+{
+    std::array<uint8_t, 3> color{};
+    for (unsigned c = 0; c < 3; ++c)
+    {
+        color[c] = opening_palette_channel(overlay_palette_.at(ink * 3 + c), presentation_ ? fade_ : 60);
+        if (presentation_ && leaving_) { color[c] = uint8_t(unsigned(opening_palette_channel(overlay_palette_.at(ink * 3 + c), 63)) * (fade_ << 2) / 255); }
+    }
+    return color;
+}
 
 auto Worldmap::travel_presented() -> void { travel_presented_ = true; }
 
@@ -166,6 +175,12 @@ auto Worldmap::create(const std::filesystem::path& root, Disc domain, std::vecto
         return Result<Worldmap>::failure(make_error("41020B invalid world dimensions"));
     }
     result.palette_.assign(pcx.end() - 768, pcx.end());
+    auto overlay_root = root;
+    if (std::filesystem::exists(root / "content.json")) { overlay_root = root.parent_path(); }
+    auto overlay_image = DiscResources(overlay_root).try_dat_entry(domain, 11);
+    if (!overlay_image) { return Result<Worldmap>::failure(overlay_image.error()); }
+    if (overlay_image.value().size() < 769) { return Result<Worldmap>::failure(make_error("World overlay palette missing")); }
+    for (unsigned i = 0; i < result.overlay_palette_.size(); ++i) { result.overlay_palette_[i] = uint8_t(overlay_image.value().at(overlay_image.value().size() - 768 + i) >> 2); }
     result.pixels_.resize(size_t(result.width_) * result.height_);
     size_t p = 128, pixel = 0, total = size_t(stride) * result.height_;
     while (pixel < total)
@@ -465,7 +480,7 @@ auto Worldmap::mouse(int x, int y, bool left, bool right) -> void
 auto Worldmap::draw(const Menu& font, bool markers) const -> std::vector<uint8_t>
 {
     std::vector<uint8_t> image(640 * 480 * 4);
-    auto put = [&](int x, int y, unsigned ink)
+    auto put = [&](int x, int y, unsigned ink, bool overlay = true)
     {
         if (x < 0 || x >= 640 || y < 0 || y >= 480)
         {
@@ -474,7 +489,7 @@ auto Worldmap::draw(const Menu& font, bool markers) const -> std::vector<uint8_t
         size_t p = (size_t(y) * 640 + x) * 4;
         for (unsigned k = 0; k < 3; ++k)
         {
-            image[p + k] = channel(markers ? ink : briefing_shades_[ink], k);
+            image[p + k] = overlay ? text_color(ink)[k] : channel(markers ? ink : briefing_shades_[ink], k);
         }
         image[p + 3] = 255;
     };
@@ -504,7 +519,7 @@ auto Worldmap::draw(const Menu& font, bool markers) const -> std::vector<uint8_t
             }
             else
             {
-                put(x, y, pixels_[size_t(y + y_) * width_ + x + x_]);
+                put(x, y, pixels_[size_t(y + y_) * width_ + x + x_], false);
             }
         }
     }
@@ -586,7 +601,7 @@ auto Worldmap::draw(const Menu& font, bool markers) const -> std::vector<uint8_t
                         for (unsigned k = 0; k < 3; ++k)
                         {
                             const unsigned alpha = mask[p + 3];
-                            image[p + k] = uint8_t((unsigned(channel(ink, k)) * alpha + unsigned(image[p + k]) * (255 - alpha) + 127) / 255);
+                            image[p + k] = uint8_t((unsigned(text_color(ink)[k]) * alpha + unsigned(image[p + k]) * (255 - alpha) + 127) / 255);
                         }
                         image[p + 3] = 255;
                     }

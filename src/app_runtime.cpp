@@ -465,7 +465,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             s2ne::Settings::highlight_secrets = state.highlight_secrets;
             s2ne::Settings::gameplay_assist = state.gameplay_assist;
             s2ne::Settings::prevent_friendly_fire = state.prevent_friendly_fire;
-            menu.set_simplified_chinese(state.simplified_chinese != 0, root / "cc");
+            menu.set_simplified_chinese(state.simplified_chinese != 0, s2ne::resolve_content_file(root, "cc"));
             menu.small_font = state.small_font != 0;
             if (prologue)
             {
@@ -479,7 +479,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             }
         };
         const bool simplifiedChinese = settingsState.simplified_chinese != 0;
-        menu.set_simplified_chinese(simplifiedChinese, root / "cc");
+        menu.set_simplified_chinese(simplifiedChinese, s2ne::resolve_content_file(root, "cc"));
         auto currentSettings = [&]() -> const s2ne::Settings::State&
         {
             if (settings) { return settings->state(); }

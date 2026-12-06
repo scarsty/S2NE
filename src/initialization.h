@@ -12,6 +12,7 @@ class Initialization
     std::filesystem::path root_;
     SharedBytes bin_, pal_, prg_;
     std::vector<uint8_t> items_;
+    std::vector<std::pair<unsigned, unsigned>> npc_classes_;
     static unsigned get(const std::vector<uint8_t>& b, size_t p, unsigned n = 2);
     size_t entry(unsigned id) const;
     Result<std::vector<uint8_t>> try_text(unsigned id) const;

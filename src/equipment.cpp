@@ -234,7 +234,7 @@ auto Equipment::recipients(const Save::State& state, unsigned id) const -> std::
     {
         const auto& r = state.groups[0].units[i];
         const bool available = state.battle_context() ? !(r.at(0x33) & 0x60) : !(r.at(0x33) & 0x70) && sw(r, 8) != 1;
-        if (available && eligible(r, id))
+        if (available && sw(r, 8) == 0 && eligible(r, id))
         {
             out.push_back(i);
         }
@@ -251,7 +251,7 @@ auto Equipment::try_unequip(Save::State& state, size_t index, unsigned destinati
     auto& role = state.groups[0].units[index];
     unsigned old = word(role, 0xCB + destination * 2);
     const bool unavailable = state.battle_context() ? (role[0x33] & 0x60) != 0 : (role[0x33] & 0x70) != 0 || sw(role, 8) == 1;
-    if (unavailable || old > word(items_, 0))
+    if (unavailable || sw(role, 8) != 0 || old > word(items_, 0))
     {
         return Result<bool>::failure(make_error("Original44D439 equipment recipient unavailable"));
     }

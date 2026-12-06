@@ -24,6 +24,7 @@ class Events
     std::vector<uint8_t> imported_class_matchup_;
     unsigned imported_class_base_{}, imported_category_count_{};
     std::vector<std::pair<unsigned, unsigned>> imported_role_portraits_;
+    std::vector<std::pair<unsigned, unsigned>> npc_classes_;
     std::vector<std::optional<uint8_t>> event_types_;
     std::vector<unsigned> json_event_turns_, json_event_flags_, json_event_conditions_, json_event_completion_flags_;
     std::vector<std::array<int, 5>> json_event_operands_;
@@ -38,6 +39,7 @@ class Events
     Result<bool> try_load_script_json(const std::filesystem::path& path, unsigned id, bool runtime_identities = false);
 
 public:
+    bool dr_rules{};
     struct Line
     {
         int speaker;
@@ -122,6 +124,7 @@ public:
     unsigned map_id{};
     std::vector<std::array<unsigned, 4>> dynamic_object_chains;
     std::vector<Unit> units;
+    unsigned class_for_control(unsigned appearance, bool controllable) const;
     std::optional<std::array<std::array<uint8_t, 33>, 2>> army_status;
     void release_summon_slot(const Unit& unit);
     std::optional<std::array<uint32_t, 2>> army_modes;    // Army runtime +DE, independent of summoned slots at +286.

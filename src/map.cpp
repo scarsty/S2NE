@@ -880,6 +880,11 @@ auto Map::create(const std::filesystem::path& root, Disc disc) -> Result<Map>
     result.root_ = root;
     result.effect_resource_root_ = root;
     result.disc_ = disc;
+    auto items = read_shared_resource(root / "ITEMSP.BIN");
+    if (!items) { return Result<Map>::failure(items.error()); }
+    ResourceReader item_reader(items.value());
+    result.item_count_ = item_reader.number(0);
+    if (!item_reader) { return Result<Map>::failure(item_reader.error()); }
     auto prg = read_shared_resource(root / "SUPERSP.PRG");
     auto pal = read_shared_resource(root / "SUPERSP.PAL");
     if (!prg)
@@ -1376,9 +1381,9 @@ auto Map::load_validated(unsigned id) -> Result<bool>
         if (chain && chain <= dynamic_object_chains_.size())
         {
             const auto& frames = dynamic_object_chains_[chain - 1];
-            if (std::any_of(frames.begin(), frames.end(), [](unsigned frame)
+            if (std::any_of(frames.begin(), frames.end(), [this](unsigned frame)
                     {
-                        return !frame || frame > 302;
+                        return !frame || frame > item_count_;
                     }))
             {
                 cleared_object_cells_.push_back(cells + (size_t(y) * width + x) * 5);

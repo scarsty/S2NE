@@ -17,6 +17,7 @@ class Worldmap
     std::vector<uint8_t> pixels_, palette_, towns_;
     std::array<uint8_t, 256> briefing_shades_{};
     std::array<uint8_t, 3> briefing_target_{};
+    std::array<uint8_t, 768> overlay_palette_{};
     SharedBytes external_rgba_;
     std::array<Icon, 2> icons_;
     unsigned width_{}, height_{}, current_{}, destination_{}, hovered_{};

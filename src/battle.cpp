@@ -3896,13 +3896,14 @@ auto Battle::ai_plan_diagnostic() const -> const std::optional<AiPlanDiagnostic>
 
 auto Battle::automatic_actions_completed() const -> bool { return automatic_actions_completed_; }
 
-auto Battle::begin_npc_actions(std::vector<Events::Unit>&) -> void
+auto Battle::begin_npc_actions(std::vector<Events::Unit>& units) -> void
 {
     if (hostile_side_ || hostile_actions_active_)
     {
         return;
     }
     begin_controller_actions(false);
+    activate_dr_roles(units, false);
     npc_controller_ = true;
     selected_ = -1;
     state_ = State::idle;
@@ -3919,6 +3920,7 @@ auto Battle::begin_automatic_actions(std::vector<Events::Unit>& units) -> void
         return;
     }
     begin_controller_actions(false);
+    activate_dr_roles(units, false);
     selected_ = -1;
     state_ = State::idle;
     path_.clear();
@@ -3941,6 +3943,33 @@ auto Battle::begin_hostile_actions(std::vector<Events::Unit>& units) -> void
         begin_hostile_side(units);
     }
     begin_controller_actions(true);
+    activate_dr_roles(units, true);
+}
+
+auto Battle::activate_dr_roles(std::vector<Events::Unit>& units, bool hostile) -> void
+{
+    if (!hostile_resources_ || !hostile_resources_->dr_rules) { return; }
+    for (auto& actor : units)
+    {
+        if (actor.hostile() != hostile || !(actor.status_flags & 0x80) || (actor.status_flags & 0x30)) { continue; }
+        bool activated = actor.ai_role10 > 100 && actor.ai_role10 <= 150 && unsigned(actor.ai_role10 - 100) == turn_;
+        if (actor.ai_role10 > 30 && actor.ai_role10 <= 100)
+        {
+            const auto leader = std::ranges::find_if(units, [&](const auto& unit)
+                {
+                    return unit.hostile() == hostile && unit.id == unsigned(actor.ai_role10 - 30);
+                });
+            activated = leader != units.end() && (leader->status_flags & 0x20);
+        }
+        if (!activated) { continue; }
+        actor.ai_role10 = 1;
+        if (actor.action_status_runtime)
+        {
+            auto& runtime = *actor.action_status_runtime;
+            runtime[0x0A] = 1;
+            runtime[0x0B] = runtime[0x0C] = runtime[0x0D] = 0;
+        }
+    }
 }
 
 auto Battle::begin_controller_actions(bool hostile) -> void
@@ -4174,7 +4203,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
                 return false;
             }
         }
-        const bool pending_probe = scripted_actor_ && actor.ai_role10 == 1 && !(physical_status(actor, 0x38) & 1) && actor.action_status_runtime
+        const bool pending_probe = (scripted_actor_ || (hostile_resources_ && hostile_resources_->dr_rules)) && actor.ai_role10 == 1 && !(physical_status(actor, 0x38) & 1) && actor.action_status_runtime
             && s2ne::word(*actor.action_status_runtime, 0x0C) == 1;
         if (!pending_probe && original_rules_ && (!scripted_actor_ || (present && !(actor.status34 & 0x80))) && actor.action_points >= config_[8])
         {
@@ -4376,7 +4405,8 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
     ai_unscored_skills.clear();
     auto& actor = units[index];
     const int role = actor.ai_role10 >= 0 ? actor.ai_role10 : actor.behavior;
-    const bool scripted_probe = scripted_actor_ == index && !(physical_status(actor, 0x38) & 1)
+    const bool dr_action = scripted_actor_ == index || hostile_resources_->dr_rules;
+    const bool scripted_probe = dr_action && !(physical_status(actor, 0x38) & 1)
         && (role == 1 || actor.retreat_role14 != 5) && (role == 2 || role < 1 || role > 7 || (role == 1 && actor.action_status_runtime && s2ne::word(*actor.action_status_runtime, 0x0C) == 1));
     // DR5BCAD的角色3直接休息；撤退角色和38h强制行为优先于角色3。
     if (scripted_actor_ == index && role == 3

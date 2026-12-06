@@ -149,9 +149,9 @@ auto ScrollText::tick(unsigned milliseconds) -> void
         return;
     }
     elapsed_ += milliseconds;
-    while (!done_ && elapsed_ >= 12)
+    while (!done_ && elapsed_ >= 24)
     {
-        elapsed_ -= 12;
+        elapsed_ -= 24;
         if (remaining_ <= 94 && visible_ <= 94) { --visible_; }
         else if (visible_ < 94) { ++visible_; }
         visible_ = std::clamp(visible_, 0, 94);

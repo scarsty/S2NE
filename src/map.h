@@ -95,6 +95,7 @@ class Map
     bool checker_mask_ = false;
     std::array<uint8_t, 80> event_flags_{};
     std::vector<std::array<unsigned, 4>> dynamic_object_chains_;
+    unsigned item_count_ = 302;
     bool composing_static_ = false;
     std::vector<size_t> cleared_object_cells_;
     struct DynamicObject

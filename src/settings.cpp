@@ -3,11 +3,34 @@
 #include "sprite.h"
 #include <cstdio>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <set>
 #include <sstream>
 
 namespace s2ne
 {
+namespace
+{
+Result<std::filesystem::path> config_path(const std::filesystem::path& root)
+{
+    const auto manifest = root / "content.json";
+    if (std::filesystem::exists(manifest))
+    {
+        std::ifstream input(manifest);
+        const auto content = nlohmann::json::parse(input, nullptr, false);
+        if (!content.is_object() || (content.contains("name") && !content["name"].is_string()))
+        {
+            return Result<std::filesystem::path>::failure(make_error("Invalid settings content manifest"));
+        }
+        if (content.value("name", std::string{}) == "DR" && std::filesystem::is_regular_file(root.parent_path() / "SUPERSP.PAL"))
+        {
+            return Result<std::filesystem::path>::success(root.parent_path() / "SUPERSP.CFG");
+        }
+    }
+    return Result<std::filesystem::path>::success(root / "SUPERSP.CFG");
+}
+}    //namespace
+
 std::array<uint8_t*, 7> Settings::toggles()
 { return { &state_.masking, &state_.flag_4f7d05, &state_.animation, &state_.status_window, &state_.flag_4f7d0a, &state_.flag_4f7d09, &state_.cdda }; }
 
@@ -268,7 +291,7 @@ s2ne::Result<std::unique_ptr<Settings>> Settings::create(const std::filesystem::
 Settings::State Settings::load_state(const std::filesystem::path& root)
 {
     State state;
-    std::ifstream f(root / "SUPERSP.CFG");
+    std::ifstream f(config_path(root).value());
     std::string line;
     while (std::getline(f, line))
     {
@@ -431,7 +454,9 @@ s2ne::Result<bool> Settings::try_save_state(const std::filesystem::path& root, c
         const auto eq = line.find('=');
         if (eq != std::string::npos && line.substr(0, eq) != "Version") { replacements[line.substr(0, eq)] = line; }
     }
-    const auto path = root / "SUPERSP.CFG";
+    auto resolved = config_path(root);
+    if (!resolved) { return s2ne::Result<bool>::failure(resolved.error()); }
+    const auto path = resolved.value();
     std::error_code error;
     const bool exists = std::filesystem::exists(path, error);
     if (error) { return s2ne::Result<bool>::failure(make_error("Cannot inspect original CFG: " + error.message())); }

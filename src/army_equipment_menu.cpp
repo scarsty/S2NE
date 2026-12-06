@@ -45,6 +45,7 @@ ArmyEquipmentMenu::ArmyEquipmentMenu(const std::filesystem::path& root, Events e
     for (size_t i = 0; i < state.groups[0].units.size(); ++i)
     {
         const auto& r = state.groups[0].units[i];
+        if (!item_mode_ && word(r, 8) != 0) { continue; }
         if ((state.battle_context() && !(r[0x33] & 0x60)) || (word(r, 8) != 1 && !(r[0x33] & 0x70))) { roles_.push_back(i); }
     }
     random_.initialize(uint32_t(std::time(nullptr)));

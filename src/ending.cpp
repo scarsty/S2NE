@@ -281,7 +281,32 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
             break;
         }
     }
-    constexpr std::array<unsigned, 13> order{ 11, 1, 22, 2, 3, 4, 14, 15, 18, 32, 16, 17, 42 };
+    std::vector<unsigned> order{ 11, 1, 22, 2, 3, 4, 14, 15, 18, 32, 16, 17, 42 };
+    std::vector<std::pair<unsigned, unsigned>> role_images;
+    const auto role_manifest = root / "texture" / "ending" / "roles.json";
+    if (std::filesystem::exists(role_manifest))
+    {
+        std::ifstream input(role_manifest);
+        const auto records = nlohmann::json::parse(input, nullptr, false);
+        if (!records.is_array() || records.empty()) { return Result<bool>::failure(make_error("Invalid ending role illustration directory")); }
+        order.clear();
+        for (const auto& record : records)
+        {
+            if (!record.is_object() || !record.contains("role") || !record["role"].is_number_unsigned()
+                || !record.contains("image") || !record["image"].is_number_unsigned()
+                || !record.contains("height") || !record["height"].is_number_unsigned())
+            {
+                return Result<bool>::failure(make_error("Invalid ending role illustration record"));
+            }
+            const unsigned role = record["role"].get<unsigned>(), id = record["image"].get<unsigned>(), height = record["height"].get<unsigned>();
+            if (!role || role > 40 || !id || height < 480 || height > 8192 || std::find(order.begin(), order.end(), role) != order.end())
+            {
+                return Result<bool>::failure(make_error("Invalid ending role illustration values"));
+            }
+            order.push_back(role);
+            role_images.emplace_back(id, height);
+        }
+    }
     auto append = [&](unsigned id)
     {
         if (std::any_of(events.units.begin(), events.units.end(), [&](auto& u)
@@ -325,7 +350,18 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
         if (it != order.end())
         {
             illustration_pages_.push_back(unsigned(sequence_.size()));
-            auto illustration = try_pcx(root, 27 + unsigned(it - order.begin()), disc);
+            const auto index = size_t(it - order.begin());
+            auto illustration = Result<std::vector<uint8_t>>::success({});
+            if (!role_images.empty())
+            {
+                auto loaded = texture_resources.load_image_scaled("ending", role_images[index].first, 640, int(role_images[index].second));
+                if (!loaded) { return Result<bool>::failure(loaded.error()); }
+                illustration = Result<std::vector<uint8_t>>::success(std::move(loaded).value().pixels);
+            }
+            else
+            {
+                illustration = try_pcx(root, 27 + unsigned(index), disc);
+            }
             if (!illustration)
             {
                 return s2ne::Result<bool>::failure(illustration.error());

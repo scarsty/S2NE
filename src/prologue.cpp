@@ -834,6 +834,38 @@ auto Prologue::dispatch_story(bool starting_battle_script) -> void
         }
         if (events.type(i) == 6 && (events.condition(i) == 2 || events.condition(i) == 3))
         {
+            bool missing_arrival = false;
+            if (events.condition(i) == 2)
+            {
+                for (unsigned offset : { 5u, 7u, 9u })
+                {
+                    const int id = events.event_word(i, offset);
+                    missing_arrival |= id > 0 && std::ranges::none_of(events.units, [id](const auto& role)
+                                           {
+                                               return int(role.id) == id;
+                                           });
+                }
+            }
+            if (missing_arrival)
+            {
+                if (!campaign_scripted_roles_adapter_)
+                {
+                    set_campaign_blocker("Scripted arrival transaction unavailable");
+                    return;
+                }
+                auto transaction = campaign_scripted_roles_adapter_(events, i);
+                if (!transaction || transaction->events.stage != events.stage)
+                {
+                    set_campaign_blocker("Scripted arrival transaction rejected");
+                    return;
+                }
+                auto prepared = *battle_;
+                prepared.set_hostile_resources(transaction->events);
+                if (transaction->commit) { transaction->commit(); }
+                using std::swap;
+                swap(events, transaction->events);
+                swap(*battle_, prepared);
+            }
             // DR 6D714/6D79C：按源军表顺序入场，按参数顺序退场；零参数不代表全军。
             const bool arriving = events.condition(i) == 2;
             for (auto& role : events.units)
@@ -2855,7 +2887,7 @@ auto Prologue::draw_pickup_notice(const Menu& font, std::vector<uint8_t>& image,
     std::vector<uint8_t> name;
     for (size_t i = 0; i < 12 && caption_items_.at(name_start + i); ++i) { name.push_back(caption_items_[name_start + i]); }
     drawn = font.try_draw_original_large(image, name, left + 86, top + 62, 74);
-    if (drawn) { drawn = try_sprite(image, sprite_offset(2, item_id + 493 - 142), false, left + 38, top + 62); }
+    if (drawn) { drawn = draw_original_cel(image, cel_, pal_, item_id + 492, left + 38, top + 62, ZeroRun::transparent); }
     if (!drawn) { return drawn; }
     return font.try_draw_original_large(image, { 'x', ' ', ' ', '1' }, left + 276, top + 62, 74);
 }
@@ -6661,7 +6693,8 @@ auto Prologue::draw_exchange_panel(const Menu& font, std::vector<uint8_t>& image
 
 auto Prologue::pickup_at_unit(size_t index, std::vector<uint8_t>& inventory, uint8_t army_metadata) -> unsigned
 {
-    if (!battle_ || index >= events.units.size() || inventory.size() != 302)
+    const unsigned item_count = word(caption_items_, 0);
+    if (!battle_ || index >= events.units.size() || inventory.size() != item_count)
     {
         return 0;
     }
@@ -6691,7 +6724,7 @@ auto Prologue::pickup_at_unit(size_t index, std::vector<uint8_t>& inventory, uin
                 })];
             return true;
         });
-    if (!id || id > 302 || ((marker & 0x100) && !(u.abilities & 0x200000)))
+    if (!id || id > item_count || (!events.dr_rules && (marker & 0x100) && !(u.abilities & 0x200000)))
     {
         return 0;
     }
@@ -7071,6 +7104,10 @@ auto Prologue::try_advance() -> Result<bool>
     {
         continue_synchronous_death();
         return Result<bool>::success(true);
+    }
+    if (phase_ == Phase::campaign_dialogue && events.type(event_) == 9 && events.condition(event_) == 6)
+    {
+        events.script_route = events.event_word(event_, 5);
     }
     events.complete(event_);
     if (script_hp_baseline_) { commit_scripted_hp_death(); }

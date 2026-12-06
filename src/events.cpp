@@ -46,6 +46,16 @@ auto Events::Unit::hostile() const -> bool { return behavior == 2 || behavior ==
 
 auto Events::Unit::controllable() const -> bool { return behavior == 0; }
 
+auto Events::class_for_control(unsigned appearance, bool controllable) const -> unsigned
+{
+    for (const auto& [player, npc] : npc_classes_)
+    {
+        if (controllable && appearance == npc) { return player; }
+        if (!controllable && appearance == player) { return npc; }
+    }
+    return appearance;
+}
+
 auto Events::Unit::npc_class() const -> bool { return behavior != 0 && behavior != 5 && behavior != 6 && behavior != 7; }
 
 auto Events::Unit::present(unsigned turn) const -> bool { return hp > 0 && first_turn <= int(turn) && (last_turn == 0 || last_turn >= int(turn)); }
@@ -985,6 +995,43 @@ auto Events::create(const std::filesystem::path& root, unsigned level) -> Result
         return Result<Events>::failure(bin.error());
     }
     unsigned kind_count = kinds.number(22);
+    const auto manifest = root / "content.json";
+    if (std::filesystem::exists(manifest))
+    {
+        std::ifstream input(manifest);
+        const auto content = nlohmann::json::parse(input, nullptr, false);
+        if (!content.is_object()) { return Result<Events>::failure(make_error("Invalid content manifest")); }
+        if (content.contains("name") && !content["name"].is_string()) { return Result<Events>::failure(make_error("Invalid content manifest name")); }
+        result.dr_rules = content.value("name", std::string{}) == "DR";
+        if (content.contains("npc_classes"))
+        {
+            const auto& mapping = content.at("npc_classes");
+            if (!mapping.is_object()) { return Result<Events>::failure(make_error("Invalid NPC class mapping")); }
+            std::vector<unsigned> sources, targets;
+            for (const auto& [key, value] : mapping.items())
+            {
+                unsigned source = 0;
+                for (const char digit : key)
+                {
+                    if (digit < '0' || digit > '9' || source > 6553) { return Result<Events>::failure(make_error("Invalid NPC class source")); }
+                    source = source * 10 + unsigned(digit - '0');
+                }
+                if (!source || source > 252 || source > kind_count || !value.is_number_unsigned() || value.get<uint64_t>() > kind_count || value.get<unsigned>() <= 252)
+                {
+                    return Result<Events>::failure(make_error("Invalid NPC class target"));
+                }
+                const unsigned target = value.get<unsigned>();
+                if (std::find(targets.begin(), targets.end(), target) != targets.end()) { return Result<Events>::failure(make_error("Duplicate NPC class target")); }
+                sources.push_back(source);
+                targets.push_back(target);
+                result.npc_classes_.emplace_back(source, target);
+            }
+            for (const auto target : targets)
+            {
+                if (std::find(sources.begin(), sources.end(), target) != sources.end()) { return Result<Events>::failure(make_error("Overlapping NPC class mapping")); }
+            }
+        }
+    }
     size_t kind_base = kinds.number(18, 4), action_base = kinds.number(30, 4);
     if (!kinds.extent(kind_base, size_t(kind_count) * 37) || !kinds.extent(action_base, size_t(kind_count) * 4))
     {
@@ -1191,7 +1238,22 @@ auto Events::try_load_stage(unsigned id) -> Result<bool>
     auto candidate = *this;
     candidate.load_stage_validated(id);
     const auto inventory_path = root_ / "inventory" / ("stage-" + std::to_string(id) + ".json");
-    if (std::filesystem::exists(inventory_path))
+    if (dr_rules && id != 140)
+    {
+        for (auto& unit : candidate.units)
+        {
+            auto& slots = unit.carried_items.emplace();
+            for (size_t j = 0; j < slots.size(); ++j)
+            {
+                if (unit.initial_status[j] > items.number(0))
+                {
+                    return Result<bool>::failure(make_error("Invalid DR carried inventory item in stage " + std::to_string(id)));
+                }
+                slots[j] = uint16_t(unit.initial_status[j]);
+            }
+        }
+    }
+    else if (std::filesystem::exists(inventory_path))
     {
         std::ifstream input(inventory_path);
         const auto inventory = nlohmann::json::parse(input, nullptr, false);
@@ -1306,6 +1368,8 @@ auto Events::load_stage_validated(unsigned id) -> void
     {
         size_t p = characters + i * 101;
         Unit unit{ word(p), word(p + 16), int(int16_t(word(p + 23))), int(int16_t(word(p + 25))), {} };
+        unit.behavior = int(int8_t(bin_.at(p + 49)));
+        unit.appearance = class_for_control(unit.appearance, unit.controllable());
         // sub_4443B3 expands these signed words into runtime +124h..+136h.
         auto stat = [&](size_t offset)
         {
@@ -1556,6 +1620,7 @@ auto Events::load_stage_validated(unsigned id) -> void
 
 auto Events::try_restore_unit_resources(Unit& unit) const -> Result<bool>
 {
+    unit.appearance = class_for_control(unit.appearance, unit.controllable());
     auto kw = [&](size_t p)
     {
         return unsigned(kinds_.at(p)) | (unsigned(kinds_.at(p + 1)) << 8);
@@ -1659,7 +1724,11 @@ auto Events::try_event_word(size_t event, unsigned offset) const -> Result<int>
 
 auto Events::event_word(size_t event, unsigned offset) const -> int { return try_event_word(event, offset).value(); }
 
-auto Events::clear_stage_flags() -> void { std::fill_n(flags.begin(), 40, uint8_t(0)); }
+auto Events::clear_stage_flags() -> void
+{
+    // DR 612A8 只清除旗标 1～30，后续关卡仍会读取 31、32 等分支旗标。
+    std::fill_n(flags.begin(), dr_rules ? 30 : 40, uint8_t(0));
+}
 
 auto Events::completion_flag(size_t event) const -> unsigned
 {

@@ -122,6 +122,9 @@ auto CampaignPersistence::try_settle(Events events, const Campaign::Settlement& 
                 }
                 auto& u = events.units.at(found);
                 u.behavior = 0;
+                auto resources = events.try_restore_unit_resources(u);
+                if (!resources) { return Result<RewardState>::failure(resources.error()); }
+                put(group.units[found], 4, u.appearance);
                 u.first_turn = 1;
                 u.last_turn = 0;
                 u.status_flags &= ~0x40u;

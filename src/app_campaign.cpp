@@ -340,6 +340,7 @@ bool AppCampaignAdapter::commit_promotion(int selected, const Promotion::Request
                 }
                 stagedBattle.set_hostile_resources(stagedEvents);
                 stagedBattle.set_movement_contexts(Prologue::movement_contexts(stagedEvents, promotionMap));
+                if (!hub) { stagedBattle.commit_external_action(); }
                 random = next->random;
                 return true;
             });

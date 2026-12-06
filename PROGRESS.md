@@ -5,6 +5,41 @@
 <a id="current-status"></a>
 ## 当前状态
 
+### 安卓同步更新（2026-12-05）
+
+- 共享源码重新生成Android Release，assembleRelease、lintRelease、APK签名校验通过，导出根目录S2NE-android-release.apk（SHA256 FAD264EDAF6968C723BDE89A73C13DD464E3682ED642CC52434CEA0408793FE2）。包含本轮转职取消修复及此前共享运行时修改。
+- APK不内置游戏资源，另导出S2NE-android-dr-resources.zip（371文件），包括当前DR地图/地点/职业/装备/结局等数据；排除SAVE、CFG及开发输出。解压合并到/sdcard/s2ne，保留dr目录层级。当前adb无已连接设备，未覆盖安装或声称真机验收。
+
+### DR动态大地图与地点（2026-12-05）
+
+- 确认旧DR包DAT11及BIN4逐字节沿用NE，且缺DR外部大地图而回退NE重绘图。现在导入DR原1000×709完整地图、102地点名称/坐标和原标记（7088B加载图1..5、10、11，749DD绘制末两图）；外部worldmap/11独立部署，NE资源不变。
+- 地点记录由DR15字节转为NE14字节，保留服务、商品、传闻，商品改合并编号；原无效商品273不进入商品列表，101/102剧情地点无传闻填空。两资源域DAT同步，PRG仅更新内嵌PAL，全部动画payload及其他DAT条目逐字节保持。备份out/dr-worldmap-backup，转换入口同步修复。
+- 只读检查修前报告5项过期，修后通过且重复执行0变更；DR运行时实际底图像素、标记、淡入淡出、出发/到达、显示时序及双域创建通过，NE旅行回归通过。Release与clang-format严格检查通过；未修改存档，未连续通关验证全部剧情行程，也未新增推测性的曲折路径。
+
+### 移动后转职再取消（2026-12-06）
+
+- 战场转职成功后漏标记已提交行动，取消命令误恢复移动前整份角色快照，导致位置、职业和已重建资源不一致。现在仅在转职事务全部验证成功后，在待发布的Battle中提交外部行动；失败转职仍允许撤销移动，教堂转职不改战场状态。
+- 新增实际存档集成回归：移动、无效转职拒绝且可撤销、成功转职、取消后保留位置/职业/等级/HP/AP/装备/库存，并能重新选择及打开结束行动确认。未写入玩家存档。
+- 集成回归修前失败，修后NE/DR均通过；原转职事务回归40个转职、22个道具分支、6个装备返还通过。Release、clang-format严格校验和Problems通过。battle_test仍在既有“right edge is outside command bar”断言失败；该测试不链接本轮改动的app_campaign，不作为本轮通过项。
+
+### DR后续交互修正（2026-12-05）
+
+- DR全身图重绘：复查历史找到本机既有imagegen CLI及用户级环境凭据，之前仅检查进程环境而误报不可用。沿用原gpt-image-2 high和opening/19画风参考，重绘112/113/114/115/116/117/119七张；111=NE39、118=NE38、120=NE35三张沿用已重绘图。部署保持原尺寸与生成透明通道，不强套旧图孔洞；原图、raw/final、预览、SHA清单在out/dr-ending-fullbody-redraw，十图结局运行时视口/顺序/滚动回归通过。新脚本redraw-dr-fullbody.ps1只接收外部环境配置，无凭据或私人服务地址写入代码。
+
+- 用户确认原创项目资源已有授权后，导出DR原版结局图片11..20为texture/ending/111..120.png，640宽、804..881高，原始像素不重绘。按6C889的角色顺序1,2,4,5,6,7,8,9,11,12生成roles.json；Ending读取独立图表，在对应人物资料前播放全身长图，沿用自动上滚和不可按键跳过行为，NE无图表时保持原逻辑。转换工具同步导出，独立工具export-dr-endings.py可重跑。十张实际图片底部视口逐字节比对、人物顺序及滚动集成测试通过，Release及clang-format校验通过，根EXE部署。此项不表示DR其余结局文字、关系和动画分支均已原版还原，未连续通关验收。
+
+- DR第一关宝箱消失的运行时根因：Map仍将物品编号上限写死为302，补回的DR物品305等被判无效并清除宝箱；拾取入口同样要求302格库存并拒绝大于302的物品。两处改用当前ITEMSP.BIN物品总数，保留NE302与DR557的独立边界。实际首关回归确认3个可见宝箱、2处隐藏物品，五处均入库一次且不可重复领取；NE第一关/71地图渲染回归通过。Release构建、clang-format及dry-run通过，保留原编码/BOM，根EXE已更新。
+
+- DR斥候最终改映射NE男性弓兵4（此前误用了女性射手39），诺鲁初始职业仍使用DR编号7，并同步职业记录、动作、转职、动画和成长，保持252职业。修正前回归失败、修正后三项数据测试及12存档装备回归通过，重复执行无变化。82个保留DR职业的NE实力倍率字段+33错误为0，修为标准10，解决实力显示1；不是将力量属性强行提高。
+- 索妮娅源记录神术组5位图7映射NE神术组0位图69（治疗、圣言、祝福），修初始队伍数据，不覆写玩家已有存档技能。
+- 原DR BIN第四组bigmap包含固定宝箱／隐藏物品数据，补回86关NE type5链；保留原物品273不可取行为。源数据与部署数据三项回归通过、重复修复幂等，未改ITEMSP或存档。备份与报告out/dr-data-corrections-backup。
+
+- 简体选项改从resolve_content_file查找共享cc词典，修复直接--dr启动时错误查找dr/cc而失效；切换及运行中设置均使用同一路径。实际繁简转换断言通过。
+- 非玩家控制的友方NPC从装备菜单候选剔除，Equipment收件人与卸下入口也拒绝修改，物品使用模式维持原行为；12份现有DR存档核对菜单人数与可控标志，装备/卸下拒绝不写入角色数据。
+- 图片字幕滚动从每像素12ms改24ms（半速），保留取消和播放后回归音乐；scroll_text_test通过。
+- 逃脱点镜头提示尚未修复：NE和DR原首回合目标函数仅显示目标等待确认，DR首关无对应脚本镜头记录；现有category6出口可枚举但自动选择、停留与返回规则仍未确定，不伪称已经还原原动画。
+- 旧army_equipment_menu_test使用已移除的try_frame/replay API，无法编译；未扩修该陈旧测试，以dr_equipment_masks_test真实存档菜单人数断言验证本次过滤。
+
 ### 空关卡说明导致黑屏等按键（2026-12-04）
 
 - 根因：restore_campaign_entry统一进入briefing，但自动计时推进只覆盖travel_map存在的分支。无旅行地图且说明为空（或仅ASCII控制占位符）的关卡绘制全黑并永久等待advance按键。
@@ -2003,6 +2038,15 @@ SDL资源实验（2026-11-16）：已按用户授权生成`out/textures-sdl`简�
 - Fixed the exit protagonist predicate and configurable `protagonist_id=1`; campaign settlement now uses the actual item-table count rather than 302. Controlled first-battle exit, victory dialogue, persistent settlement, story 78 and deployment 2 pass; this is not an actual first-battle victory playthrough.
 - Release build, settings/audio/skill-target and DR binary/story-chain regressions passed, as did the 64-header boundary audit and clang-format check. Real deployed EXE opening, 37 first-turn actors, movement and isolated save passed. Full `battle_test` hits the pre-existing `right edge is outside command bar` assertion before the combat section; focused audio regression covers the new consecutive cues separately.
 - DR remains partial: skill semantic conversion and stage 12/onward are not certified. No user SAVE data was changed.
+
+## DR equipment masks under the NE class system (2026-12-04)
+
+- Fixed the source category boundary: DR source class +16 is movement/matchup data, while +17 is equipment. The exporter and converter now use source +17 for equipment; old exported `ne_record[17]` values are overridden during conversion.
+- Added `tools/repair-dr-equipment.py` and integrated it into NE-class trial regeneration. Exact-name/same-slot NE items supply only the category mask; DR-exclusive equipment uses explicit source equipment-family translation with physical-action filtering. Preserved DR-only classes receive canonical equipment categories, not their former movement category. No blanket unlock and no identity/gender/morality/stat/rank changes.
+- Deployed only root `dr/KINDSP.BIN` and `dr/ITEMSP.BIN`: 78 preserved class categories and 222 masks repaired. The original 302 NE item records, all class/item IDs, class actions and non-mask item bytes remain unchanged. The older running Chinese test copy was not updated.
+- Backups, source/target hashes and per-item mapping decisions: `out/dr-equipment-mask-backup/`. The repair is idempotent. Run from workspace root with `python S2NE/tools/repair-dr-equipment.py`; regenerate the NE-class resource trial with its existing tool, which now applies this repair automatically.
+- Verification: 40 Python converter/equipment tests, Release build and standalone `dr_equipment_masks_test` passed. The real Equipment implementation accepts hero swords (including DR-exclusive holy sword), rejects hero bows, accepts ninja blades and preserved exclusive caster/swordsman equipment, and retains gender/morality restrictions. All 12 existing DR saves load and encode/decode roundtrip without writes. Modified C++ test passes the required clang-format dry-run. No runtime C++ changes were needed.
+- Limits: fallback mappings are an explicit NE-system adaptation, not certification of every original DR equipment balance rule. Existing save files and their previously equipped items are not rewritten; no new full campaign/UI playthrough is claimed.
 
 # Current battle-menu regression status
 

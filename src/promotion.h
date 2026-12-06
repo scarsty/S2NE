@@ -57,6 +57,7 @@ private:
     Menu font_;
     size_t branches_{}, records_{}, growth_{};
     unsigned count_{};
+    bool dr_class_tree_{};
     std::vector<std::vector<unsigned>> promotion_targets_;
     Events::Unit unit_;
     std::vector<Candidate> choices_;

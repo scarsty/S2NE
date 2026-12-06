@@ -480,7 +480,7 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
     for (unsigned group = 0; group < 2; ++group)
     {
         size_t carriedIndex = 0;
-        for (const auto& record : raw.groups[group].units)
+        for (auto& record : raw.groups[group].units)
         {
             Events::Unit u{};
             decode_unit(record, u);
@@ -506,6 +506,8 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
             }
 
             u.behavior = restoredBehavior;
+            u.appearance = events.class_for_control(u.appearance, u.controllable());
+            put(record, 4, u.appearance);
             if (events.stage >= 201 && (group == 1 || ai == 1))
             {
                 auto source = std::find_if(stage_templates.begin(), stage_templates.end(), [&](const auto& unit)
@@ -535,6 +537,17 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
         }
     }
     events.flags = raw.flags_4f7d10;
+    if (events.dr_rules && stage == 37 && raw.battle_context() && !events.flags[30] && !events.flags[31])
+    {
+        // 旧版换关误清分支旗标。仅在雪儿的同调石已经入库时，用紫色同调石重建开门分支。
+        constexpr size_t green_stone = 501, purple_stone = 502;
+        const auto& inventory = raw.groups[0].inventory;
+        if (inventory.size() >= purple_stone && inventory[green_stone - 1])
+        {
+            const size_t alarm_flag = inventory[purple_stone - 1] ? 32 : 31;
+            events.flags[alarm_flag - 1] = 1;
+        }
+    }
     events.script_statistics = raw.script_statistics;
     events.victory_media = raw.victory_media;
     events.script_route = int32_t(get(raw.globals_4f7cd0, 0x10, 4));
@@ -630,12 +643,14 @@ auto SaveBridge::try_capture(const Events& events, unsigned turn, std::pair<int,
             const auto& u = events.units[index++];
             carried.push_back(u.carried_items);
             hasCarried |= u.carried_items.has_value();
-            if (u.id != get(record, 2) || u.appearance != get(record, 4) || (group == 1) != u.hostile())
+            const unsigned expectedClass = events.class_for_control(get(record, 4), u.controllable());
+            if (u.id != get(record, 2) || u.appearance != expectedClass || (group == 1) != u.hostile())
             {
                 return Result<Save::State>::failure(make_error("Native unit identity/order/group changed: slot=" + std::to_string(index - 1)
                     + " raw=" + std::to_string(get(record, 2)) + "/" + std::to_string(get(record, 4)) + "/" + std::to_string(group)
                     + " live=" + std::to_string(u.id) + "/" + std::to_string(u.appearance) + "/" + std::to_string(unsigned(u.hostile()))));
             }
+            put(record, 4, expectedClass);
             auto patched = try_patch_unit(record, u);
             if (!patched)
             {

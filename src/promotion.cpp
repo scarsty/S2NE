@@ -60,6 +60,14 @@ auto Promotion::create(const std::filesystem::path& root) -> s2ne::Result<Promot
     unsigned growth = pal.number(904, 4);
     result.branches_ = kinds.number(0, 4);
     result.count_ = kinds.number(4);
+    if (std::filesystem::exists(root / "content.json"))
+    {
+        std::ifstream input(root / "content.json");
+        const auto content = nlohmann::json::parse(input, nullptr, false);
+        if (!content.is_object()) { return s2ne::Result<Promotion>::failure(make_error("Invalid content manifest")); }
+        if (content.contains("name") && !content["name"].is_string()) { return s2ne::Result<Promotion>::failure(make_error("Invalid content manifest name")); }
+        result.dr_class_tree_ = content.value("name", std::string{}) == "DR";
+    }
     result.records_ = kinds.number(18, 4);
     if (!pal)
     {
@@ -344,7 +352,7 @@ auto Promotion::candidates(const Events::Unit& unit) const -> std::vector<Candid
             result.push_back(candidate(kind));
         }
     }
-    const bool dr_bai = count_ == 252 && unit.id == 5;
+    const bool dr_bai = dr_class_tree_ && unit.id == 5;
     const bool ne_protagonist = count_ == 136 && (unit.id == 11 || unit.id == 1);
     if (protagonist_class_tree && (ne_protagonist || dr_bai))
     {

@@ -600,6 +600,7 @@ public:
 
 private:
     void begin_controller_actions(bool hostile);
+    void activate_dr_roles(std::vector<Events::Unit>& units, bool hostile);
     static void idle_pose(Events::Unit& unit);
 
 public:

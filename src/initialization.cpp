@@ -294,6 +294,11 @@ auto Initialization::create(const std::filesystem::path& root) -> Result<Initial
     }
     Initialization result;
     result.root_ = root;
+    for (unsigned appearance = 1; appearance <= 252; ++appearance)
+    {
+        const auto npc = events.value().class_for_control(appearance, false);
+        if (npc != appearance) { result.npc_classes_.emplace_back(appearance, npc); }
+    }
     for (auto pair : { std::pair{ &result.bin_, "SUPERSP.BIN" }, std::pair{ &result.pal_, "SUPERSP.PAL" }, std::pair{ &result.prg_, "SUPERSP.PRG" } })
     {
         auto bytes = read_shared_resource(root / pair.second);
@@ -641,6 +646,20 @@ auto Initialization::try_sources(unsigned stage) const -> Result<std::vector<Sou
         }
         out = std::move(retained);
     }
+    for (auto& source : out)
+    {
+        if (source.behavior() == 0) { continue; }
+        const unsigned appearance = unsigned(source.bytes[16]) | (unsigned(source.bytes[17]) << 8);
+        for (const auto& [player, npc] : npc_classes_)
+        {
+            if (appearance == player)
+            {
+                source.bytes[16] = uint8_t(npc);
+                source.bytes[17] = uint8_t(npc >> 8);
+                break;
+            }
+        }
+    }
     return Result<std::vector<Source>>::success(std::move(out));
 }
 
@@ -891,7 +910,11 @@ auto Initialization::try_insert_scripted_roles(const Save::State& before, const 
                 return Result<Save::State>::failure(granted.error());
             }
             army.units.push_back(role);
-            if (!army.carried_items.empty()) { army.carried_items.push_back(std::nullopt); }
+            if (!army.carried_items.empty() || expanded.units[i].carried_items)
+            {
+                army.carried_items.resize(army.units.size() - 1);
+                army.carried_items.push_back(expanded.units[i].carried_items);
+            }
         }
     }
     return Result<Save::State>::success(std::move(staged));
