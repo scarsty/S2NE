@@ -935,22 +935,6 @@ auto Campaign::try_render_rewards_validated(std::vector<uint8_t>& image, const S
             }
         }
     }
-    for (const auto& r : s.rewards)
-    {
-        if (r.type == 1)
-        {
-            for (int id : r.values)
-            {
-                if (std::none_of(roster.begin(), roster.end(), [&](const auto& u)
-                        {
-                            return int(u.id) == id;
-                        }))
-                {
-                    return s2ne::Result<bool>::success(false);
-                }
-            }
-        }
-    }
     size_t g = dword(pal_, 816) - 57, p = g + dword(cel_, g + 2 + (207 - 142) * 8);
     int left = 320 - int(word(cel_, p) + 1) / 2, top = 240 - int(word(cel_, p + 2) + 1) / 2;
     auto panel_result = draw_original_cel(image, cel_, pal_, 207, left, top, ZeroRun::transparent);
@@ -971,16 +955,19 @@ auto Campaign::try_render_rewards_validated(std::vector<uint8_t>& image, const S
     {
         if (r.type == 1)
         {
-            draw(35, left + 90, y, 119);
-            for (size_t j = 0; j < r.values.size(); ++j)
+            size_t j = 0;
+            for (int id : r.values)
             {
                 auto it = std::find_if(roster.begin(), roster.end(), [&](const auto& u)
                     {
-                        return int(u.id) == r.values[j];
+                        return int(u.id) == id && !(u.status_flags & 0x20u);
                     });
+                if (it == roster.end()) { continue; }
+                if (j == 0) { draw(35, left + 90, y, 119); }
                 font_.draw_original_large(image, it->name, left + 205 + int(j % 2) * 163, y + int(j / 2) * 25, 119);
+                ++j;
             }
-            y += int((r.values.size() + 1) / 2) * 25;
+            y += int((j + 1) / 2) * 25;
         }
         if (r.type == 3 && !r.values.empty())
         {

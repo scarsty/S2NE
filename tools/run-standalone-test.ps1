@@ -29,7 +29,7 @@ try {
         $exe = Join-Path $output ($test + '.exe')
         $support = 'tests\battle_menu_render_test.cpp tests\exit_route.cpp tests\smoke_exit.cpp tests\evacuation_smoke.cpp tests\shop_smoke.cpp tests\teleport_smoke.cpp tests\texture_experiment.cpp'
         if ($test -in @('app_options_test', 'unicode_paths_test')) { $support += ' src\app_options.cpp' }
-        if ($test -eq 'content_binary_test') { $support += ' src\app_campaign.cpp' }
+        if ($test -in @('content_binary_test', 'selection_occlusion_test')) { $support += ' src\app_campaign.cpp' }
         $command = 'cl /nologo /std:c++latest /EHsc /utf-8 /bigobj /MD /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /I D:\project\vcpkg\installed\x64-windows\include /I src tests\' + $test + '.cpp ' + $support + ' /Fo"' + $output + '\\" /Fe"' + $exe + '" /link "' + $library + '" /LIBPATH:D:\project\vcpkg\installed\x64-windows\lib SDL3.lib SDL3_ttf.lib SDL3_mixer.lib'
         & $env:ComSpec /c ($environment + $command)
         if ($LASTEXITCODE) { throw "Compilation failed: $test" }

@@ -85,6 +85,7 @@ public:
     std::string phase_description() const;
     void tick(unsigned milliseconds);
     void advance();
+    bool skip_movie();
     s2ne::Result<std::vector<uint8_t>> try_draw() const;
     std::vector<uint8_t> draw() const;
 };

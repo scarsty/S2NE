@@ -506,16 +506,18 @@ auto Prologue::begin_story_animation(size_t event) -> bool
 
 auto Prologue::story_stage() const -> bool { return events.stage != 140 && campaign().stage(events.stage).mode == 3; }
 
-auto Prologue::dispatch_story(bool starting_battle_script) -> void
+auto Prologue::dispatch_story(std::optional<size_t> battle_event) -> void
 {
-    if (scripted_battle_return_ && !starting_battle_script)
+    if (scripted_battle_return_ && !battle_event)
     {
         phase_ = *scripted_battle_return_;
         scripted_battle_return_.reset();
         dispatch_campaign();
         return;
     }
-    for (size_t i = 0; i < events.event_count(); ++i)
+    // A battle dispatch has already selected the event; unrelated battle triggers are not story events.
+    const size_t end = battle_event ? *battle_event + 1 : events.event_count();
+    for (size_t i = battle_event.value_or(0); i < end; ++i)
     {
         if (events.type(i) == 9 && (events.condition(i) == 5 || events.condition(i) == 7 || events.condition(i) == 8))
         {
@@ -1169,6 +1171,11 @@ auto Prologue::dispatch_story(bool starting_battle_script) -> void
         }
         break;
     }
+    if (battle_event)
+    {
+        set_campaign_blocker("Unsupported battle story event " + std::to_string(*battle_event));
+        return;
+    }
     for (size_t i = 0; i < events.event_count(); ++i)
     {
         if (events.flag_trigger(i) && events.condition(i) == 0)
@@ -1335,7 +1342,8 @@ auto Prologue::try_prepare() -> Result<bool>
                     return unit.hostile() == speaker->hostile();
                 });
         }
-        if (position != events.units.end() && !map_.dialogue_visible(position->x, position->y))
+        if (position != events.units.end() && map_.try_screen_position(position->x, position->y)
+            && !map_.dialogue_visible(position->x, position->y))
         {
             dialogue_camera_subject_ = { position->x, position->y };
             dialogue_camera_target_ = map_.dialogue_camera(position->x, position->y);
@@ -1940,7 +1948,7 @@ auto Prologue::dispatch_original_flag_operations() -> bool
         if ((type == 12 && (condition == 10 || condition == 16 || condition == 32)) || (type == 8 && (condition == 0 || condition == 4 || condition == 7 || condition == 9 || condition == 10 || condition == 11)) || (type == 6 && condition == 1))
         {
             scripted_battle_return_ = phase_;
-            dispatch_story(true);
+            dispatch_story(i);
             return true;
         }
         if (type == 11 && (condition == 8 || condition == 9))
@@ -2326,7 +2334,7 @@ auto Prologue::dispatch_campaign() -> bool
         }
         scripted_battle_return_ = phase_;
         // Enter the shared original executor; its completion returns here.
-        dispatch_story(true);
+        dispatch_story(i);
         return true;
     }
 
@@ -2739,6 +2747,8 @@ auto Prologue::set_ending_effect_audio(AniAudio::Play play, AniAudio::Stop stop)
 }
 
 auto Prologue::ending_done() const -> bool { return ending_ && ending_->done(); }
+
+auto Prologue::skip_ending_movie() -> bool { return ending_ && ending_->skip_movie(); }
 
 auto Prologue::ending_page() const -> size_t { return ending_ ? ending_->page() : 0; }
 
@@ -6755,8 +6765,10 @@ auto Prologue::dialogue_layout() const -> std::optional<DialogueLayout>
             return unit.id == unsigned(line.speaker);
         });
     if (speaker == events.units.end() || (speaker->status_flags & 0x20) || !(speaker->status_flags & 0x80)) { return std::nullopt; }
-    auto [x, y] = map_.screen_position(speaker->x, speaker->y);
-    return DialogueLayout::locate(x, y, 226);
+    // 地图外的剧情角色没有可绘制的箭头，沿用无地图定位的对话框。
+    const auto position = map_.try_screen_position(speaker->x, speaker->y);
+    if (!position) { return std::nullopt; }
+    return DialogueLayout::locate(position.value().first, position.value().second, 226);
 }
 
 auto Prologue::line_index() const -> size_t { return line_; }

@@ -1,4 +1,5 @@
 ﻿#include "ending.h"
+#include "text_encoding.h"
 
 namespace s2ne
 {
@@ -80,13 +81,13 @@ auto Ending::enter_music() -> void
     const auto& page = sequence_[page_];
     unsigned id = 0;
     // 原41F5DD在整段角色／插画序列前只播一次20，随后41EDD4统计页切13。
-    if (!role_music_started_ && (page.role >= 0 || page.illustration >= 0)) { id = 20; }
-    else if (page.summary) { id = 13; }
+    if (!role_music_started_ && (page.role >= 0 || page.illustration >= 0)) { id = events_.dr_rules ? 11 : 20; }
+    else if (page.summary) { id = events_.dr_rules ? 22 : 13; }
     if (id)
     {
         auto played = midi_audio_(id);
         if (!played) { report_error(played.error()); }
-        else if (id == 20) { role_music_started_ = true; }
+        else if (!page.summary) { role_music_started_ = true; }
     }
 }
 
@@ -113,12 +114,24 @@ auto Ending::enter() -> void
     }
     if (p.movie)
     {
-        movie_.emplace(Flic::from_disc(root_, 20 + p.movie, disc_));
-        movie_->delay = std::max(10u, (movie_->delay * 10 / 48) * 10);
-        if (movie_audio_)
+        if (events_.dr_rules)
         {
-            auto begun = movie_audio_->begin(p.movie, 0);
-            if (!begun) { report_error(begun.error()); }
+            movie_.emplace(root_ / "texture" / "ending" / ("movie-" + std::to_string(p.movie) + ".flc"));
+            if (music_audio_)
+            {
+                auto stopped = music_audio_(0);
+                if (!stopped) { report_error(stopped.error()); }
+            }
+        }
+        else
+        {
+            movie_.emplace(Flic::from_disc(root_, 20 + p.movie, disc_));
+            movie_->delay = std::max(10u, (movie_->delay * 10 / 48) * 10);
+            if (movie_audio_)
+            {
+                auto begun = movie_audio_->begin(p.movie, 0);
+                if (!begun) { report_error(begun.error()); }
+            }
         }
     }
 }
@@ -206,8 +219,9 @@ auto Ending::role_text(std::vector<uint8_t>& image, const std::vector<uint8_t>& 
             {
                 ++units;
             }
-            int x = 120 + int(cell) * 16 - compensation;
-            auto drawn = font_.try_draw_small(image, glyph, x, 230 + int(row) * 20, 175, true);
+            const int x = (events_.dr_rules ? 34 : 120) + int(cell) * 16 - compensation;
+            const int y = (events_.dr_rules ? 247 : 230) + int(row) * 20;
+            auto drawn = font_.try_draw_small(image, glyph, x, y, 175, true);
             if (!drawn) { return drawn; }
             if (c <= 128)
             {
@@ -257,34 +271,54 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
         return s2ne::Result<bool>::failure(prg_read_result.error());
     }
     prg_ = std::move(prg_read_result).value();
-    auto bin_result = read_shared_resource(root / "SUPERSP.BIN");
-    if (!bin_result)
+    const auto ending_dir = root / "texture" / "ending";
+    unsigned dr_epilogue_movie = 0;
+    if (events.dr_rules)
     {
-        return s2ne::Result<bool>::failure(bin_result.error());
-    }
-    auto bin = std::move(bin_result).value();
-    size_t at = 848 + 16;
-    ResourceReader palette(pal_);
-    const unsigned raw_offset = palette.number(at, 4), raw_size = palette.number(at + 4, 4);
-    if (!palette || raw_offset < 13 || raw_size < 13) { return s2ne::Result<bool>::failure(make_error("Invalid BIN3 ending directory")); }
-    size_t offset = raw_offset - 13, size = raw_size - 13;
-    if (offset > bin.size() || size > bin.size() - offset)
-    {
-        return s2ne::Result<bool>::failure(make_error("Invalid BIN3 ending text"));
-    }
-    text_.assign(bin.begin() + offset, bin.begin() + offset + size);
-    for (unsigned i = 0; i < 8; ++i)
-    {
-        if (events.flags[71 + i])
+        auto story = read_resource(ending_dir / "story.bin");
+        if (!story) { return Result<bool>::failure(story.error()); }
+        text_ = std::move(story).value();
+        // 原6BEBE以全局旗标53、52、54、51的顺序选择后日谈。
+        variant_ = 4;
+        for (const auto& [flag, variant, movie] : std::array<std::array<unsigned, 3>, 4>{ { { 53, 2, 12 }, { 52, 1, 14 }, { 54, 3, 11 }, { 51, 0, 13 } } })
         {
-            variant_ = i;
+            if (!events.flags[flag - 1]) { continue; }
+            variant_ = variant;
+            dr_epilogue_movie = movie;
             break;
+        }
+    }
+    else
+    {
+        auto bin_result = read_shared_resource(root / "SUPERSP.BIN");
+        if (!bin_result)
+        {
+            return s2ne::Result<bool>::failure(bin_result.error());
+        }
+        auto bin = std::move(bin_result).value();
+        size_t at = 848 + 16;
+        ResourceReader palette(pal_);
+        const unsigned raw_offset = palette.number(at, 4), raw_size = palette.number(at + 4, 4);
+        if (!palette || raw_offset < 13 || raw_size < 13) { return s2ne::Result<bool>::failure(make_error("Invalid BIN3 ending directory")); }
+        size_t offset = raw_offset - 13, size = raw_size - 13;
+        if (offset > bin.size() || size > bin.size() - offset)
+        {
+            return s2ne::Result<bool>::failure(make_error("Invalid BIN3 ending text"));
+        }
+        text_.assign(bin.begin() + offset, bin.begin() + offset + size);
+        for (unsigned i = 0; i < 8; ++i)
+        {
+            if (events.flags[71 + i])
+            {
+                variant_ = i;
+                break;
+            }
         }
     }
     std::vector<unsigned> order{ 11, 1, 22, 2, 3, 4, 14, 15, 18, 32, 16, 17, 42 };
     std::vector<std::pair<unsigned, unsigned>> role_images;
-    const auto role_manifest = root / "texture" / "ending" / "roles.json";
-    if (std::filesystem::exists(role_manifest))
+    const auto role_manifest = ending_dir / "roles.json";
+    if (events.dr_rules)
     {
         std::ifstream input(role_manifest);
         const auto records = nlohmann::json::parse(input, nullptr, false);
@@ -311,7 +345,7 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
     {
         if (std::any_of(events.units.begin(), events.units.end(), [&](auto& u)
                 {
-                    return u.id == id && !u.hostile();
+                    return u.id == id && !u.hostile() && (!events.dr_rules || !(u.status_flags & 0x60));
                 }))
         {
             roles_.push_back(id);
@@ -321,29 +355,44 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
     {
         append(id);
     }
-    for (unsigned id = 1; id <= 36; ++id)
+    const unsigned last_role = events.dr_rules ? 27 : 36;
+    for (unsigned id = 1; id <= last_role; ++id)
     {
         if (std::find(order.begin(), order.end(), id) == order.end())
         {
             append(id);
         }
     }
-    auto background_result = try_pcx(root, 26, disc);
-    if (!background_result)
+    if (events.dr_rules)
     {
-        return s2ne::Result<bool>::failure(background_result.error());
+        auto image = texture_resources.load_image("ending", 121);
+        if (!image) { return Result<bool>::failure(image.error()); }
+        if (image.value().width != 640 || image.value().height != 480) { return Result<bool>::failure(make_error("Invalid DR ending background dimensions")); }
+        background_ = std::move(image).value().pixels;
     }
-    background_ = std::move(background_result).value();
-    auto intro_result = try_pcx(root, 40, disc);
-    if (!intro_result)
+    else
     {
-        return s2ne::Result<bool>::failure(intro_result.error());
+        auto background_result = try_pcx(root, 26, disc);
+        if (!background_result) { return Result<bool>::failure(background_result.error()); }
+        background_ = std::move(background_result).value();
     }
-    intro_ = std::move(intro_result).value();
-    sequence_.push_back(Page{ .text = 0 });
-    sequence_.push_back(Page{ .movie = 4 });
-    sequence_.push_back(Page{ .text = 1 });
-    sequence_.push_back(Page{ .movie = 5 });
+    if (!events.dr_rules)
+    {
+        auto intro_result = try_pcx(root, 40, disc);
+        if (!intro_result)
+        {
+            return s2ne::Result<bool>::failure(intro_result.error());
+        }
+        intro_ = std::move(intro_result).value();
+        sequence_.push_back(Page{ .text = 0 });
+        sequence_.push_back(Page{ .movie = 4 });
+        sequence_.push_back(Page{ .text = 1 });
+        sequence_.push_back(Page{ .movie = 5 });
+    }
+    else
+    {
+        sequence_.push_back(Page{ .movie = 15 });
+    }
     for (size_t r = 0; r < roles_.size(); ++r)
     {
         auto it = std::find(order.begin(), order.end(), roles_[r]);
@@ -354,8 +403,9 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
             auto illustration = Result<std::vector<uint8_t>>::success({});
             if (!role_images.empty())
             {
-                auto loaded = texture_resources.load_image_scaled("ending", role_images[index].first, 640, int(role_images[index].second));
+                auto loaded = texture_resources.load_image("ending", role_images[index].first);
                 if (!loaded) { return Result<bool>::failure(loaded.error()); }
+                if (loaded.value().width != 640 || loaded.value().height != int(role_images[index].second)) { return Result<bool>::failure(make_error("Invalid DR ending illustration dimensions")); }
                 illustration = Result<std::vector<uint8_t>>::success(std::move(loaded).value().pixels);
             }
             else
@@ -370,11 +420,24 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
             sequence_.push_back(Page{ .illustration = int(illustrations_.size() - 1) });
         }
         sequence_.push_back(Page{ .role = int(r) });
-        sequence_.push_back(Page{ .role = int(r), .relationship = true });
+        if (!events.dr_rules) { sequence_.push_back(Page{ .role = int(r), .relationship = true }); }
     }
-    sequence_.push_back(Page{ .summary = true });
-    sequence_.push_back(Page{ .text = 2 });
-    sequence_.push_back(Page{ .movie = 3 });
+    if (events.dr_rules)
+    {
+        if (dr_epilogue_movie) { sequence_.push_back(Page{ .movie = dr_epilogue_movie }); }
+        else
+        {
+            sequence_.push_back(Page{ .text = 8 });
+        }
+        sequence_.push_back(Page{ .summary = true });
+        sequence_.push_back(Page{ .text = 9 });
+    }
+    else
+    {
+        sequence_.push_back(Page{ .summary = true });
+        sequence_.push_back(Page{ .text = 2 });
+        sequence_.push_back(Page{ .movie = 3 });
+    }
     enter();
 
     return s2ne::Result<bool>::success(true);
@@ -411,6 +474,7 @@ auto Ending::movie_frames() const -> unsigned { return movie_frames_; }
 
 auto Ending::set_effect_audio(const std::filesystem::path& root, AniAudio::Play play, AniAudio::Stop stop) -> void
 {
+    if (events_.dr_rules) { return; }
     if (movie_audio_) { return; }
     auto loaded = AniAudio::create(root);
     if (!loaded)
@@ -466,7 +530,7 @@ auto Ending::phase_description() const -> std::string
     {
         return "41F167 role=" + std::to_string(roles_[p.role]) + (p.relationship ? " relationships" : " class/stat/text");
     }
-    return "BIN3 text=" + std::to_string(p.text);
+    return std::string(events_.dr_rules ? "DR ending text=" : "BIN3 text=") + std::to_string(p.text);
 }
 
 auto Ending::tick(unsigned milliseconds) -> void
@@ -519,6 +583,14 @@ auto Ending::advance() -> void
     }
 }
 
+auto Ending::skip_movie() -> bool
+{
+    if (!movie_) { return false; }
+    ++page_;
+    enter();
+    return true;
+}
+
 auto Ending::try_draw() const -> s2ne::Result<std::vector<uint8_t>>
 {
     auto image = background_;
@@ -541,6 +613,13 @@ auto Ending::try_draw() const -> s2ne::Result<std::vector<uint8_t>>
     size_t records = 4, variants = records + count * 6;
     if (phase.role < 0 && !phase.summary)
     {
+        if (events_.dr_rules)
+        {
+            const auto bytes = string(dword(text_, records + phase.text * 6));
+            auto drawn = font_.try_draw_original_wrapped(image, bytes, phase.text == 9 ? 100 : 37, 50, 175, 20, 25, 20);
+            if (!drawn) { return Result<std::vector<uint8_t>>::failure(drawn.error()); }
+            return Result<std::vector<uint8_t>>::success(std::move(image));
+        }
         image = phase.text < 2 ? intro_ : background_;
         auto text = paragraph(image, string(dword(text_, records + phase.text * 6)), phase.text < 2 ? 25 : 60, phase.text == 1 ? 120 : 50, 590);
         if (!text) { return s2ne::Result<std::vector<uint8_t>>::failure(text.error()); }
@@ -548,8 +627,6 @@ auto Ending::try_draw() const -> s2ne::Result<std::vector<uint8_t>>
     }
     if (phase.summary)
     {
-        auto text = paragraph(image, font_.text_bytes(258), 70, 50, 300);
-        if (!text) { return s2ne::Result<std::vector<uint8_t>>::failure(text.error()); }
         if (!events_.ending_statistics)
         {
             return s2ne::Result<std::vector<uint8_t>>::failure(make_error("Native ending campaign statistics unavailable"));
@@ -563,6 +640,26 @@ auto Ending::try_draw() const -> s2ne::Result<std::vector<uint8_t>>
                 });
             total += it->ending_kills;
         }
+        if (events_.dr_rules)
+        {
+            const auto& statistics = *events_.ending_statistics;
+            const std::array values{ statistics[0], statistics[1], int(total) };
+            const std::array labels{ "總共進行關數", "難度", "殺敵總數" };
+            for (size_t i = 0; i < labels.size(); ++i)
+            {
+                const int y = 50 + int(i) * 28;
+                std::vector<uint8_t> label;
+                if (!utf8_to_big5(labels[i], label)) { return Result<std::vector<uint8_t>>::failure(make_error("Invalid DR ending statistic label")); }
+                auto caption = font_.try_draw_original_large(image, label, 70, y, 175);
+                if (!caption) { return Result<std::vector<uint8_t>>::failure(caption.error()); }
+                const auto number = std::to_string(values[i]);
+                auto drawn = font_.try_draw_original_large(image, { number.begin(), number.end() }, 400, y, 175);
+                if (!drawn) { return Result<std::vector<uint8_t>>::failure(drawn.error()); }
+            }
+            return Result<std::vector<uint8_t>>::success(std::move(image));
+        }
+        auto text = paragraph(image, font_.text_bytes(258), 70, 50, 300);
+        if (!text) { return s2ne::Result<std::vector<uint8_t>>::failure(text.error()); }
         const std::array<int, 6> y{ 50, 78, 106, 130, 158, 186 };
         for (size_t i = 0; i < 6; ++i)
         {
@@ -600,11 +697,12 @@ auto Ending::try_draw() const -> s2ne::Result<std::vector<uint8_t>>
             text.insert(text.end(), n.begin(), n.end());
             return font_.try_draw_original_large(image, text, 367, y, 175);
         };
-        if (!unit.ending_combat_value)
+        if (!unit.ending_combat_value && !events_.dr_rules)
         {
             return s2ne::Result<std::vector<uint8_t>>::failure(make_error("Native ending cached combat statistic unavailable"));
         }
-        auto combat = number(28, *unit.ending_combat_value, 102);
+        const int combat_value = unit.ending_combat_value.value_or(unit.hp);
+        auto combat = number(28, combat_value, 102);
         if (!combat) { return s2ne::Result<std::vector<uint8_t>>::failure(combat.error()); }
         auto kills = number(256, int(unit.ending_kills), 132);
         if (!kills) { return s2ne::Result<std::vector<uint8_t>>::failure(kills.error()); }
@@ -624,6 +722,14 @@ auto Ending::try_draw() const -> s2ne::Result<std::vector<uint8_t>>
         }
         if (unit.portrait)
         {
+            auto portraits = texture_resources.group_available("portraits");
+            if (!portraits) { return Result<std::vector<uint8_t>>::failure(portraits.error()); }
+            if (portraits.value())
+            {
+                auto drawn = texture_resources.draw_group(image, "portraits", 2 * (unit.portrait - 1), 53, 76, {}, nullptr);
+                if (!drawn) { return Result<std::vector<uint8_t>>::failure(drawn.error()); }
+                return Result<std::vector<uint8_t>>::success(std::move(image));
+            }
             size_t g = dword(pal_, 824) - 58, p = g + dword(cel_, g + 2 + (unit.portrait * 2 - 2) * 8);
             unsigned type = cel_.at(p++), w = word(cel_, p) + 1, h = word(cel_, p + 2) + 1;
             p += 4;

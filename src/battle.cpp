@@ -1677,7 +1677,6 @@ auto Battle::select_unit(std::vector<Events::Unit>& units, size_t index, unsigne
     }
     selected_ = int(index);
     selected_context_ = context_flags;
-    before_move_ = units[index];
     moved_ = acted_ = false;
     command_ = 0;
     state_ = State::command;
@@ -1688,6 +1687,8 @@ auto Battle::select_unit(std::vector<Events::Unit>& units, size_t index, unsigne
         units[index].animation_action = 1;
         units[index].movement_frame = 0;
     }
+    // 撤销移动后仍在指令菜单，快照须保留选中动作。
+    before_move_ = units[index];
     build_routes(units);
     prepare_commands(units);
     message_ = "Original command bar: available commands only";

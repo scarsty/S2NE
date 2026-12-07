@@ -102,7 +102,7 @@ for ($i = 0; $i -lt $classCount; $i++) {
     }
     $normalized = [int[]]::new(37)
     [Array]::Copy($kinds, $p, $normalized, 0, 16)
-    $normalized[17] = $kinds[$p + 16]
+    $normalized[17] = $kinds[$p + 17]
     if ($normalized[17] -lt 1 -or $normalized[17] -gt $categoryCount) { throw "Invalid DR class category: $($i + 1)" }
     $normalized[18] = $kinds[$p + 17]
     [Array]::Copy($kinds, $p + 19, $normalized, 19, 3)

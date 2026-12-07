@@ -9,6 +9,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from dr_stage_json import export_stages
 import struct
 
 
@@ -31,6 +32,27 @@ def table(records):
         directory.extend(struct.pack("<II", 2 + len(records) * 8 + len(payload), len(record)))
         payload.extend(record)
     return directory + payload
+
+
+def fix_first_map_mage_hat(group):
+    start, size = struct.unpack_from('<II', group, 2)
+    if start + size > len(group) or size < 28:
+        raise ValueError('Truncated DR first map')
+    width, height = struct.unpack_from('<HH', group, start)
+    objects, markers = struct.unpack_from('<HH', group, start + 12)
+    offset = start + 28 + width * height * 10 + objects * 10
+    if (width, height) != (20, 40) or offset + markers * 6 > start + size:
+        raise ValueError('Unexpected DR first-map layout')
+    records = [struct.unpack_from('<HHH', group, offset + i * 6) for i in range(markers)]
+    source, destination = (4, 14, 3), (4, 18, 3)
+    if records.count(source) != 1 or any(record[:2] == destination[:2] for record in records):
+        raise ValueError('Unexpected DR first-map Mage Hat marker or occupied destination')
+    records[records.index(source)] = destination
+    records.sort(key=lambda record: record[1])
+    updated = bytearray(group)
+    for i, record in enumerate(records):
+        struct.pack_into('<HHH', updated, offset + i * 6, *record)
+    return updated
 
 
 def text(value):
@@ -121,8 +143,15 @@ def stage_record(stage, class_base=0):
         record[53:55] = source[50:52]
         for i, item in enumerate(unit["runtime_equipment"]):
             put(record, 63 + i * 2, item, 2)
-        # Skill bits are preserved for inspection, not asserted semantically equal.
         record[79:101] = source[72:94]
+        # DR divine magic is group 5, while NE divine magic is group 0.
+        # This is not NE group 5 (dazzling magic).
+        initial_divine_caster = (unit.get("source_id", unit["id"]) == 18
+                                 or (unit["behavior"] in (2, 3, 8, 9, 10)
+                                     and unit.get("appearance_source_id") in (19, 46)))
+        if initial_divine_caster and number(source, 82, 2) == 7:
+            learned = sonia_learned(source)
+            record[79:101] = struct.pack("<11H", *learned)
         units.extend(record)
     name, brief = text(stage["name"]), text(stage["briefing"])
     victory, defeat = text(stage["objectives"]["victory"]), text(stage["objectives"]["defeat"])
@@ -161,8 +190,26 @@ def item_record(entry):
 
 def class_record(entry):
     record = bytearray(entry["ne_record"])
+    # Equipment categories are independent of the movement category at source +16.
+    record[17] = entry["source_record"][17]
+    if record[18] == 9 and entry["source_record"][18] == 6:
+        # DR eagle classes fly; NE movement type 9 is aquatic.
+        record[18] = 6
     record[35:37] = bytes(entry["source_record"][26:28])
+    # DR +27 is the high ability byte, not NE's combat-value multiplier.
+    record[33] = 10
     return record
+
+
+def sonia_learned(source):
+    learned = list(struct.unpack_from("<11H", source, 72))
+    divine = learned[5]
+    if divine & ~7:
+        raise ValueError("Uncertified Sonia divine spell beyond her initial three spells")
+    learned[5] = 0
+    # Recovery -> Healing; Holy Light -> Holy Word; Blessing -> Blessing.
+    learned[0] |= ((divine & 1) | ((divine & 2) << 5) | (divine & 4))
+    return learned
 
 
 def item_help(source, baseline, item_base):
@@ -205,7 +252,33 @@ def stage_rewards(source, ident, item_base):
         rewards.append({"type": kind, "values": values})
     if cursor != end:
         raise ValueError(f"Invalid DR reward extent: {ident}")
+    loot = stage_loot(source, ident, item_base)
+    if loot:
+        rewards.append({"type": 5, "values": [item for item in loot for _ in range(4)]})
     return rewards
+
+
+def stage_loot(source, ident, item_base):
+    palette = (source / "SUPER2.PAL").read_bytes()
+    binary = (source / "SUPER2.BIN").read_bytes()
+    directory = 774 + (number(palette, 768, 2) - 56 + 3) * 8
+    base = number(palette, directory) - 14
+    size = number(palette, directory + 4) - 14
+    data = binary[base:base + size]
+    if not 1 <= ident <= number(data, 0, 2):
+        raise ValueError("Invalid DR loot stage")
+    header = 2 + (ident - 1) * 15
+    offset, length = number(data, header), number(data, header + 4, 2)
+    if offset + length > len(data):
+        raise ValueError("Invalid DR bigmap extent")
+    count = data[header + 11]
+    cursor = data.index(0, offset, offset + length) + 1
+    if count > 20 or cursor + count * 2 > offset + length:
+        raise ValueError("Invalid DR loot directory")
+    items = [number(data, cursor + i * 2, 2) for i in range(count)]
+    # DR 603FE/6054C loads one fixed item per map marker, not four choices.
+    # 274FF rejects out-of-range source items (stage 11 contains 273).
+    return [item + item_base if 1 <= item <= 255 else 0 for item in items]
 
 
 def bundle(palette, source, spans, fnv, kind=2, secondary=None):
@@ -377,6 +450,112 @@ def flag_event(kind, condition, flag, operands=(), lines=None):
     return {"type": kind, "condition": condition, "branch_flag": flag, "completion_flag": 0,
             "raw_operands": {f"offset_{5 + i * 2}": value for i, value in enumerate(operands)},
             "lines": lines or []}
+
+
+def world_resources(source, item_base, images):
+    palette = (source / "SUPER2.PAL").read_bytes()
+    cels = number(palette, 768, 2) - 56
+    bins = number(palette, 770, 2) - 11
+
+    def entry(filename, index, bias):
+        data = (source / filename).read_bytes()
+        at = 774 + index * 8
+        offset, size = number(palette, at) - bias, number(palette, at + 4) - bias
+        if offset < 0 or size < 0 or offset + size > len(data):
+            raise ValueError("Invalid DR world resource extent")
+        return data[offset:offset + size]
+
+    original = entry("SUPER2.BIN", cels + 3, 14)
+    count = number(original, 0, 2)
+    payload = 2 + count * 15
+    if payload > len(original):
+        raise ValueError("Truncated DR towns")
+    towns = bytearray(struct.pack("<H", count) + bytes(count * 14))
+    for i in range(count):
+        record = original[2 + i * 15:2 + (i + 1) * 15]
+        pointer = number(record, 0)
+        if pointer < payload or pointer >= len(original):
+            raise ValueError("Invalid DR town name pointer")
+        target = len(towns)
+        towns[2 + i * 14:2 + (i + 1) * 14] = record[:14]
+        put(towns, 2 + i * 14, target)
+        cursor = original.index(0, pointer) + 1
+        towns.extend(original[pointer:cursor])
+        for category in range(3):
+            offers = []
+            for _ in range(record[11 + category]):
+                ident = number(original, cursor, 2)
+                cursor += 2
+                # Original item lookup rejects invalid IDs (including town 11's 273).
+                if 1 <= ident <= 255:
+                    offers.append(ident + item_base)
+            towns[2 + i * 14 + 11 + category] = len(offers)
+            towns.extend(struct.pack(f"<{len(offers)}H", *offers))
+        for _ in range(2):
+            if i >= 100:
+                towns.append(0)
+                continue
+            end = original.index(0, cursor) + 1
+            towns.extend(original[cursor:end])
+            cursor = end
+
+    group = entry("SUPER2.DAT", cels + bins + 25, 33)
+    def sprite(index):
+        at = 2 + index * 8
+        offset, size = struct.unpack_from("<II", group, at)
+        if offset + size > len(group):
+            raise ValueError("Invalid DR world sprite extent")
+        return group[offset:offset + size]
+
+    width, height, indices = images.decode(sprite(0), palette, typed=True, return_indices=True,
+                                          raw_zero_transparent=False)
+    if width < 640 or height < 480:
+        raise ValueError("DR world image is smaller than the briefing viewport")
+    pcx = bytearray(128)
+    pcx[:4] = bytes((10, 5, 1, 8))
+    struct.pack_into("<HH", pcx, 8, width - 1, height - 1)
+    pcx[65] = 1
+    struct.pack_into("<H", pcx, 66, width)
+    for ink in indices:
+        if ink >= 192:
+            pcx.append(193)
+        pcx.append(ink)
+    pcx.append(12)
+    pcx.extend(min(255, value * 255 // 63) for value in palette[:768])
+    # 7088B loads graphics 1..5,10,11 into DF20C..DF224; 749DD uses the final two markers.
+    icons = [sprite(i) for i in (1, 2, 3, 4, 9, 10)]
+    markers = bytearray(struct.pack("<H", len(icons)) + bytes(len(icons) * 8))
+    for i, icon in enumerate(icons):
+        struct.pack_into("<II", markers, 2 + i * 8, len(markers), len(icon))
+        markers.extend(icon)
+    _, _, rgba = images.decode(sprite(0), palette, typed=True, raw_zero_transparent=False)
+    return towns, bytes(pcx), bytes(markers), images.png(width, height, rgba)
+
+
+def merge_world_markers(original, markers, source_palette, target_palette, images):
+    colors = [tuple(target_palette[i * 3:i * 3 + 3]) for i in range(256)]
+    mapping = [0] + [min(range(1, 256), key=lambda j: sum(
+        (source_palette[i * 3 + c] - colors[j][c]) ** 2 for c in range(3))) for i in range(1, 256)]
+    entries = []
+    for i in range(6):
+        group = original if i < 4 else markers
+        offset, size = struct.unpack_from('<II', group, 2 + i * 8)
+        sprite = group[offset:offset + size]
+        if i >= 4:
+            w, h, indices = images.decode(sprite, source_palette, typed=True, return_indices=True)
+            converted = bytearray(struct.pack('<BHH', 0, w - 1, h - 1))
+            for y in range(h):
+                for x in range(0, w, 127):
+                    row = indices[y * w + x:y * w + min(x + 127, w)]
+                    converted.append(128 | len(row))
+                    converted.extend(mapping[ink] for ink in row)
+            sprite = bytes(converted)
+        entries.append(sprite)
+    result = bytearray(struct.pack('<H', 6) + bytes(48))
+    for i, sprite in enumerate(entries):
+        struct.pack_into('<II', result, 2 + i * 8, len(result), len(sprite))
+        result.extend(sprite)
+    return bytes(result)
 
 
 def export_briefing_backgrounds(source, output, stages, images):
@@ -607,6 +786,22 @@ def convert(ne, exported, output, source=None, ffmpeg=None):
     opening_dat[41] = b"S2NESL01" + struct.pack("<7H", 3, 21, 500, 22, 500, 23, 0)
     palette = bytearray((ne / "SUPERSP.PAL").read_bytes())
     binary = bytearray((ne / "SUPERSP.BIN").read_bytes())
+    image_spec = importlib.util.spec_from_file_location("resource_images", Path(__file__).with_name("export-resource-images.py"))
+    images = importlib.util.module_from_spec(image_spec)
+    image_spec.loader.exec_module(images)
+    towns, world, markers, world_png = world_resources(source, number((ne / "ITEMSP.BIN").read_bytes(), 0, 2), images)
+    put(palette, 872, len(binary) + 14)
+    put(palette, 876, len(towns) + 14)
+    binary.extend(towns)
+    opening_dat[11] = world
+    native_dat = unpack_primary((ne / "SUPERSP.DAT").read_bytes())
+    marker_at = 808 + sum(number(palette, 768 + i * 4, 2) - bias for i, bias in enumerate((56, 11))) * 8 + 6 * 8
+    marker_offset, marker_size = number(palette, marker_at) - 14, number(palette, marker_at + 4) - 14
+    world_at = marker_at + 4 * 8
+    world_offset, world_size = number(palette, world_at) - 18, number(palette, world_at + 4) - 18
+    overlay_palette = bytes(value >> 2 for value in native_dat[world_offset:world_offset + world_size][-768:])
+    opening_dat[7] = merge_world_markers(native_dat[marker_offset:marker_offset + marker_size], markers,
+                                         (source / "SUPER2.PAL").read_bytes(), overlay_palette, images)
     start = number(palette, 848) - 11
     length = number(palette, 852) - 11
     stages = bytearray(binary[start:start + length])
@@ -747,6 +942,7 @@ def convert(ne, exported, output, source=None, ffmpeg=None):
         if offset + size > len(map_prg):
             raise ValueError("Truncated exported PRG group")
         groups.append(map_prg[offset:offset + size])
+    groups[5] = fix_first_map_mage_hat(groups[5])
     sequence = groups[0]
     total = number(sequence, 0, 2)
     groups[0] = (struct.pack("<H", total - class_base)
@@ -834,12 +1030,11 @@ def convert(ne, exported, output, source=None, ffmpeg=None):
                         str(music_output / f"SUPERSP_A{track:02}.mp3")], check=True)
     report["music"] = {"tracks": 14, "source": "CD/Track02.ogg..Track15.ogg",
                        "mapping": "DR CD id + first audio track; NE primary A02..A15"}
-    inventory_output = output / "inventory"
-    inventory_output.mkdir()
-    for ident, converted_stage in converted_stages.items():
-        (inventory_output / f"stage-{ident}.json").write_text(json.dumps([unit["runtime_inventory"] for unit in converted_stage["units"]]) + "\n", encoding="utf-8")
     for name, content in outputs.items():
         (output / name).write_bytes(content)
+    inventories = {ident: [unit["runtime_inventory"] for unit in stage["units"]]
+                   for ident, stage in converted_stages.items()}
+    export_stages(output, sorted(converted_stages), inventories)
     (output / "SCRIPT_EFFECTS.BIN").write_bytes(script_visuals(source))
     portrait_output = output / "texture" / "portraits"
     portrait_output.mkdir(parents=True)
@@ -848,12 +1043,19 @@ def convert(ne, exported, output, source=None, ffmpeg=None):
     image_spec = importlib.util.spec_from_file_location("resource_images", Path(__file__).with_name("export-resource-images.py"))
     images = importlib.util.module_from_spec(image_spec)
     image_spec.loader.exec_module(images)
+    world_output = output / "texture" / "worldmap"
+    world_output.mkdir(parents=True, exist_ok=True)
+    (world_output / "11.png").write_bytes(world_png)
     export_briefing_backgrounds(source, output, converted_stages, images)
     picture_output = output / "texture" / "ending"
     picture_output.mkdir()
     for ident in (21, 22, 23, *range(26, 30), 34, 35, 38, 39):
         width, height, rgba = images.decode_pcx(opening_dat[ident], palette, True)
         (picture_output / f"{ident}.png").write_bytes(images.png(width, height, rgba))
+    ending_spec = importlib.util.spec_from_file_location("dr_endings", Path(__file__).with_name("export-dr-endings.py"))
+    endings = importlib.util.module_from_spec(ending_spec)
+    ending_spec.loader.exec_module(endings)
+    endings.export(source, output)
     (output / "conversion-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     (output / "content.json").write_text(json.dumps({"script_statistics": read_script_statistics(source), "victory_script_statistic_increment": struct.unpack_from("<b", read_script_configuration(source), 0x59)[0], "entry_stage": 103, "protagonist_id": 1, "fresh_stages": [1], "available_stages": sorted(converted_stages), "name": "DR", "scope": "partial campaign playtest"}) + "\n", encoding="utf-8")
     if growth:

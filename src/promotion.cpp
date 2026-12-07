@@ -60,6 +60,8 @@ auto Promotion::create(const std::filesystem::path& root) -> s2ne::Result<Promot
     unsigned growth = pal.number(904, 4);
     result.branches_ = kinds.number(0, 4);
     result.count_ = kinds.number(4);
+    nlohmann::json cross_promotions = nlohmann::json::array();
+    nlohmann::json imported_promotions = nlohmann::json::array();
     if (std::filesystem::exists(root / "content.json"))
     {
         std::ifstream input(root / "content.json");
@@ -67,6 +69,8 @@ auto Promotion::create(const std::filesystem::path& root) -> s2ne::Result<Promot
         if (!content.is_object()) { return s2ne::Result<Promotion>::failure(make_error("Invalid content manifest")); }
         if (content.contains("name") && !content["name"].is_string()) { return s2ne::Result<Promotion>::failure(make_error("Invalid content manifest name")); }
         result.dr_class_tree_ = content.value("name", std::string{}) == "DR";
+        if (result.dr_class_tree_ && content.contains("cross_class_promotions")) { cross_promotions = content.at("cross_class_promotions"); }
+        if (result.dr_class_tree_ && content.contains("imported_ne_promotions")) { imported_promotions = content.at("imported_ne_promotions"); }
     }
     result.records_ = kinds.number(18, 4);
     if (!pal)
@@ -95,6 +99,28 @@ auto Promotion::create(const std::filesystem::path& root) -> s2ne::Result<Promot
             if (!target) { break; }
             if (target > result.count_) { return s2ne::Result<Promotion>::failure(make_error("Invalid promotion target")); }
             result.promotion_targets_[i].push_back(target);
+        }
+    }
+    for (const auto& [pairs, bidirectional] : { std::pair{ &cross_promotions, true }, std::pair{ &imported_promotions, false } })
+    {
+        if (!pairs->is_array()) { return s2ne::Result<Promotion>::failure(make_error("Invalid DR additional promotion table")); }
+        for (const auto& pair : *pairs)
+        {
+            if (!pair.is_array() || pair.size() != 2 || !pair[0].is_number_unsigned() || !pair[1].is_number_unsigned()
+                || pair[0].get<uint64_t>() == 0 || pair[0].get<uint64_t>() > result.count_
+                || (pair[0].get<uint64_t>() <= 162) != bidirectional || pair[1].get<uint64_t>() <= 162
+                || pair[1].get<uint64_t>() > result.count_)
+            {
+                return s2ne::Result<Promotion>::failure(make_error("Invalid DR additional promotion pair"));
+            }
+            const auto from = pair[0].get<unsigned>(), to = pair[1].get<unsigned>();
+            auto add = [&](unsigned source, unsigned target)
+            {
+                auto& targets = result.promotion_targets_[source - 1];
+                if (std::find(targets.begin(), targets.end(), target) == targets.end()) { targets.push_back(target); }
+            };
+            add(from, to);
+            if (bidirectional) { add(to, from); }
         }
     }
     result.pal_.mutable_at(0) = result.pal_.mutable_at(1) = result.pal_.mutable_at(2) = 0;
@@ -311,6 +337,27 @@ auto Promotion::innate_ability(unsigned kind) const -> unsigned
     return 1u << ((index - 1) & 31);
 }
 
+auto Promotion::personal_base(const Events::Unit& unit) const -> unsigned
+{
+    if (dr_class_tree_ && unit.id == 5) { return 232; }
+    if (count_ == 136 && protagonist_class_tree)
+    {
+        if (unit.id == 11) { return 81; }
+        if (unit.id == 1) { return 87; }
+    }
+    return 0;
+}
+
+auto Promotion::public_class(unsigned kind) const -> bool
+{
+    if (dr_class_tree_)
+    {
+        // DR 公共职业、移植的 NE 公共职业，以及旧档中的 DR 公共职业编号。
+        return (kind >= 1 && kind <= 67) || (kind >= 163 && kind <= 231) || (kind >= 253 && kind <= 319);
+    }
+    return kind >= 1 && kind <= 69;
+}
+
 auto Promotion::eligible(Events::Unit& unit, unsigned runtime_threshold, int game_mode) const -> bool
 {
     record(unit.appearance);
@@ -319,7 +366,8 @@ auto Promotion::eligible(Events::Unit& unit, unsigned runtime_threshold, int gam
     {
         return false;
     }
-    if (!promotion_targets_.at(unit.appearance - 1).empty())
+    const unsigned base = personal_base(unit);
+    if (!promotion_targets_.at(unit.appearance - 1).empty() || (base && public_class(unit.appearance) && target_allowed(unit, base)))
     {
         return true;
     }
@@ -352,16 +400,10 @@ auto Promotion::candidates(const Events::Unit& unit) const -> std::vector<Candid
             result.push_back(candidate(kind));
         }
     }
-    const bool dr_bai = dr_class_tree_ && unit.id == 5;
-    const bool ne_protagonist = count_ == 136 && (unit.id == 11 || unit.id == 1);
-    if (protagonist_class_tree && (ne_protagonist || dr_bai))
+    if (const unsigned base = personal_base(unit))
     {
-        unsigned base = 232, first = 163;
-        if (!dr_bai)
-        {
-            base = unit.id == 11 ? 81u : 87u;
-            first = unit.id == 11 ? 1u : 36u;
-        }
+        unsigned first = 163;
+        if (!dr_class_tree_) { first = unit.id == 11 ? 1u : 36u; }
         const bool exclusive_highest = unit.appearance >= base + 3 && unit.appearance <= base + 5;
         const bool ordinary_highest = candidate(unit.appearance).tier == 5 && unit.appearance >= first && unit.appearance < first + 35;
         if (exclusive_highest || ordinary_highest)
@@ -376,13 +418,13 @@ auto Promotion::candidates(const Events::Unit& unit) const -> std::vector<Candid
                     result.push_back(candidate(kind));
                 }
             }
-            if (target_allowed(unit, base) && std::none_of(result.begin(), result.end(), [base](const auto& c)
-                    {
-                        return c.kind == base;
-                    }))
-            {
-                result.push_back(candidate(base));
-            }
+        }
+        if ((public_class(unit.appearance) || exclusive_highest) && target_allowed(unit, base) && std::none_of(result.begin(), result.end(), [base](const auto& c)
+                {
+                    return c.kind == base;
+                }))
+        {
+            result.push_back(candidate(base));
         }
     }
     return result;

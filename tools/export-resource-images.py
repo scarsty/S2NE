@@ -339,13 +339,47 @@ def export(root, output, portraits_only=False):
     print(f"Exported {len(manifest['images'])} PNGs to {output}")
 
 
+def export_class_standing(root, output):
+    palette = (root / 'SUPERSP.PAL').read_bytes()
+    prg = native_prg(root, palette)
+    index = number(palette, 1320, 4) - 10
+    frames = number(palette, 1328, 4) - 11
+    count = number(prg, index)
+    if not count or count != number((root / 'KINDSP.BIN').read_bytes(), 4):
+        raise ValueError('Appearance count does not match class table')
+    output.mkdir(parents=True, exist_ok=False)
+    for i in range(count):
+        start = number(prg, index + 2 + i * 8 + 2)
+        sequence = index + 2 + count * 8 + i * 200
+        # Action 0, direction 1: first southeast-facing standing frame.
+        end = min(sequence + 200, len(prg))
+        facing = prg.index(0, sequence, end) + 1
+        if facing >= end or not prg[facing]:
+            raise ValueError(f'Missing southeast standing frame for class {i + 1}')
+        frame = start + prg[facing] - 1
+        if frame >= number(prg, frames):
+            raise ValueError(f'Invalid frame index for class {i + 1}')
+        entry = frames + 2 + frame * 7
+        offset = frames + number(prg, entry, 4)
+        length = number(prg, entry + 4)
+        if offset + length > len(prg):
+            raise ValueError(f'Truncated frame for class {i + 1}')
+        (output / f'{i + 1}.png').write_bytes(png(*decode(prg[offset:offset + length], palette, unit=True)))
+    print(f'Exported {count} class standing sprites to {output}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--portraits-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--portraits-only", action="store_true")
+    mode.add_argument("--class-standing-only", action="store_true")
     args = parser.parse_args()
-    export(args.root.resolve(), args.output.resolve(), args.portraits_only)
+    if args.class_standing_only:
+        export_class_standing(args.root.resolve(), args.output.resolve())
+    else:
+        export(args.root.resolve(), args.output.resolve(), args.portraits_only)
 
 
 if __name__ == "__main__":

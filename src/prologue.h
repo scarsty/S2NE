@@ -300,7 +300,7 @@ private:
     std::optional<Phase> scripted_battle_return_;
     Phase campaign_choice_return_{ Phase::battle };
     bool story_stage() const;
-    void dispatch_story(bool starting_battle_script = false);
+    void dispatch_story(std::optional<size_t> battle_event = std::nullopt);
     int selection_ = 0;
     std::optional<Confirmation> choice_confirmation_;
     std::vector<uint8_t> briefing_page_;
@@ -383,6 +383,7 @@ public:
     void set_skill_effect_audio(std::function<void(unsigned)> play);
     void set_ending_effect_audio(AniAudio::Play play, AniAudio::Stop stop);
     bool ending_done() const;
+    bool skip_ending_movie();
     size_t ending_page() const;
     size_t ending_pages() const;
     std::string ending_description() const;

@@ -24,6 +24,16 @@ if (Test-Path -LiteralPath $contentRoot -PathType Container) {
         $path = Join-Path $contentRoot $name
         if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing or empty DR resource: $path" }
     }
+    $endingFiles = @('roles.json', 'story.bin', '121.png') + @(11..15 | ForEach-Object { "movie-$_.flc" })
+    foreach ($name in $endingFiles) {
+        $path = Join-Path $contentRoot "texture\ending\$name"
+        if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing or empty DR ending resource: $path" }
+    }
+    $manifest = Get-Content -LiteralPath (Join-Path $contentRoot 'content.json') -Raw | ConvertFrom-Json
+    foreach ($id in $manifest.available_stages) {
+        $path = Join-Path $contentRoot "stages\stage-$id.json"
+        if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing or empty DR stage JSON: $path" }
+    }
     $contentFiles = @(Get-ChildItem -LiteralPath $contentRoot -File -Recurse | Where-Object {
         $relative = $_.FullName.Substring($contentRoot.Length + 1).Replace('\', '/')
         $relative -notmatch '^(?i:SAVE)/' -and $relative -notin @('conversion-report.json', 'growth-source.json', 'SUPERSP.CFG')

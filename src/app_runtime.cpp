@@ -4306,10 +4306,11 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                     if ((event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) || (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN))
                     {
                         auto page = prologue->ending_page();
-                        prologue->advance();
+                        const bool skip = (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) || (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT);
+                        if (!skip || !prologue->skip_ending_movie()) { prologue->advance(); }
                         if (page != prologue->ending_page())
                         {
-                            std::print("Native ending normal input completed phase={}/{}\n", page + 1, prologue->ending_pages());
+                            std::print("Native ending input completed phase={}/{}\n", page + 1, prologue->ending_pages());
                         }
                         showPrologue();
                     }

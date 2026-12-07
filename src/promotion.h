@@ -58,6 +58,8 @@ private:
     size_t branches_{}, records_{}, growth_{};
     unsigned count_{};
     bool dr_class_tree_{};
+    unsigned personal_base(const Events::Unit& unit) const;
+    bool public_class(unsigned kind) const;
     std::vector<std::vector<unsigned>> promotion_targets_;
     Events::Unit unit_;
     std::vector<Candidate> choices_;
