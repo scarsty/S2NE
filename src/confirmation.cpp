@@ -23,6 +23,8 @@ auto Confirmation::result() const -> std::optional<bool> { return result_; }
 
 auto Confirmation::selection() const -> int { return selection_; }
 
+auto Confirmation::cursor_position() const -> std::pair<int, int> { return { x_ + 184 + 31 * selection_, y_ + 20 }; }
+
 auto Confirmation::mouse(float x, float y, bool left_click) -> void
 {
     if (y < y_ + 4 || y > y_ + 32)

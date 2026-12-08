@@ -3,6 +3,7 @@
 #include "palette.h"
 #include "sprite.h"
 #include <optional>
+#include <utility>
 namespace s2ne
 {
 class Confirmation
@@ -19,6 +20,7 @@ public:
     void cancel();
     std::optional<bool> result() const;
     int selection() const;
+    std::pair<int, int> cursor_position() const;
     void mouse(float x, float y, bool left_click);
     s2ne::Result<bool> try_draw(std::vector<uint8_t>& image, const Menu& font) const;
     void draw(std::vector<uint8_t>& image, const Menu& font) const;

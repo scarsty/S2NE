@@ -264,6 +264,7 @@ public:
 
 private:
     bool moved_ = false, acted_ = false, cancel_after_movement_ = false;
+    bool command_entry_pending_ = false;
     int inspected_movement_unit_ = -1;
     HitChanceInput physical_hit_preview_input(const Events& resources, const Events::Unit& actor, const Events::Unit& defender, const Events::ActionRecord& action) const;
     Events::Unit before_move_{};
@@ -384,6 +385,7 @@ public:
     int command_slot(const std::vector<Events::Unit>& units, int command) const;
     int command_from_slot(const std::vector<Events::Unit>& units, int slot) const;
     int command_count(const std::vector<Events::Unit>& units) const;
+    bool take_finish_prompt_on_command_entry(const std::vector<Events::Unit>& units);
     void prepare_commands(const std::vector<Events::Unit>& units);
     const std::vector<int>& route_costs() const;
     const std::vector<Point>& path() const;
@@ -511,6 +513,7 @@ public:
     void set_mask_surfaces(bool enabled);
     Point pick_surface(float x, float y, int cx, int cy) const;
     Point command_origin(const std::vector<Events::Unit>& units, int cx, int cy) const;
+    std::optional<Point> command_cursor(const std::vector<Events::Unit>& units, int cx, int cy, bool opening) const;
     // 477DE4 rejects hostile occupants; 477E50 only clears the landing marker
     // for allied occupants. Friendly roles block destinations, not transit.
     bool player_route_passable(const std::vector<Events::Unit>& units, const Events::Unit& actor, Point p) const;

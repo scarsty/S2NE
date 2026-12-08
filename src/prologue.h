@@ -572,6 +572,7 @@ public:
     void show_objectives();
     bool drawing_original_mouse() const;
     Battle::Point battle_command_origin() const;
+    std::optional<Battle::Point> battle_cursor(bool opening) const;
     void start_auto_battle();
     void end_battle_turn();
     bool hostile_banner() const;

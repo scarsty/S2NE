@@ -620,6 +620,44 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             prologueRedraw = true;
             paletteOnlyRedraw = false;
         };
+#ifndef __ANDROID__
+        struct BattleCursorPage
+        {
+            const s2ne::Prologue* prologue;
+            s2ne::Battle::State state;
+            int unit;
+            bool operator==(const BattleCursorPage&) const = default;
+        };
+        std::optional<BattleCursorPage> battleCursorPage;
+        bool battleCursorKeyboard = false;
+        bool battleCursorTouch = false;
+        auto updateBattleCursor = [&]() -> std::optional<s2ne::Battle::Point>
+        {
+            if (stdio || options.headlessSpeed || battleCursorTouch || !prologue || !prologue->in_battle() || prologue->computer_actions() || prologue->dialogue_scrolling()
+                || !prologue->original_save_boundary_ready() || !prologue->campaign_blocker().empty() || !pickupNotices.empty()
+                || battleMenu || battleReports || promotionMenu || skillMenu || battleItems || itemMenu || saveMenu || overwriteConfirmation
+                || deployment || innMenu || churchMenu || shopMenu || spiritSightImage || !itemLearningNotices.empty())
+            {
+                battleCursorPage.reset();
+                return std::nullopt;
+            }
+            if (!settingsState.battle_cursor_snap)
+            {
+                battleCursorPage.reset();
+                return std::nullopt;
+            }
+            if (prologue->battle().take_finish_prompt_on_command_entry(prologue->events.units))
+            {
+                prologue->battle_confirm();
+                showPrologue();
+            }
+            const BattleCursorPage page{ prologue.get(), prologue->battle_state(), prologue->battle_selected() };
+            const bool opening = battleCursorPage != page;
+            battleCursorPage = page;
+            if ((!opening && !battleCursorKeyboard) || SDL_GetKeyboardFocus() != window || SDL_GetMouseFocus() != window) { return std::nullopt; }
+            return prologue->battle_cursor(opening);
+        };
+#endif
         auto renderPrologue = [&]
         {
             bool wideMap = false;
@@ -4197,6 +4235,13 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             };
             while (nextEvent())
             {
+#ifndef __ANDROID__
+                if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+                {
+                    battleCursorTouch = event.button.which == SDL_TOUCH_MOUSEID;
+                    battleCursorKeyboard = false;
+                }
+#endif
                 presentationDirty = true;
                 if (prologue && prologue->in_battle() && prologue->battle().movement_inspection_active()
                     && (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || (event.type == SDL_EVENT_KEY_DOWN && (event.key.key == SDLK_ESCAPE || event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE))))
@@ -5519,6 +5564,9 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                             if (prologue->in_battle() && (prologue->battle_state() == s2ne::Battle::State::command || prologue->battle_state() == s2ne::Battle::State::attack_menu || prologue->battle_state() == s2ne::Battle::State::item_menu || prologue->battle_state() == s2ne::Battle::State::finish_confirm))
                             {
                                 prologue->battle_cycle(-1);
+#ifndef __ANDROID__
+                                battleCursorKeyboard = true;
+#endif
                             }
                             else
                             {
@@ -5529,6 +5577,9 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                             if (prologue->in_battle() && (prologue->battle_state() == s2ne::Battle::State::command || prologue->battle_state() == s2ne::Battle::State::attack_menu || prologue->battle_state() == s2ne::Battle::State::item_menu || prologue->battle_state() == s2ne::Battle::State::finish_confirm))
                             {
                                 prologue->battle_cycle(1);
+#ifndef __ANDROID__
+                                battleCursorKeyboard = true;
+#endif
                             }
                             else
                             {
@@ -6186,6 +6237,11 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 prologue->clear_battle_requested_command();
                 openSelectedDetail(inspected);
             }
+#ifndef __ANDROID__
+            const auto battleCursor = updateBattleCursor();
+            battleCursorKeyboard = false;
+            if (battleCursor) { showPrologue(); }
+#endif
             if (prologue && prologueRedraw)
             {
                 renderPrologue();
@@ -6226,6 +6282,20 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                     s2ne::fatal(SDL_GetError());
                 }
                 presentationDirty = false;
+#ifndef __ANDROID__
+                if (battleCursor)
+                {
+                    float x{}, y{};
+                    if (!s2ne::legacy_coordinates_to_window(renderer, float(battleCursor->x), float(battleCursor->y), &x, &y))
+                    {
+                        s2ne::report_error(s2ne::make_error(SDL_GetError()));
+                    }
+                    else
+                    {
+                        SDL_WarpMouseInWindow(window, x, y);
+                    }
+                }
+#endif
             }
             if (stdioScreenshotPending && stdioPending)
             {

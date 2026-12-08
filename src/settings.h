@@ -25,6 +25,7 @@ public:
         bool protagonist_class_tree = false;
         bool highlight_secrets = false, gameplay_assist = false;
         bool prevent_friendly_fire = true;
+        bool battle_cursor_snap = true;
         int screen_width = 768, screen_height = 480;
     };
     inline static bool highlight_secrets = false, gameplay_assist = false;

@@ -1678,6 +1678,7 @@ auto Battle::select_unit(std::vector<Events::Unit>& units, size_t index, unsigne
     selected_ = int(index);
     selected_context_ = context_flags;
     moved_ = acted_ = false;
+    command_entry_pending_ = true;
     command_ = 0;
     state_ = State::command;
     // 439A0E -> 447E59 enters action 1 before the command/movement loop.
@@ -1961,6 +1962,15 @@ auto Battle::command_count(const std::vector<Events::Unit>& units) const -> int
         }
     }
     return count;
+}
+
+auto Battle::take_finish_prompt_on_command_entry(const std::vector<Events::Unit>& units) -> bool
+{
+    const bool entering = std::exchange(command_entry_pending_, false);
+    // 439D60: 首次显示时，首个可用指令是 A4h（人物资料）则转至结束询问。
+    if (!entering || state_ != State::command || command_from_slot(units, 0) != 3) { return false; }
+    command_ = 5;
+    return true;
 }
 
 auto Battle::prepare_commands(const std::vector<Events::Unit>& units) -> void
@@ -2630,6 +2640,7 @@ auto Battle::cancel() -> void
         return;
     }
     path_.clear();
+    command_entry_pending_ = false;
     target_ = -1;
     if (state_ == State::movement || state_ == State::attack_menu || state_ == State::attack_target || state_ == State::item_menu)
     {
@@ -2659,6 +2670,7 @@ auto Battle::cancel(std::vector<Events::Unit>& units) -> void
         clear_script_markers();
         units.at(selected_) = before_move_;
         moved_ = false;
+        command_entry_pending_ = false;
         build_routes(units);
         prepare_commands(units);
         message_ = "Movement undone";
@@ -2827,6 +2839,45 @@ auto Battle::command_origin(const std::vector<Events::Unit>& units, int cx, int 
         y -= int(context.sprite_height) + 72;
     }
     return { std::clamp(c.x - count * 16, 8, 639 - count * 32), y };
+}
+
+auto Battle::command_cursor(const std::vector<Events::Unit>& units, int cx, int cy, bool opening) const -> std::optional<Point>
+{
+    if (selected_ < 0 || size_t(selected_) >= units.size()) { return std::nullopt; }
+    int slot = 0;
+    if (state_ == State::command)
+    {
+        const int count = command_count(units);
+        if (!count) { return std::nullopt; }
+        // 43ADC0 对不足三项的主指令条采用宽度系数 14h。
+        if (opening && count < 3)
+        {
+            const auto origin = command_origin(units, cx, cy);
+            return Point{ origin.x + 16 + 20 * count, origin.y + 20 };
+        }
+        if (!opening) { slot = std::max(0, command_slot(units, command_)); }
+    }
+    else if (state_ == State::attack_menu)
+    {
+        if (!attack_count(units)) { return std::nullopt; }
+        if (!opening)
+        {
+            for (int i = 0; i < attack_index_; ++i)
+            {
+                if (attack_command_available(units, i)) { ++slot; }
+            }
+        }
+    }
+    else if (state_ == State::item_menu)
+    {
+        if (!opening) { slot = item_choice_; }
+    }
+    else
+    {
+        return std::nullopt;
+    }
+    const auto origin = command_origin(units, cx, cy);
+    return Point{ origin.x + 16 + 32 * slot, origin.y + 20 };
 }
 
 auto Battle::player_route_passable(const std::vector<Events::Unit>& units, const Events::Unit& actor, Point p) const -> bool
@@ -4040,6 +4091,7 @@ auto Battle::resume_scripted_action(Battle& parent) -> void
     requested_command_ = parent.requested_command_;
     requested_detail_unit_ = parent.requested_detail_unit_;
     moved_ = parent.moved_;
+    command_entry_pending_ = parent.command_entry_pending_;
     acted_ = parent.acted_;
     cancel_after_movement_ = parent.cancel_after_movement_;
     inspected_movement_unit_ = parent.inspected_movement_unit_;
@@ -6279,6 +6331,7 @@ auto Battle::click(std::vector<Events::Unit>& units, Point p) -> bool
             movement_elapsed_ = 0;
         }
         moved_ = true;
+        command_entry_pending_ = true;
         state_ = State::command;
         path_.clear();
         message_ = "Moved; choose attack or finish, or cancel to undo";

@@ -6591,6 +6591,16 @@ auto Prologue::drawing_original_mouse() const -> bool { return in_battle() && ba
 
 auto Prologue::battle_command_origin() const -> Battle::Point { return battle_->command_origin(events.units, map_.camera_x, map_.camera_y); }
 
+auto Prologue::battle_cursor(bool opening) const -> std::optional<Battle::Point>
+{
+    if (battle_->state() == Battle::State::finish_confirm && finish_confirmation_)
+    {
+        const auto [x, y] = finish_confirmation_->cursor_position();
+        return Battle::Point{ x, y };
+    }
+    return battle_->command_cursor(events.units, map_.camera_x, map_.camera_y, opening);
+}
+
 auto Prologue::start_auto_battle() -> void
 {
     if (in_battle() && !growth_active() && !battle_->animating_movement() && !battle_->combat_feedback_active())
