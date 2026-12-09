@@ -20,7 +20,9 @@ Android Studio 工程位于 [s2ne-androidstudio](s2ne-androidstudio/README.md)�
 
 项目仍在开发中，不代表原版全部功能已经实现。实现状态、未完成项与原函数／实现／测试／历史证据统一见 [PROGRESS](PROGRESS.md#current-status)；[分项验证导航](PROGRESS.md#validation)区分正常输入、受控专项与未验证边界。
 
-战斗滑鼠自动定位可在系统设置的「擴展設定」中切换，默认开启；配置键为 `BATTLE_CURSOR_SNAP=1`（`0` 关闭）。桌面战斗的人物指令条、攻击／道具子指令条和结束行动确认使用此选项；关闭可保持移动后手动选择指令。不对 Android、触控合成鼠标事件或 `--stdio` 注入自动定位。原版入口和范围见[汇编记录](analysis/battle-menu-evidence.txt)。
+战斗滑鼠自动定位可在系统设置的「擴展設定」中切换，默认开启；配置键为 `BATTLE_CURSOR_SNAP=1`（`0` 关闭）。适用于桌面战斗的人物指令条、攻击／道具子指令条、普通攻击目标、结束行动确认、右键战斗菜单及其自动战斗／退出确认。普通攻击可用 Tab 或方向键轮选目标，吸附只落在点得到当前目标的格面位置。关闭可保持移动后手动选择指令。不对 Android、触控合成鼠标事件或 `--stdio` 注入自动定位，也不改变窗口关闭时的系统对话框。右键菜单原版入口见[汇编记录](analysis/battle-menu-evidence.txt)；攻击目标入口见 `43B788 → 42C50A → 438B8F`。
+
+第三路线通过 `route.interbattle_town_id` 为经营入口、商店进货列表和旅馆老板传闻选择同一城镇；存档仍保留关卡号。原版路线仍直接使用原城镇 ID。
 
 Windows 汇编 `438B8F → 47A1E0` 设置指针位置；`43AA52` 在人物指令条和子指令条打开时定位，`43B3E1` 在键盘切换时定位。选人或移动后，`439D60` 仅在首个可用图标是人物资料 `A4h` 时转到结束询问；不能简化成「附近没有敌军」。`4535A1` 将指针放到面板的 `(x + 184, y + 20)` 确定位置。取消不会再次触发自动询问。此项未接管右键打开的战场系统菜单、技能列表或其他模态页。
 
@@ -216,7 +218,9 @@ CMake 兼容构建也默认不向资源根目录发布；仅显式配置 `-DS2NE
 
 原生 Release 构建完成后仅同步一份 `S2NE.exe` 到资源根目录，使用 `SkipUnchangedFiles`，不打包、不复制运行库；Debug 构建绝不执行此同步。完整运行库发布仍由用户显式使用 `/p:PublishGameRuntime=true` 或资源根目录 `publish-release.bat` 完成，避免把 Debug 程序错误放入游戏目录。完整打包还包括外部 `texture.zip`、`chinese.ttf` 和 `cc` 词典；`texture1`只用于生成该 ZIP，不作为运行时标准目录。
 
-发布由用户手动执行资源根目录 `publish-release.bat`：复制JSON后直接调用7z命令行打包并执行`7z t`校验，不调用PowerShell、不构建程序。文件名使用系统日期后缀，结束直接退出，不暂停或另开终端，失败返回非零码。后续日常修改仅构建验证，不主动发布。工具维护清单见[tools/README](tools/README.md)。
+每次更新游戏程序后，须完成原生 Windows x64 Release 构建，并确认资源根目录的 `S2NE.exe` 与 Release 输出一致。只更新 EXE，不重打发布包，也不改动存档或其他资源。
+
+完整发布包由用户手动执行资源根目录 `publish-release.bat`：复制JSON后直接调用7z命令行打包并执行`7z t`校验，不调用PowerShell、不构建程序。文件名使用系统日期后缀，结束直接退出，不暂停或另开终端，失败返回非零码。工具维护清单见[tools/README](tools/README.md)。
 
 ### JSONL实操接口
 

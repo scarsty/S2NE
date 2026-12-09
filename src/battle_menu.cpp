@@ -173,6 +173,18 @@ auto BattleMenu::settings_state() const -> const Settings::State& { return setti
 
 auto BattleMenu::confirmation_id() const -> unsigned { return confirmation_id_; }
 
+auto BattleMenu::cursor_position() const -> std::optional<std::pair<int, int>>
+{
+    switch (page_)
+    {
+    case Page::root: return std::pair{ 320, top_ + 161 + 31 * selected_ };
+    case Page::overview:
+    case Page::system: return std::pair{ 320, submenu_top() + 99 + 31 * selected_ };
+    case Page::confirmation: return confirmation_->cursor_position();
+    default: return std::nullopt;
+    }
+}
+
 auto BattleMenu::saves_present(bool present) -> void { context_.saves_present = present; }
 
 auto BattleMenu::try_complete_operation(int code) -> s2ne::Result<bool>

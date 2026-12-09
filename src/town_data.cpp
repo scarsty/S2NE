@@ -3,6 +3,24 @@
 
 namespace s2ne
 {
+auto try_interbattle_town(const std::filesystem::path& root, unsigned stage) -> Result<unsigned>
+{
+    if (stage < 201) { return Result<unsigned>::success(stage); }
+    const auto path = root / "json" / ("stage-" + std::to_string(stage) + ".json");
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { return Result<unsigned>::failure(make_error("Cannot open third-route interbattle JSON: " + path_utf8(path))); }
+    const auto source = nlohmann::json::parse(input, nullptr, false);
+    if (!source.is_object()) { return Result<unsigned>::failure(make_error("Invalid third-route interbattle JSON: " + path_utf8(path))); }
+    if (!source.contains("route") || !source.at("route").is_object()
+        || !source.at("route").contains("interbattle_town_id")
+        || !source.at("route").at("interbattle_town_id").is_number_unsigned()
+        || source.at("route").at("interbattle_town_id").get<uint64_t>() > std::numeric_limits<unsigned>::max())
+    {
+        return Result<unsigned>::failure(make_error("Missing or invalid route.interbattle_town_id: " + path_utf8(path)));
+    }
+    return Result<unsigned>::success(source.at("route").at("interbattle_town_id").get<unsigned>());
+}
+
 auto try_load_towns_json(const std::filesystem::path& root) -> Result<std::vector<uint8_t>>
 {
     const auto path = root / "json" / "towns.json";

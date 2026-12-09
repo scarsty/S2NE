@@ -92,6 +92,7 @@ public:
     std::optional<int> return_code() const;
     const Settings::State& settings_state() const;
     unsigned confirmation_id() const;
+    std::optional<std::pair<int, int>> cursor_position() const;
     void saves_present(bool present);
     // Host return values are original callee results, not booleans except inspect_characters.
     s2ne::Result<bool> try_complete_operation(int code = 0);

@@ -1850,6 +1850,32 @@ auto Battle::command_index() const -> int { return command_; }
 
 auto Battle::target() const -> int { return target_; }
 
+auto Battle::attack_target_cursor(const std::vector<Events::Unit>& units, int cx, int cy) const -> std::optional<Point>
+{
+    if (state_ != State::attack_target || target_ < 0 || size_t(target_) >= units.size()) { return std::nullopt; }
+    const Point cell{ units[target_].x, units[target_].y };
+    if (attack_target_at(units, cell) != target_) { return std::nullopt; }
+    const auto center = screen_center(cell, cx, cy);
+    const auto hits_target = [&](Point p)
+    {
+        return p.x >= 0 && p.x < 640 && p.y >= 0 && p.y < 480
+            && pick_surface(float(p.x), float(p.y), cx, cy) == cell;
+    };
+    // 43B788：目标格地表原点 + (32, 4)。只吸附到仍能命中该格的可见位置。
+    const Point original{ center.x, center.y - 12 };
+    if (hits_target(original)) { return original; }
+    if (hits_target(center)) { return center; }
+    for (int dy = -24; dy <= 24; dy += 4)
+    {
+        for (int dx = -28; dx <= 28; dx += 4)
+        {
+            const Point point{ center.x + dx, center.y + dy };
+            if (hits_target(point)) { return point; }
+        }
+    }
+    return std::nullopt;
+}
+
 auto Battle::select_attack_target(const std::vector<Events::Unit>& units, size_t index) -> bool
 {
     if (state_ != State::attack_target || selected_ < 0 || index >= units.size() || !can_attack(units, size_t(selected_), index, attack_index_))
@@ -4123,6 +4149,38 @@ auto Battle::begin_scripted_action(std::vector<Events::Unit>& units, size_t acto
     return true;
 }
 
+auto Battle::orient_ai_after_action(std::vector<Events::Unit>& units, size_t index) const -> void
+{
+    auto& actor = units.at(index);
+    const Point origin{ actor.x, actor.y };
+    if (actor.hp <= 0 || (actor.status_flags & 0xA0) != 0x80 || !valid(origin)) { return; }
+
+    const bool hostile = actor.hostile();
+    const auto active = [&](const Events::Unit& unit)
+    {
+        return unit.present(turn_) && (unit.status_flags & 0xA0) == 0x80 && valid({ unit.x, unit.y });
+    };
+    std::vector<Events::Unit> observers;
+    for (const auto& unit : units)
+    {
+        if (unit.hostile() == hostile && (&unit == &actor || active(unit))) { observers.push_back(unit); }
+    }
+
+    int nearest = std::numeric_limits<int>::max();
+    for (const auto& enemy : units)
+    {
+        const Point position{ enemy.x, enemy.y };
+        if (enemy.hostile() == hostile || position == origin || !active(enemy)) { continue; }
+        const int distance = original_distance(origin, position);
+        if (distance < nearest && target_visible(enemy, observers, 0))
+        {
+            nearest = distance;
+            actor.direction = facing(origin, position, actor.direction);
+            if (distance == 1) { break; }
+        }
+    }
+}
+
 auto Battle::idle_pose(Events::Unit& unit) -> void
 {
     unit.animation_action = 0;
@@ -4269,6 +4327,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
         {
             actor.retreat_role14 = 0;
         }
+        if (present) { orient_ai_after_action(units, size_t(hostile_actor_)); }
         idle_pose(actor);
         actor.action_state = 2;
         actor.status34 |= 0x80;

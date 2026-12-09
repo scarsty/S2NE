@@ -375,6 +375,7 @@ public:
     State state() const;
     int command_index() const;
     int target() const;
+    std::optional<Point> attack_target_cursor(const std::vector<Events::Unit>& units, int cx, int cy) const;
     bool select_attack_target(const std::vector<Events::Unit>& units, size_t index);
     // This is the six-bit portion of dword_50049C consumed by sub_43AE24.
     // It deliberately exposes availability rather than inventing labels: the
@@ -604,6 +605,7 @@ public:
 private:
     void begin_controller_actions(bool hostile);
     void activate_dr_roles(std::vector<Events::Unit>& units, bool hostile);
+    void orient_ai_after_action(std::vector<Events::Unit>& units, size_t index) const;
     static void idle_pose(Events::Unit& unit);
 
 public:

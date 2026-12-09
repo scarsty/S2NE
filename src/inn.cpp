@@ -142,7 +142,13 @@ auto Inn::blocker() const -> const std::string& { return blocker_; }
 
 auto Inn::town_rumor(const Save::State& state, unsigned branch) const -> std::vector<uint8_t>
 {
-    unsigned town = unsigned(state.globals_4f7cd0.at(24)) | (unsigned(state.globals_4f7cd0.at(25)) << 8);
+    const auto resolved = try_interbattle_town(root_, word(state.globals_4f7cd0, 24));
+    if (!resolved)
+    {
+        report_error(resolved.error());
+        return {};
+    }
+    const unsigned town = resolved.value();
     if (!town || town > word(towns_, 0))
     {
         return {};

@@ -52,7 +52,9 @@ auto ShopMenu::recipient_down() -> void
 auto ShopMenu::try_offers(const Save::State& state) const -> s2ne::Result<std::vector<unsigned>>
 {
     // 411288 indexes town4F7CE8, not the battle stage4F7CD8.
-    unsigned town = unsigned(state.globals_4f7cd0[24]) | (unsigned(state.globals_4f7cd0[25]) << 8);
+    const auto resolved = try_interbattle_town(root_, word(state.globals_4f7cd0, 24));
+    if (!resolved) { return s2ne::Result<std::vector<unsigned>>::failure(resolved.error()); }
+    const unsigned town = resolved.value();
     if (!town || town > word(towns_, 0) || option_ < 1 || option_ > 3)
     {
         return s2ne::Result<std::vector<unsigned>>::success({});
@@ -361,9 +363,21 @@ auto ShopMenu::select_category(unsigned index, Save::State& state) -> bool
     if (transitioning() || page_ != Page::shop || index >= 4 || insufficient_) { return false; }
     option_ = int(index + 1);
     buying_ = option_ != 4;
-    auto items = buying_ ? offers(state) : shop_.sale_items(state);
-    if (buying_ && items.empty()) { return false; }
-    items_ = std::move(items);
+    if (buying_)
+    {
+        auto items = try_offers(state);
+        if (!items)
+        {
+            report_error(items.error());
+            return false;
+        }
+        if (items.value().empty()) { return false; }
+        items_ = std::move(items).value();
+    }
+    else
+    {
+        items_ = shop_.sale_items(state);
+    }
     first_ = row_ = 0;
     page_ = Page::sale;
     cursor_request_ = std::pair{ 224, 356 };

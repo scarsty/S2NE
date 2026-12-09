@@ -6593,6 +6593,10 @@ auto Prologue::battle_command_origin() const -> Battle::Point { return battle_->
 
 auto Prologue::battle_cursor(bool opening) const -> std::optional<Battle::Point>
 {
+    if (battle_->state() == Battle::State::attack_target)
+    {
+        return battle_->attack_target_cursor(events.units, map_.camera_x, map_.camera_y);
+    }
     if (battle_->state() == Battle::State::finish_confirm && finish_confirmation_)
     {
         const auto [x, y] = finish_confirmation_->cursor_position();
