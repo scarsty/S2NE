@@ -231,6 +231,15 @@ private:
     std::function<std::optional<ArrivalTransaction>(const Events&, unsigned)> campaign_arrival_adapter_;
     std::function<std::optional<ArrivalTransaction>(const Events&, size_t)> campaign_scripted_roles_adapter_;
     Phase script_return_{ Phase::battle };
+    struct PrestrikePresentation
+    {
+        size_t defender;
+        unsigned direction, action;
+        std::pair<int, int> camera;
+    };
+    std::optional<PrestrikePresentation> prestrike_presentation_;
+    bool start_prestrike_dialogue(size_t attacker, size_t defender);
+    void restore_prestrike_presentation();
     std::optional<Campaign::Decision> campaign_decision_;
     std::vector<Campaign::SaveRequest> autosave_requests_;
     std::string campaign_blocker_;
@@ -391,6 +400,7 @@ public:
     bool campaign_modal() const;
     bool campaign_dialogue() const;
     bool campaign_defeated() const;
+    bool s1_preview_finished() const;
     bool defeat_finished() const;
     bool campaign_reward_report() const;
     unsigned last_reaction_target() const;

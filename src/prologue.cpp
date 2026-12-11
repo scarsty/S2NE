@@ -132,6 +132,13 @@ auto Prologue::finish_physical_death(size_t target, bool departure) -> void
 
 auto Prologue::connect_combat_progression() -> void
 {
+    if (events.s1_rules)
+    {
+        battle_->set_prestrike_dialogue([this](size_t attacker, size_t defender)
+            {
+                return start_prestrike_dialogue(attacker, defender);
+            });
+    }
     battle_->set_physical_loot_commit(physical_loot_commit_);
     battle_->set_physical_loot_finish(physical_loot_finish_);
     battle_->set_physical_growth([this](auto awards, auto finish)
@@ -1266,6 +1273,24 @@ auto Prologue::dispatch_story(std::optional<size_t> battle_event) -> void
     Events source = events;
     source.load_stage(events.stage);
     story_route_ = Campaign::completed_story_route(source, events, campaign().stage(events.stage).next);
+    if (story_route_ && events.s1_rules)
+    {
+        auto stage = campaign().stage(events.stage);
+        auto settlement = Campaign::plan(stage, { Campaign::Outcome::victory, 0 }, events.units);
+        settlement.next = campaign().selected_route(events);
+        auto staged = events;
+        if (!campaign_reward_adapter_ || !campaign_reward_adapter_(staged, settlement))
+        {
+            campaign_blocker_ = "S1 story settlement could not be committed";
+            phase_ = Phase::campaign_blocked;
+            return;
+        }
+        events = std::move(staged);
+        campaign_settled_ = true;
+        story_route_ = settlement.next;
+        phase_ = story_route_ ? Phase::story_ready : Phase::campaign_rewards;
+        return;
+    }
     if (story_route_)
     {
         phase_ = Phase::story_ready;
@@ -1712,6 +1737,39 @@ auto Prologue::prepare_briefing() -> void
     }
 }
 
+auto Prologue::start_prestrike_dialogue(size_t attacker, size_t defender) -> bool
+{
+    if ((!in_battle() && !computer_actions()) || !script_queue_.empty() || growth_active() || prestrike_presentation_) { return false; }
+    const auto& source = events.units.at(attacker);
+    auto& target = events.units.at(defender);
+    for (size_t i = 0; i < events.event_count(); ++i)
+    {
+        if (events.type(i) != Events::s1_prestrike_dialogue || unsigned(events.event_word(i, 3)) != target.id || unsigned(events.event_word(i, 5)) != source.id) { continue; }
+        if (!events.line_count(i)) { return false; }
+        prestrike_presentation_ = PrestrikePresentation{ defender, target.direction, target.animation_action, { map_.camera_x, map_.camera_y } };
+        target.direction = Battle::facing({ target.x, target.y }, { source.x, source.y }, target.direction);
+        target.animation_action = 0;
+        map_.center(target.x, target.y);
+        script_queue_.push_back(i);
+        start_campaign_script();
+        if (phase_ == Phase::campaign_dialogue) { return true; }
+        restore_prestrike_presentation();
+        return phase_ == Phase::campaign_blocked;
+    }
+    return false;
+}
+
+auto Prologue::restore_prestrike_presentation() -> void
+{
+    const auto saved = *prestrike_presentation_;
+    prestrike_presentation_.reset();
+    auto& defender = events.units.at(saved.defender);
+    defender.direction = saved.direction;
+    defender.animation_action = saved.action;
+    std::tie(map_.camera_x, map_.camera_y) = saved.camera;
+    dialogue_camera_target_.reset();
+}
+
 auto Prologue::start_campaign_script() -> bool
 {
     if (growth_active()) { return false; }
@@ -1814,6 +1872,17 @@ auto Prologue::apply_scripted_control(size_t event) -> bool
 
 auto Prologue::dispatch_original_flag_operations() -> bool
 {
+    if (events.s1_rules && events.stage == 1 && phase_ == Phase::campaign_rewards)
+    {
+        for (size_t i = 0; i < events.event_count(); ++i)
+        {
+            if (events.type(i) != Events::s1_postbattle_dialogue) { continue; }
+            const unsigned required = events.flag(i);
+            if (!(required >= 1 && required <= 20 && events.flags[required - 1] == 1)) { continue; }
+            script_queue_.push_back(i);
+            return start_campaign_script();
+        }
+    }
     for (size_t i = 0; i < events.event_count(); ++i)
     {
         unsigned type = events.type(i);
@@ -2769,6 +2838,11 @@ auto Prologue::campaign_dialogue() const -> bool { return phase_ == Phase::campa
 
 auto Prologue::campaign_defeated() const -> bool { return phase_ == Phase::campaign_defeat; }
 
+auto Prologue::s1_preview_finished() const -> bool
+{
+    return phase_ == Phase::campaign_rewards && campaign_settled_ && events.s1_preview_last_stage == events.stage;
+}
+
 auto Prologue::defeat_finished() const -> bool { return campaign_defeated() && !defeat_frames_.empty() && defeat_frame_ >= defeat_frames_.size(); }
 
 auto Prologue::campaign_reward_report() const -> bool { return phase_ == Phase::campaign_rewards; }
@@ -3124,11 +3198,14 @@ auto Prologue::resume_campaign_stage(Events restored) -> void
 Prologue::Prologue(const std::filesystem::path& root, unsigned difficulty, InitializationTag) : unit_status_(root), map_(root), root_(root), events(root, difficulty)
 {
     map_.set_viewport_extension(ui_offset_x(), ui_offset_y());
-    const auto json_path = root / "json" / "stage-140.json";
-    auto override_result = events.try_load_opening_dialogue_override(json_path);
-    if (!override_result)
+    if (!events.s1_rules)
     {
-        fatal(override_result.error());
+        const auto json_path = stage_content_file(root, "stage-140.json");
+        auto override_result = events.try_load_opening_dialogue_override(json_path);
+        if (!override_result)
+        {
+            fatal(override_result.error());
+        }
     }
 }
 
@@ -3171,6 +3248,7 @@ auto Prologue::initialize(const std::filesystem::path& root) -> Result<bool>
             return Result<bool>::failure(make_error("Merged CEL index mismatch"));
         }
     }
+    if (events.s1_rules) { return try_import_dialogue_resources(root); }
     while (event_ < events.event_count() && !events.turn_trigger(event_, 1))
     {
         ++event_;
@@ -3211,7 +3289,7 @@ auto Prologue::create_imported_preview(const std::filesystem::path& root, unsign
 {
     auto host = create(root, difficulty);
     if (!host) { return host; }
-    const auto directory = root / "json" / "dr";
+    const auto directory = legacy_dr_preview_root(root);
     auto roster = Events::create(root, difficulty);
     if (!roster) { return Result<std::unique_ptr<Prologue>>::failure(roster.error()); }
     auto stage = roster.value().try_import_stage(directory, 401);
@@ -5930,6 +6008,7 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
     {
         const int previous_actor = battle_->moving_unit();
         const bool done = battle_->tick_hostile_actions(events.units, milliseconds);
+        if (prestrike_presentation_ || phase_ == Phase::campaign_blocked) { return Result<bool>::success(true); }
         const int actor = battle_->moving_unit() >= 0 ? battle_->moving_unit() : previous_actor;
         if (actor >= 0 && !battle_->ai_skill_pending())
         {
@@ -5993,6 +6072,7 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
             done = battle_->tick_hostile_actions(events.units, milliseconds);
         }
 
+        if (prestrike_presentation_ || phase_ == Phase::campaign_blocked) { return Result<bool>::success(true); }
         const int actor = battle_->moving_unit() >= 0 ? battle_->moving_unit() : previous_actor;
         if (actor >= 0 && !battle_->ai_skill_pending())
         {
@@ -6321,6 +6401,7 @@ auto Prologue::mouse(float x, float y, bool click) -> void
         const auto clicked_cell = battle_->pick_surface(x, y, map_.camera_x, map_.camera_y);
         const bool empty_click = click && battle_->occupant(events.units, clicked_cell) < 0;
         battle_->mouse(events.units, x, y, click, map_.camera_x, map_.camera_y, context);
+        if (!in_battle()) { return; }
         if (empty_click && battle_->state() == Battle::State::command && battle_->selected() >= 0 && battle_->selected() != previous_selection)
         {
             const auto& selected = events.units.at(size_t(battle_->selected()));
@@ -6449,7 +6530,7 @@ auto Prologue::battle_confirm() -> void
         {
             sync_movement_contexts();
             battle_->activate(events.units);
-            begin_finish_confirmation();
+            if (in_battle()) { begin_finish_confirmation(); }
         }
     }
 }
@@ -6519,6 +6600,7 @@ auto Prologue::restore_battle(Events restored, unsigned turn, bool resume_story,
     story_route_ = 0;
     arrivals_turn_ = 0;
     script_queue_.clear();
+    prestrike_presentation_.reset();
     campaign_decision_.reset();
     campaign_settled_ = false;
     campaign_blocker_.clear();
@@ -6892,10 +6974,11 @@ auto Prologue::try_advance() -> Result<bool>
             ++count;
         }
         auto settlement = Campaign::plan(stage, *campaign_decision_, std::span<const Events::Unit>(events.units.data(), count));
+        const bool preview_end = events.s1_preview_last_stage == events.stage && events.s1_preview_last_stage != 0;
         settlement.next = campaign_->selected_route(events);
         auto staged = events;
         bool terminal = settlement.next == 0;
-        bool next_story = !terminal && campaign_->stage(settlement.next).mode == 3;
+        bool next_story = !terminal && (events.s1_rules || campaign_->stage(settlement.next).mode == 3);
         std::optional<Interbattle> staged_hub;
         if (!terminal && !next_story)
         {
@@ -6908,6 +6991,7 @@ auto Prologue::try_advance() -> Result<bool>
         }
         events = std::move(staged);
         campaign_settled_ = true;
+        if (preview_end) { return Result<bool>::success(true); }
         if (events.victory_media)
         {
             settled_next_stage_ = settlement.next;
@@ -7158,6 +7242,13 @@ auto Prologue::try_advance() -> Result<bool>
     if (phase_ == Phase::campaign_dialogue)
     {
         phase_ = script_return_;
+        if (prestrike_presentation_)
+        {
+            restore_prestrike_presentation();
+            const bool resumed = battle_->resume_deferred_strike(events.units);
+            if (!resumed) { return Result<bool>::failure(make_error("S1 suspended strike could not resume")); }
+            return Result<bool>::success(true);
+        }
         if (!script_queue_.empty())
         {
             auto resume = script_return_;
@@ -8130,7 +8221,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
     {
         unit_status_.try_draw_imported_portrait(image, line.imported_portrait, 10, frame_y + 29, false).value();
     }
-    else if (line.imported_portrait)
+    else if (line.imported_portrait || (events.s1_rules && line.speaker > 0))
     {
         ResourceReader portraits(dr_portraits_);
         unsigned portraitId = line.imported_portrait;
@@ -8139,9 +8230,17 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
         if (!portraitId || index >= portraits.number(0)) { fatal("Invalid imported dialogue portrait"); }
         const size_t portrait = portraits.number(2 + size_t(index) * 8, 4);
         const int width = int(portraits.number(portrait + 1)) + 1;
-        draw_original_sprite(image, dr_portraits_, dr_palette_, portrait, true, 80 - width / 2, frame_y + 29, ZeroRun::transparent).value();
+        const auto png = root_ / "texture" / "portraits" / (std::to_string(index) + ".png");
+        if (events.s1_rules && texture_resources.active() && std::filesystem::is_regular_file(png))
+        {
+            texture_resources.draw_group(image, "portraits", unsigned(index), 80 - width / 2, frame_y + 29, {}, nullptr).value();
+        }
+        else
+        {
+            draw_original_sprite(image, dr_portraits_, dr_palette_, portrait, true, 80 - width / 2, frame_y + 29, ZeroRun::transparent).value();
+        }
     }
-    else
+    else if (!events.s1_rules)
     {
         size_t portrait = sprite_offset(3, unsigned(line.speaker - 1) * 2);
         int portrait_width = int(word(cel_, portrait + 1)) + 1;

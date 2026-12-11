@@ -1,5 +1,7 @@
 #include "opening_audio.h"
 #include "path_encoding.h"
+#include "resource_result.h"
+#include <format>
 
 namespace s2ne
 {
@@ -60,33 +62,66 @@ auto OpeningAudio::music_volumes(int midi, int cd) -> Result<bool>
 
 auto OpeningAudio::music_is_midi() const -> bool { return music_midi_; }
 
-auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, ResourceDomain domain, bool force_midi) -> Result<bool>
+auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, ResourceDomain domain, bool force_midi, bool s1) -> Result<bool>
 {
     if (!id) { return stop_music(); }
     if (id > 37) { return Result<bool>::failure(make_error("Invalid original music id")); }
-    auto path = original_music_path(root, id, domain);
-    bool midi = force_midi || !path;
-    if (!mixer || !track) { return Result<bool>::failure(make_error("Music device unavailable")); }
     std::filesystem::path identity;
-    if (midi) { identity = "midisp-" + std::to_string(id); }
+    bool midi = true;
+    bool standard_midi = false;
+    if (s1)
+    {
+        auto cd = root / "MP3" / std::format("SUPERSP_A{:02}.mp3", id + 1);
+        if (!force_midi && id < 24 && std::filesystem::is_regular_file(cd))
+        {
+            identity = std::move(cd);
+            midi = false;
+        }
+        else
+        {
+            identity = root / "music" / (std::to_string(id) + ".mid");
+            standard_midi = std::filesystem::is_regular_file(identity);
+            if (!standard_midi)
+            {
+                identity.replace_extension(".xmi");
+                if (!std::filesystem::is_regular_file(identity)) { return stop_music(); }
+            }
+        }
+    }
     else
     {
-        identity = path.value();
+        auto path = original_music_path(root, id, domain);
+        midi = force_midi || !path;
+        identity = midi ? root / ("midisp-" + std::to_string(id)) : path.value();
     }
+    if (!mixer || !track) { return Result<bool>::failure(make_error("Music device unavailable")); }
     if (music_id_ == id && music_path_ == identity && MIX_TrackPlaying(track)) { return Result<bool>::success(true); }
     MIX_Audio* candidate = nullptr;
     if (midi)
     {
-        if (xmi_resources_.empty())
+        std::vector<uint8_t> midi_bytes;
+        if (s1)
         {
-            auto resources = original_xmi_resources(root);
-            if (!resources) { return Result<bool>::failure(resources.error()); }
-            xmi_resources_ = std::move(resources).value();
+            auto loaded = read_resource(identity);
+            if (!loaded) { return Result<bool>::failure(loaded.error()); }
+            if (!standard_midi) { loaded = original_xmi_midi(loaded.value()); }
+            if (!loaded) { return Result<bool>::failure(loaded.error()); }
+            midi_bytes = std::move(loaded).value();
         }
-        auto converted = original_xmi_midi(xmi_resources_[id - 1]);
-        if (!converted) { return Result<bool>::failure(converted.error()); }
-        auto bank = root / "audio" / "GeneralUser-GS.sf2";
-        if (!std::filesystem::is_regular_file(bank)) { bank = root / "S2NE" / "assets" / "audio" / "GeneralUser-GS.sf2"; }
+        else
+        {
+            if (xmi_resources_.empty())
+            {
+                auto resources = original_xmi_resources(root);
+                if (!resources) { return Result<bool>::failure(resources.error()); }
+                xmi_resources_ = std::move(resources).value();
+            }
+            auto converted = original_xmi_midi(xmi_resources_[id - 1]);
+            if (!converted) { return Result<bool>::failure(converted.error()); }
+            midi_bytes = std::move(converted).value();
+        }
+        auto bank = resolve_content_file(root, std::filesystem::path("audio") / "GeneralUser-GS.sf2");
+        if (!std::filesystem::is_regular_file(bank)) { bank = content_installation_root(root) / "S2NE" / "assets" / "audio" / "GeneralUser-GS.sf2"; }
         const char* override_bank = SDL_getenv("S2NE_SOUNDFONT");
         if (override_bank && *override_bank) { bank = std::filesystem::u8path(override_bank); }
         else if (!std::filesystem::is_regular_file(bank))
@@ -107,7 +142,7 @@ auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, Re
         }
         if (!std::filesystem::is_regular_file(bank)) { return Result<bool>::failure(make_error("GM SoundFont missing: " + path_utf8(bank))); }
         auto props = SDL_CreateProperties();
-        auto* io = SDL_IOFromConstMem(converted.value().data(), converted.value().size());
+        auto* io = SDL_IOFromConstMem(midi_bytes.data(), midi_bytes.size());
         if (!props || !io)
         {
             if (props) { SDL_DestroyProperties(props); }
@@ -123,7 +158,7 @@ auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, Re
     }
     else
     {
-        auto utf8 = path.value().u8string();
+        auto utf8 = identity.u8string();
         candidate = MIX_LoadAudio(mixer, reinterpret_cast<const char*>(utf8.c_str()), true);
     }
     if (!candidate) { return Result<bool>::failure(make_error(SDL_GetError())); }

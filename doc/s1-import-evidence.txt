@@ -1,0 +1,137 @@
+S1 DOS / SUPER.EXE — IDA 8.3 static analysis
+Input SHA-256: 8EE1B156C5CF76FD842F8D9AA52A4900E08734C28EBA73F515E21864D36D72EE
+LE image at file offset 0x2C90; addresses below are IDA linear addresses.
+STAGE.BIN SHA-256: 905C8DF70626D49C1AB955A2F9A4B6D9EAA819F2A24E3EC3514D31AECE9C4AE4
+
+Chapter records
+  56DF1 (ReadChapter): count u16, 24-byte directory at 2 + (id - 1)*24.
+  Header: absolute roster offset u32, roster byte length u32, unit count u16,
+  map id u16, music id u16, next chapter u16, side chapter u16, auxiliary
+  section count u16, absolute auxiliary section offset u32.
+  Map id is passed to 2E822 from main. The normal and side destinations are
+  independently read by 639DF and 63779. 57168 passes the music value onward.
+  Roster consists of 85-byte records; 107F4 passes each to 1118B for conversion
+  into the DOS runtime unit. 1118B also decodes packed class and level at
+  0x0E, coordinates at 0x12/0x14, and six items starting at 0x41. The original
+  assigns equipment slots by item type, so the exporter retains this list
+  without treating all six entries as an NE inventory. Types 1..6 share a
+  weapon slot, 7..11 have separate slots, and type 12 increments the side's
+  shared pool. Later equipment overwrites earlier equipment in the same slot.
+  29B51 adds attack (item +11h), defense (+15h), movement (+17h), and selected
+  effects (+19h) that grant SP, MP or tactics. 573C2 reads first/last
+  turn at offsets 0x3A/0x3B.
+  The roster is followed by six u16: chapter-name, briefing, victory-text,
+  defeat-text byte lengths, then victory and defeat word counts. Payload order
+  is name, briefing, victory text, victory words, defeat text, defeat words.
+  5E9D3 and 5EAD9 interpret loss and win codes, respectively. These operands
+  are not all interchangeable with NE operands. Defeat 1..20 checks a dead
+  named role and 21..90 compares the turn to operand minus 20; the NE candidates
+  retain role IDs and add 80 to timeout codes. Win 0 means no living enemies;
+  21 means no living enemies with source behavior 3 (225D9 selector -2;
+  NE candidate 33 with that behavior mapped to runtime role selector 1).
+  Win 3/4 test source treasure state, and lose 0 uses a source party selector;
+  the exporter does not emit partial NE conditions for those lists.
+  The auxiliary section directory is a sequence of (type u16, count u16)
+  followed by each section's signed-word payload. Original types: 1, 2, 3, 4.
+
+Dialogue
+  3CF2F reads a 4-byte count/length prefix then 16-byte event descriptors.
+  3D89E seeks to the absolute payload offset, reads its byte length, and
+  separates 22-byte line headers from the text blob. 3DF52 dereferences line
+  offset +0x12 relative to the text blob. The next word measures the string
+  including NUL (cross-checked against all payload boundaries).
+  Events: 139, types 1/2/4/5/6/7. 3CFEF fires only the first matching type-1
+  dialogue on a turn, even if the first match has no lines. Later same-turn
+  records are kept in the source JSON but marked shadowed. 3D0F7 likewise
+  takes the first victory event and sets flags 1..20 after dialogue, matching
+  NE completion flags. Type 1 sets flags before dialogue; those and the other
+  non-equivalent hooks remain unmapped.
+  15819 passes the attacking and defending units to 3D28C: source type 5
+  matches defender role at +4 and attacker role at +6, not an encounter count.
+  It stages a combat exchange around the dialogue, consumes the event and
+  returns to the caller's attack path; plain NE dialogue is not equivalent.
+  For stage 1, 5F286 invokes the victory dialogue before 5EEE2 calls 3D6F7.
+  The latter takes the first type-7 record whose positive operand at +2 has
+  flag value 1; it writes a valid +1 flag before its dialogue. This makes the
+  first-stage type-7 dialogue follow the type-2 dialogue that sets flag 10,
+  not an extra end-turn event. Stage 25 also has a separate timeout hook.
+  777 lines. Non-round-trippable Big5 is
+  preserved as an explicit byte object, as in the DR stage JSON tooling.
+
+CD and maps
+  47A3B opens a DAT entry: u16 count and one-based (u32 absolute offset,
+  u32 size) records. 328E6 loads entry 6 as three count-prefixed map attribute
+  arrays. 32BF6 uses entry 7 for 50 maps, reading a 16-byte header, 5-byte cells,
+  10-byte scenery records and 6-byte special-cell records. 3303F reads three
+  global-id to loaded-slot word arrays, each followed by its compact six-byte
+  sprite directory. The CEL sizes agree for all 2802 live directory entries.
+  Conversion inserts 12 empty backdrop-header bytes and expands each compact
+  sprite directory record to 8 bytes; cells, scenery, specials and map IDs
+  are retained. All three terrain CEL files are raw indexed images with NE's
+  width-minus-one/height-minus-one headers, so only the group directory changes.
+  56392 reads a 768-byte palette from MAP.PAL by index. The S1 attribute arrays
+  have a compatible container shape but their gameplay meanings and the map
+  palette selection are not yet converted. The standalone map preview uses
+  palette index 0 and preserves the original attribute words. Its empty
+  backdrop and terrain-name tables are not intended for campaign use. The
+  NE standalone map test composed all 50 maps, checked idle and walk slots
+  in all four directions for all 171 appearances, and rendered the first
+  map overview and the protagonist's status figure.
+
+Terrain, promotion and spells
+  57A86 reads DAT entry 3: counts 23 ground and 13 object columns, then
+  336-byte rows consisting of a nine-byte label record and 109 class triples
+  (cost, signed attack modifier, signed defense modifier). 315F2 selects a
+  ground row by decimal nibbles (0x23 -> 23), and an object row by its low
+  byte. Ground category 3 is blocked, and object category and special code
+  15 also require explicit handling; neither is a normal movement column.
+  2ACE1 reads 62 eight-byte promotion records from DAT1 directory slot 0.
+  29879 finds the first class inheritance path in slot 1 and grants the
+  predecessors' spell groups. 1118B grants the current class group and
+  copies nine spell masks from stage-unit +26h. Group sizes are seven for
+  each of groups 1..7, nine for group 8, and six for group 9. 57B6A reads
+  DAT4 as 64 28-byte spell records; 29879 uses word +0Ch as proficiency.
+  Export retains S1 identities. NE spell group/bit locations are explicit
+  compiler mappings, not copied from S1 masks.
+
+Level and battle graphics tables
+  575EB seeks to 2 + (packed_class_level - 1) * 16 in UPLEVEL.BIN.
+  1118B expands the eight signed words to HP, MP, SP, reaction, attack,
+  defense, fencing and tactics. The first six receive the signed deltas
+  at source stage-unit +16h; class byte +13h provides movement separately.
+  57EDE loads the PMAN (75 appearances) and EMAN (96 appearances) banks.
+  105C7 reads eight-byte IND records and six-byte CEL records; 119D4
+  reads 100 animation bytes per appearance from the end of the IND directory.
+  All 5033 CEL frames expand exactly to their declared area using the NE RLE
+  rules. PRG groups 1 and 2 preserve these byte streams, rebasing EMAN frame
+  indices and widening the sequence storage to 200 bytes. The NE displacement
+  byte is zero; source equivalent anchors and missing actions are not inferred.
+  1204E derives the image from class ID and bank: PMAN remaps 75 -> 61,
+  96 -> 62 and subtracts 34 for IDs >= 97; either bank falls back to image
+  44 for IDs outside the bank. Both alternatives are exported per class.
+
+Integration status
+  Exported source-stage JSON is a verified intermediate. The stage compiler
+  emits the NE layout only when explicit mappings are supplied. The diagnostic
+  assembler supplies provisional mappings for stage 1 only. Its original roster
+  was verified at first input and at turn 3 (role 3 at 8,33); it still uses an NE
+  host and disables initial spells rather than assigning unrelated IDs.
+  DOS 20188 calls the player attack routine 14D43 and on success writes 2 to
+  the actor's +27h action state before leaving command selection. 1FED3 writes
+  1 on selection, and 49939 resets +27h to zero in the unit reset routine.
+  +54h is loaded into live movement +138h there, not an NE AP grant. In
+  35CCD, 35D6F limits the absolute height difference to 10 (3 for walking
+  units), 35DCD clears the height charge when not climbing, and 35F45 deducts
+  it along with the signed terrain cost (1 for flying). The S1 runtime uses
+  its separate movement budget, with no NE carry or physical attack cost.
+  The remaining special-tile and AI routing gates are not yet all mapped.
+  Physical execution in 15819 calls 521D5, not the 530A2 estimate used by
+  51EB2. 521D5 applies 536FF to both tactics inputs before terrain weighting,
+  and applies the 12/10 hit adjustment after 5388D. The execution damage
+  path draws the divisor via 53CC9 before height normalization and 5398D;
+  the estimate formula by itself must not be used to settle a strike.
+  The runtime accepts a dedicated S1 manifest and
+  reads its compiled stage JSON from s1/stage; the intermediate exports under
+  analysis/content-imports/s1/import are not a campaign package. S1 needs its own indexed pack after
+  its dependent data is mapped; it must not impersonate DR or silently borrow
+  NE role/asset IDs. Verify the original first battle before including later stages.

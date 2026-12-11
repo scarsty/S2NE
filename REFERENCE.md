@@ -68,7 +68,7 @@ Windows 汇编 `438B8F → 47A1E0` 设置指针位置；`43AA52` 在人物指令
 - 免除隐藏转职的专有物品要求，仍须满足原职业路线、能力及等级条件，隐藏职业名以浅蓝色区分；未启用时保留原物品限制。此功能不再作为扩展设定提供，旧配置中的 `HIDDEN_CLASSES` 不生效。若实际装备了对应物品，仍按原规则消耗。已用真实职业资源验证22条物品转职分支的可选、转职与消耗行为。
 - 连续升级合并为一次起点至终点的等级及属性变化展示，实际逐级成长与随机数顺序不变；未启用时保留逐级展示。
 
-发布脚本共用 [必需资源清单](tools/runtime-resources.txt)，包含道具／装备页面必需的 `ITEMHLSP.BIN`。打包前检查源码直接引用的资源是否列入清单、输入文件是否存在且非空，打包后执行7z完整性检查并复核根目录及dr资源的必需文件和大小；排除个人SAVE，检查失败返回非零退出码。可单独运行 `tools\check-package-resources.ps1 -ResourceDirectory <资源目录> -Archive <发布包路径>` 复核发布包。
+发布脚本共用 [必需资源清单](tools/runtime-resources.txt)，包含道具／装备页面必需的 `ITEMHLSP.BIN`。打包前检查源码直接引用的资源是否列入清单、输入文件是否存在且非空，打包后执行7z完整性检查并复核 `ne/`、`dr/` 和共享资源的必需文件和大小；排除个人SAVE，检查失败返回非零退出码。可单独运行 `tools\check-package-resources.ps1 -ResourceDirectory <资源目录> -Archive <发布包路径>` 复核发布包。
 
 支持中文及其他 Unicode 安装／资源目录。文件系统操作保留原生路径，SDL文件接口、
 路径缓存及诊断统一使用UTF-8；`--stdio`的资源、存档与读档路径参数也按UTF-8解析。
@@ -220,7 +220,7 @@ CMake 兼容构建也默认不向资源根目录发布；仅显式配置 `-DS2NE
 
 每次更新游戏程序后，须完成原生 Windows x64 Release 构建，并确认资源根目录的 `S2NE.exe` 与 Release 输出一致。只更新 EXE，不重打发布包，也不改动存档或其他资源。
 
-完整发布包由用户手动执行资源根目录 `publish-release.bat`：复制JSON后直接调用7z命令行打包并执行`7z t`校验，不调用PowerShell、不构建程序。文件名使用系统日期后缀，结束直接退出，不暂停或另开终端，失败返回非零码。工具维护清单见[tools/README](tools/README.md)。
+完整发布包由用户手动执行资源根目录 `publish-release.bat`：同步 `ne/stage/` 和 `ne/towns.json`，用 PowerShell 检查资源并用 7z 打包及校验，不构建程序。文件名使用系统日期后缀，结束直接退出，不暂停或另开终端，失败返回非零码。工具维护清单见[tools/README](tools/README.md)。
 
 ### JSONL实操接口
 
@@ -304,7 +304,7 @@ python .\tools\play-stdio.py .\out\manual-session .\out\growth-check\legal\eligi
 
 剧情选择页观察包含`dialogue`原提示与`choices`全部原选项（Big5字节、零基`index`）；`{"cmd":"story_choose","index":1}`通过原选择／确认入口提交第二项，非法下标拒绝。任意剧情对白、选择及经验／习得／升级响应页均可提前打断`await_state`，返回实际部分状态和未满足的原后置条件；控制器须优先处理该响应页，不重放上一动作或继续盲等战斗反馈。`experience`模态包含`experience_award`，使用`growth_confirm`确认后进入原习得／升级／事务续接。流程脚本会在终端输出对白、选项与经验奖励；这些提示不是强制跳过动画或自动改变游戏剧情。
 
-运行资源根目录 `publish-release.bat` 可直接使用7z生成带系统日期的发布包（如 `S2NE-game-win64-2026-12-03.7z`），无需PowerShell；`S2NE\script\publish-release.bat`同样带日期后缀。解压后使用 `S2NE.exe` 启动；需要 Windows x64 及 Microsoft Visual C++ x64 运行库。包中包含dr内容目录，不含个人存档、源码或转换报告。运行时纹理包仍可使用texture.zip，不受发布包格式影响。
+运行资源根目录 `publish-release.bat` 可直接使用7z生成带系统日期的发布包（如 `S2NE-game-win64-20261203.7z`）；`S2NE\script\publish-release.bat`同样带日期后缀。解压后使用 `S2NE.exe` 启动；需要 Windows x64 及 Microsoft Visual C++ x64 运行库。包中包含 `ne/`、`dr/` 及共享字体、词典和音色库，不含个人存档、旧开发预览、初代中间资源、源码或转换报告。运行时纹理包仍可使用texture.zip，不受发布包格式影响。
 
 标题的“复仇魔神／北方密使”仅切换内容目录，随后使用“开始游戏”或“读取存档”；两套存档隔离。DR目前仍为部分战役试玩，不代表所有后续关卡和技能已完成转换。
 
@@ -330,7 +330,7 @@ DR目前转换82条标准记录，尚有21条源关卡待补。共用NE8/11指�
 
 ### 单 DAT／单 PRG 资源格式
 
-打包调用 `tools\pack-disc-resources.ps1`，从两套原 Windows 资源生成独立的 `SUPERSP.DAT` 与 `SUPERSP.PRG` 容器；包内各一个，不含 CDS、个人存档或源光盘目录。源光盘不改写、不删除；首次替换原安装根文件前保存在 `cd\archived-installed`。
+可单独运行 `tools\pack-disc-resources.ps1`，从两套原 Windows 资源生成独立的 `SUPERSP.DAT` 与 `SUPERSP.PRG` 容器；发布脚本不重建这两个容器，也不分发 CDS、个人存档或源光盘目录。源光盘不改写、不删除；首次替换原安装根文件前保存在 `cd\archived-installed`。
 
 两个容器采用相同 v3 小端格式：40 字节头（magic `S2NEPK03`、版本 uint32=3、类型 uint32=1/DAT或2/PRG、PAL长度 uint32、逻辑图像数量 uint32=2、映射数量 uint32、extent数量 uint32、载荷长度 uint64），完整原 PAL，两个32字节逻辑图像描述符（域 uint32、extent数 uint32、首extent序号 uint64、完整图像长度 uint64、FNV-1a-64 uint64），32字节PAL映射（域 uint32、ID uint32、逻辑偏移 uint64、长度 uint64、FNV-1a-64 uint64），32字节extent（逻辑偏移、长度、共享载荷偏移、FNV-1a-64，均 uint64），最后为唯一字节块池。DAT 保存82项、PRG保存18组；各自有独立索引、版本、长度和校验。校验用于检测意外损坏，不是认证机制。
 

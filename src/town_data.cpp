@@ -6,7 +6,7 @@ namespace s2ne
 auto try_interbattle_town(const std::filesystem::path& root, unsigned stage) -> Result<unsigned>
 {
     if (stage < 201) { return Result<unsigned>::success(stage); }
-    const auto path = root / "json" / ("stage-" + std::to_string(stage) + ".json");
+    const auto path = stage_content_file(root, "stage-" + std::to_string(stage) + ".json");
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<unsigned>::failure(make_error("Cannot open third-route interbattle JSON: " + path_utf8(path))); }
     const auto source = nlohmann::json::parse(input, nullptr, false);
@@ -23,7 +23,8 @@ auto try_interbattle_town(const std::filesystem::path& root, unsigned stage) -> 
 
 auto try_load_towns_json(const std::filesystem::path& root) -> Result<std::vector<uint8_t>>
 {
-    const auto path = root / "json" / "towns.json";
+    auto path = root / "towns.json";
+    if (!std::filesystem::is_regular_file(path)) { path = stage_content_file(root, "towns.json"); }
     if (!std::filesystem::exists(path))
     {
         return Result<std::vector<uint8_t>>::success({});

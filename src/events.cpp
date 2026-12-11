@@ -78,6 +78,7 @@ auto Events::victory_relationship_increment() const -> int { return int(int8_t(b
 
 auto Events::deployment_slots() const -> std::vector<DeploymentSlot>
 {
+    if (s1_rules) { return {}; }
     if (json_deployment_loaded_)
     {
         return json_deployment_slots_;
@@ -1002,7 +1003,26 @@ auto Events::create(const std::filesystem::path& root, unsigned level) -> Result
         const auto content = nlohmann::json::parse(input, nullptr, false);
         if (!content.is_object()) { return Result<Events>::failure(make_error("Invalid content manifest")); }
         if (content.contains("name") && !content["name"].is_string()) { return Result<Events>::failure(make_error("Invalid content manifest name")); }
-        result.dr_rules = content.value("name", std::string{}) == "DR";
+        const auto name = content.value("name", std::string{});
+        result.dr_rules = name == "DR";
+        result.s1_rules = name == "S1";
+        if (result.s1_rules)
+        {
+            if (!content.contains("entry_stage") || !content.at("entry_stage").is_number_unsigned()
+                || content.at("entry_stage").get<uint64_t>() < 1 || content.at("entry_stage").get<uint64_t>() > 52)
+            {
+                return Result<Events>::failure(make_error("Invalid S1 entry stage"));
+            }
+            result.stage = content.at("entry_stage").get<unsigned>();
+            if (const auto last = content.find("preview_last_stage"); last != content.end())
+            {
+                if (!last->is_number_unsigned() || last->get<uint64_t>() < result.stage || last->get<uint64_t>() > 52)
+                {
+                    return Result<Events>::failure(make_error("Invalid S1 preview end stage"));
+                }
+                result.s1_preview_last_stage = last->get<unsigned>();
+            }
+        }
         if (content.contains("npc_classes"))
         {
             const auto& mapping = content.at("npc_classes");
@@ -1054,7 +1074,7 @@ auto Events::create(const std::filesystem::path& root, unsigned level) -> Result
     {
         result.battle_config[i] = int(int8_t(result.bin_[config + 0xE8 + i]));
     }
-    result.stage = result.bin_[config + 0x100];
+    if (!result.s1_rules) { result.stage = result.bin_[config + 0x100]; }
     result.first_stage = result.bin_[config + 0xFE];
     result.alternate_stage = result.bin_[config + 0xFF];
     auto loaded = result.try_load_stage(result.stage);
@@ -1238,7 +1258,20 @@ auto Events::try_load_stage(unsigned id) -> Result<bool>
     auto candidate = *this;
     candidate.load_stage_validated(id);
     const auto inventory_path = root_ / "inventory" / ("stage-" + std::to_string(id) + ".json");
-    if (dr_rules && id != 140)
+    if (s1_rules)
+    {
+        for (const auto& unit : candidate.units)
+        {
+            if (std::ranges::any_of(unit.initial_status, [&](unsigned item)
+                    {
+                        return item > items.number(0);
+                    }))
+            {
+                return Result<bool>::failure(make_error("Invalid S1 drop item in stage " + std::to_string(id)));
+            }
+        }
+    }
+    else if (dr_rules && id != 140)
     {
         for (auto& unit : candidate.units)
         {
@@ -1247,7 +1280,7 @@ auto Events::try_load_stage(unsigned id) -> Result<bool>
             {
                 if (unit.initial_status[j] > items.number(0))
                 {
-                    return Result<bool>::failure(make_error("Invalid DR carried inventory item in stage " + std::to_string(id)));
+                    return Result<bool>::failure(make_error("Invalid converted carried inventory item in stage " + std::to_string(id)));
                 }
                 slots[j] = uint16_t(unit.initial_status[j]);
             }
@@ -2234,8 +2267,9 @@ auto Events::try_import_roster(const std::filesystem::path& path, bool runtime_i
 auto Events::try_load_stage_json(unsigned id) -> Result<bool>
 {
     const bool imported = is_fourth_stage(id);
-    auto path = root_ / "json" / ("stage-" + std::to_string(id) + ".json");
-    if (imported) { path = root_ / "json" / "dr" / ("stage-" + std::to_string(id - 400) + ".json"); }
+    if (!imported && std::filesystem::is_regular_file(root_ / "content.json")) { return Result<bool>::success(false); }
+    auto path = stage_content_file(root_, "stage-" + std::to_string(id) + ".json");
+    if (imported) { path = legacy_dr_preview_root(root_) / ("stage-" + std::to_string(id - 400) + ".json"); }
     return try_load_imported_script(path, id);
 }
 

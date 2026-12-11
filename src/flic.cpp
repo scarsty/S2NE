@@ -376,12 +376,14 @@ auto Flic::decode_next(std::vector<uint8_t>& rgba) -> Result<bool>
     ++frame;
     rgba.assign(640 * 480 * 4, 0);
     for (size_t i = 3; i < rgba.size(); i += 4) { rgba[i] = 255; }
-    for (int y = 0; y < height; ++y)
+    const int scale = double_pixels && width <= 320 && height <= 240 ? 2 : 1;
+    const int output_width = width * scale, output_height = height * scale;
+    for (int y = 0; y < output_height; ++y)
     {
-        for (int x = 0; x < width; ++x)
+        for (int x = 0; x < output_width; ++x)
         {
-            size_t dst = (size_t(y + (480 - height) / 2) * 640 + x + (640 - width) / 2) * 4;
-            unsigned color = pixels[size_t(y) * width + x];
+            size_t dst = (size_t(y + (480 - output_height) / 2) * 640 + x + (640 - output_width) / 2) * 4;
+            unsigned color = pixels[size_t(y / scale) * width + x / scale];
             for (int c = 0; c < 3; ++c)
             {
                 rgba[dst + c] = palette[color * 3 + c];

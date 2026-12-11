@@ -78,10 +78,13 @@ public final class LauncherActivity extends Activity {
 
     private void launchGame() {
         if (completed) { return; }
+        File gameDirectory = new File(GAME_DIRECTORY);
+        File neDirectory = new File(gameDirectory, "ne");
+        File resourceDirectory = neDirectory.exists() ? neDirectory : gameDirectory;
         for (String name : new String[] {"SUPERSP.PAL", "SUPERSP.BIN", "SUPERSP.CEL",
                 "SUPERSP.PRG", "SUPERSP.DAT", "KINDSP.BIN", "ITEMSP.BIN", "ITEMHLSP.BIN",
                 "chinese.ttf"}) {
-            File file = new File(GAME_DIRECTORY, name);
+            File file = new File(name.equals("chinese.ttf") ? gameDirectory : resourceDirectory, name);
             if (!file.isFile() || !file.canRead() || file.length() == 0) {
                 showError("Missing or unreadable: " + file);
                 return;

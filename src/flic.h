@@ -24,6 +24,7 @@ class Flic
 public:
     int width{}, height{};
     unsigned frames{}, delay{};
+    bool double_pixels = false;
     Flic() = default;
     static Result<Flic> create(std::vector<uint8_t> bytes);
     static Result<Flic> try_from_disc(const std::filesystem::path& root, unsigned id, Disc disc = Disc::one);

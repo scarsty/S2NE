@@ -40,6 +40,11 @@ class Events
 
 public:
     bool dr_rules{};
+    bool s1_rules{};
+    unsigned s1_preview_last_stage{};
+    static constexpr unsigned s1_postbattle_dialogue = 240;
+    static constexpr unsigned s1_prestrike_dialogue = 241;
+    static constexpr unsigned s1_shared_items_section = 256;
     struct Line
     {
         int speaker;

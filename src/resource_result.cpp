@@ -6,22 +6,59 @@
 
 namespace s2ne
 {
+auto content_installation_root(const std::filesystem::path& root) -> std::filesystem::path
+{
+    const auto path = std::filesystem::absolute(root).lexically_normal();
+    const auto name = path.filename();
+    if (name == "ne" || name == "dr" || name == "s1") { return path.parent_path(); }
+    return path;
+}
+
+auto default_content_root(const std::filesystem::path& root) -> std::filesystem::path
+{
+    const auto installation = content_installation_root(root);
+    const auto ne = installation / "ne";
+    return std::filesystem::is_regular_file(ne / "SUPERSP.PAL") ? ne : installation;
+}
+
 auto resolve_content_file(const std::filesystem::path& root, const std::filesystem::path& relative) -> std::filesystem::path
 {
     const auto local = root / relative;
     if (std::filesystem::exists(local)) { return local; }
-    const auto shared = root.parent_path() / relative;
-    return std::filesystem::exists(shared) ? shared : local;
+    const auto installation = content_installation_root(root);
+    for (const auto& base : { default_content_root(root), installation })
+    {
+        const auto candidate = base / relative;
+        if (std::filesystem::exists(candidate)) { return candidate; }
+    }
+    return local;
+}
+
+auto legacy_dr_preview_root(const std::filesystem::path& root) -> std::filesystem::path
+{
+    const auto installation = content_installation_root(root);
+    const auto archive = installation / "S2NE" / "analysis" / "content-imports" / "dr" / "legacy-preview";
+    if (std::filesystem::is_directory(archive)) { return archive; }
+    const auto legacy = installation / "dr" / "legacy-preview";
+    return std::filesystem::is_directory(legacy) ? legacy : root / "json" / "dr";
+}
+
+auto stage_content_file(const std::filesystem::path& root, const std::filesystem::path& relative) -> std::filesystem::path
+{
+    const auto canonical = root / "stage" / relative;
+    if (std::filesystem::exists(canonical)) { return canonical; }
+    for (const auto* legacy : { "stages", "json" })
+    {
+        const auto candidate = root / legacy / relative;
+        if (std::filesystem::exists(candidate)) { return candidate; }
+    }
+    return canonical;
 }
 
 auto read_resource(const std::filesystem::path& path) -> Result<std::vector<uint8_t>>
 {
     StartupTrace trace("Resource");
-    auto resolved = path;
-    if (!std::filesystem::exists(resolved) && std::filesystem::exists(resolved.parent_path().parent_path() / resolved.filename()))
-    {
-        resolved = resolved.parent_path().parent_path() / resolved.filename();
-    }
+    const auto resolved = path;
 
     if (resolved.filename() == "SUPERSP.PRG")
     {
@@ -147,7 +184,7 @@ void stage_script(Bytes& data, const Json& events)
     stage_append(data, script);
 }
 
-void apply_stage_json(Bytes& bin, size_t table, unsigned id, const Json& stage)
+void apply_stage_json(Bytes& bin, size_t table, unsigned id, const Json& stage, bool s1)
 {
     if (stage_number(stage.at("id"), 255) != id) { throw InvalidStageField{}; }
     const auto& header = stage.at("header");
@@ -178,7 +215,7 @@ void apply_stage_json(Bytes& bin, size_t table, unsigned id, const Json& stage)
     for (const auto& unit : units)
     {
         auto bytes = stage_bytes(unit.at("record"), 101);
-        const auto& inventory = stage_array(unit.at("inventory"), 4);
+        const auto& inventory = stage_array(unit.at(s1 ? "s1_drops" : "inventory"), 4);
         if (inventory.size() != 4) { throw InvalidStageField{}; }
         for (size_t slot = 0; slot < inventory.size(); ++slot)
         {
@@ -222,12 +259,12 @@ auto read_stage_resource(const std::filesystem::path& path) -> Result<Bytes>
     std::ifstream manifest_input(manifest, std::ios::binary);
     const auto content = Json::parse(manifest_input, nullptr, false);
     if (!content.is_object()) { return Result<Bytes>::failure(make_error("Invalid content manifest: " + path_utf8(manifest))); }
-    if (!content.contains("name") || content.at("name") != "DR") { return binary; }
+    if (!content.contains("name") || (content.at("name") != "DR" && content.at("name") != "S1")) { return binary; }
     auto palette = read_resource(root / "SUPERSP.PAL");
     if (!palette) { return Result<Bytes>::failure(palette.error()); }
     ResourceReader pal(palette.value()), reader(binary.value());
     const auto raw = pal.number(848, 4);
-    if (!pal || raw < 11) { return Result<Bytes>::failure(make_error("Invalid DR stage table address")); }
+    if (!pal || raw < 11) { return Result<Bytes>::failure(make_error("Invalid converted stage table address")); }
     const size_t table = raw - 11;
     const auto count = reader.number(table);
     if (!reader.extent(table + 2, size_t(count) * 30) || !reader) { return Result<Bytes>::failure(reader.error()); }
@@ -242,18 +279,18 @@ auto read_stage_resource(const std::filesystem::path& path) -> Result<Bytes>
             const auto id = stage_number(value, std::min(count, 255u), 1);
             if (id <= previous) { throw InvalidStageField{}; }
             previous = id;
-            source = root / "stages" / ("stage-" + std::to_string(id) + ".json");
+            source = stage_content_file(root, "stage-" + std::to_string(id) + ".json");
             std::ifstream input(source, std::ios::binary);
-            if (!input) { return Result<Bytes>::failure(make_error("Cannot open DR stage JSON: " + path_utf8(source))); }
-            apply_stage_json(binary.value(), table, id, Json::parse(input));
+            if (!input) { return Result<Bytes>::failure(make_error("Cannot open converted stage JSON: " + path_utf8(source))); }
+            apply_stage_json(binary.value(), table, id, Json::parse(input), content.at("name") == "S1");
             source = manifest;
         }
     } catch (const Json::exception& error)
     {
-        return Result<Bytes>::failure(make_error("Invalid DR stage JSON: " + path_utf8(source) + ": " + error.what()));
+        return Result<Bytes>::failure(make_error("Invalid converted stage JSON: " + path_utf8(source) + ": " + error.what()));
     } catch (const InvalidStageField&)
     {
-        return Result<Bytes>::failure(make_error("Invalid DR stage JSON fields: " + path_utf8(source)));
+        return Result<Bytes>::failure(make_error("Invalid converted stage JSON fields: " + path_utf8(source)));
     }
     return binary;
 }
@@ -261,8 +298,7 @@ auto read_stage_resource(const std::filesystem::path& path) -> Result<Bytes>
 
 auto read_shared_resource(const std::filesystem::path& path, ResourceDomain domain) -> Result<SharedBytes>
 {
-    auto resolved = path;
-    if (!std::filesystem::exists(resolved) && std::filesystem::exists(resolved.parent_path().parent_path() / resolved.filename())) { resolved = resolved.parent_path().parent_path() / resolved.filename(); }
+    const auto resolved = path;
     const bool prg = resolved.filename() == "SUPERSP.PRG";
     const auto identity = prg ? "domain=" + std::to_string(unsigned(domain)) + ";palette=" + path_utf8(std::filesystem::weakly_canonical(resolved.parent_path() / "SUPERSP.PAL")) : "";
     return load_shared_resource(resolved, identity, [&]() -> Result<std::vector<uint8_t>>

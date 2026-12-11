@@ -610,7 +610,7 @@ auto Initialization::try_sources(unsigned stage) const -> Result<std::vector<Sou
     }
     if (stage >= 201)
     {
-        const auto path = root_ / "json" / ("stage-" + std::to_string(stage) + ".json");
+        const auto path = stage_content_file(root_, "stage-" + std::to_string(stage) + ".json");
         std::ifstream input(path, std::ios::binary);
         const auto json = nlohmann::json::parse(input, nullptr, false);
         if (json.is_discarded() || !json.is_object() || !json.contains("units") || !json.at("units").is_array())
@@ -1137,11 +1137,28 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
     put(raw.stage_4fb478, 8, 1);
     put(raw.stage_4fb478, 12, opening_flags[40] ? 1 : 0);
     put(raw.stage_4fb478, 16, setup.display_backend);
+    raw.groups[0] = empty_group();
+    raw.groups[1] = empty_group();
     unsigned sections = bin_.at(h + 25);
     size_t p = data + sections * 4;
     for (unsigned i = 0; i < sections; ++i)
     {
         unsigned type = get(bin_, data + i * 4), count = get(bin_, data + i * 4 + 2);
+        if (expanded.s1_rules && type == Events::s1_shared_items_section)
+        {
+            if (count % 2) { return Result<Save::State>::failure(make_error("Invalid S1 shared item list")); }
+            for (unsigned j = 0; j < count; j += 2)
+            {
+                const unsigned group = get(bin_, p + j * 2), item = get(bin_, p + (j + 1) * 2);
+                if (group >= raw.groups.size() || !item || item > raw.groups[group].inventory.size())
+                {
+                    return Result<Save::State>::failure(make_error("Invalid S1 shared item"));
+                }
+                auto& quantity = raw.groups[group].inventory[item - 1];
+                if (quantity == 99) { return Result<Save::State>::failure(make_error("S1 shared item quantity exceeds capacity")); }
+                ++quantity;
+            }
+        }
         if (type == 5)
         {
             if (count % 4 || count > 80)
@@ -1153,12 +1170,10 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
             {
                 raw.words_4f6fbc[j] = bin_.at(p + j);
             }
-            break;
+            if (!expanded.s1_rules) { break; }
         }
         p += count * 2;
     }
-    raw.groups[0] = empty_group();
-    raw.groups[1] = empty_group();
     raw.victory_media.reset();
     auto mapResult = try_placement_map(root, expanded.map_id);
     if (!mapResult)
@@ -1233,6 +1248,56 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
         return Result<Save::State>::failure(described.error());
     }
     return Result<Save::State>::success(std::move(raw));
+}
+
+auto Initialization::try_transition_s1_stage(const std::filesystem::path& root, const Save::State& settled, unsigned stage, unsigned difficulty) const -> Result<Save::State>
+{
+    auto fresh = try_fresh(root, stage, difficulty, settled.flags_4f7d10, Setup{});
+    if (!fresh) { return fresh; }
+    auto staged = std::move(fresh).value();
+    std::copy_n(settled.settings_4f7cf0.begin(), 27, staged.settings_4f7cf0.begin());
+    const auto& previous = settled.groups[0];
+    auto& party = staged.groups[0];
+    if (party.inventory.size() != previous.inventory.size())
+    {
+        return Result<Save::State>::failure(make_error("S1 transition item tables do not match"));
+    }
+    std::copy_n(previous.metadata.begin(), 4, party.metadata.begin());
+    for (size_t i = 0; i < party.inventory.size(); ++i)
+    {
+        party.inventory[i] = uint8_t(std::min(99, int(party.inventory[i]) + int(previous.inventory[i])));
+    }
+    for (size_t slot = 0; slot < party.units.size(); ++slot)
+    {
+        auto& actor = party.units[slot];
+        const auto id = SaveBridge::get(actor, 2);
+        if (!id || SaveBridge::get(actor, 8)) { continue; }
+        const auto old = std::find_if(previous.units.begin(), previous.units.end(), [=](const auto& unit)
+            {
+                return SaveBridge::get(unit, 2) == id && !SaveBridge::get(unit, 8) && !(unit[0x33] & 0x30);
+            });
+        if (old == previous.units.end()) { continue; }
+        // 新关保留布阵、朝向及战斗状态，只覆盖角色长期数据。
+        std::copy_n(old->begin() + 4, 2, actor.begin() + 4);
+        std::copy_n(old->begin() + 0x1F, 4, actor.begin() + 0x1F);
+        std::copy(old->begin() + 0xB5, old->begin() + 0x119, actor.begin() + 0xB5);
+        actor[0x123] = (*old)[0x123];
+        std::copy(old->begin() + 0x13A, old->end(), actor.begin() + 0x13A);
+        for (const auto [from, to] : { std::pair{ 0xB7u, 0x124u }, { 0xB9u, 0x126u }, { 0xBBu, 0x128u }, { 0xBDu, 0x12Au }, { 0xC3u, 0x134u }, { 0xC5u, 0x136u }, { 0xC9u, 0x138u } })
+        {
+            SaveBridge::put(actor, to, SaveBridge::get(actor, from));
+        }
+        const auto movement = std::min(SaveBridge::get(actor, 0xBF), 110u);
+        SaveBridge::put(actor, 0x12C, movement);
+        SaveBridge::put(actor, 0x12E, movement);
+        if (!previous.carried_items.empty())
+        {
+            const auto& carried = previous.carried_items.at(size_t(old - previous.units.begin()));
+            if (party.carried_items.empty()) { party.carried_items.resize(party.units.size()); }
+            party.carried_items[slot] = carried;
+        }
+    }
+    return Result<Save::State>::success(std::move(staged));
 }
 
 auto Initialization::try_transition_stage(const std::filesystem::path& root, const Save::State& settled, const Events& deployed) const -> Result<Save::State>

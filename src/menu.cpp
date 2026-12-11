@@ -127,11 +127,11 @@ Menu::Menu(const std::filesystem::path& root)
 
 auto Menu::move(int delta) -> void
 {
-    selected = std::clamp(selected + delta, 0, 4);
+    selected = std::clamp(selected + delta, 0, 5);
     activated = -1;
 }
 
-auto Menu::hit(float x, float y) const -> int { return x >= 266 && x <= 386 && y >= 283 && y < 433 ? int(y - 283) / 30 : -1; }
+auto Menu::hit(float x, float y) const -> int { return x >= 266 && x <= 386 && y >= 283 && y < 463 ? int(y - 283) / 30 : -1; }
 
 auto Menu::mouse(float x, float y, bool click) -> bool
 {
@@ -149,7 +149,8 @@ auto Menu::mouse(float x, float y, bool click) -> bool
 auto Menu::activate() -> unsigned
 {
     activated = selected;
-    return targets.at(selected);
+    if (selected == 3) { return 0; }
+    return targets.at(selected > 3 ? selected - 1 : selected);
 }
 
 auto Menu::try_text_bytes(unsigned id) const -> Result<std::vector<uint8_t>>
@@ -785,13 +786,20 @@ auto Menu::title_row_text(unsigned row) const -> std::vector<uint8_t>
         if (!utf8_to_big5(label, text)) { fatal(make_error("Cannot encode content switch menu label")); }
         return text;
     }
-    return text_bytes(ids.at(row));
+    if (row == 3)
+    {
+        std::vector<uint8_t> text;
+        const auto label = s1_content ? "\xE5\xBE\xA9\xE4\xBB\x87\xE9\xAD\x94\xE7\xA5\x9E" : "\xE4\xB8\x80\xE4\xBB\xA3\xE8\x8B\xB1\xE9\x9B\x84";
+        if (!utf8_to_big5(label, text)) { fatal(make_error("Cannot encode content switch menu label")); }
+        return text;
+    }
+    return text_bytes(ids.at(row > 3 ? row - 1 : row));
 }
 
 auto Menu::draw(std::vector<uint8_t>& image) const -> void
 {
     // 40DFD6/40E057: both normal and selected rows use style1, edge3.
-    for (unsigned row = 0; row < 5; ++row)
+    for (unsigned row = 0; row < 6; ++row)
     {
         const auto text = SimpleCC::big5_to_utf8(title_row_text(row));
         const unsigned palette_index = row == static_cast<unsigned>(selected) ? 2 : 15;

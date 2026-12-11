@@ -89,6 +89,7 @@ private:
     bool teleport_pending_{};
     bool teleport_movement_{};
     std::vector<uint8_t> movement_;
+    bool s1_terrain_{};
     std::vector<Point> sealed_cells_;
     std::vector<std::pair<Point, unsigned>> script_marker_cells_;
     std::vector<unsigned> script_markers_;
@@ -174,6 +175,13 @@ private:
     std::function<Result<bool>(const std::vector<Events::Unit>&, const std::vector<PhysicalSettlement>&)> physical_loot_commit_;
     std::function<Result<bool>(size_t, size_t)> physical_death_presenter_;
     std::function<void(bool)> physical_transaction_finish_;
+    std::function<bool(size_t, size_t)> prestrike_dialogue_;
+    struct DeferredStrike
+    {
+        size_t attacker, defender;
+        int slot;
+    };
+    std::optional<DeferredStrike> deferred_strike_;
     std::function<void(std::vector<PhysicalSettlement>, std::function<void(bool)>)> physical_growth_;
     std::function<Result<bool>(bool)> physical_loot_finish_;
     std::shared_ptr<Events> hostile_resources_;
@@ -313,6 +321,7 @@ public:
         std::array<uint8_t, 3> bytes{ 1, 0, 0 };
     };
     TerrainEffect terrain_effect(const Events& resources, const Events::Unit& unit, Point p) const;
+    TerrainEffect s1_terrain_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const;
     bool target_visible(const Events::Unit& target, std::span<const Events::Unit> opposing, unsigned opposing_mode) const;
     std::vector<Point> action_cells(Point origin, Events::ActionRange range) const;
     // 408455 compares the attacker's row parity, not the defender's.
@@ -461,6 +470,8 @@ public:
     void set_physical_loot_finish(std::function<Result<bool>(bool)> callback);
     void set_physical_loot_commit(std::function<Result<bool>(const std::vector<Events::Unit>&, const std::vector<PhysicalSettlement>&)> callback);
     void set_physical_death_presenter(std::function<Result<bool>(size_t, size_t)> callback, std::function<void(bool)> finish);
+    void set_prestrike_dialogue(std::function<bool(size_t, size_t)> callback);
+    bool resume_deferred_strike(std::vector<Events::Unit>& units);
     void resume_physical_death();
     Result<bool> relocate_physical_participants(const Events& current, std::span<const Events::Unit> previous);
 
@@ -523,6 +534,9 @@ public:
     bool preview(Point p);
     int attack_menu_cost(const Events::Unit& unit) const;
     int attack_cost(const Events::Unit& unit) const;
+    int movement_budget(const Events::Unit& unit) const;
+    bool s1_attack_finished(const Events::Unit& unit) const;
+    void spend_attack(Events::Unit& unit);
     static int executable_attack_slot(const Events::ActionRecord& action);
     std::optional<Events::ActionRecord> executable_action(const std::vector<Events::Unit>& units, size_t a, size_t b, int slot = -1) const;
     bool can_attack(const std::vector<Events::Unit>& units, size_t a, size_t b, int slot = -1) const;
@@ -637,7 +651,7 @@ public:
     static void advance_physical_proficiency(Events::Unit& unit, const Events::ActionRecord& action);
     void advance_physical_exchange(std::vector<Events::Unit>& units);
     void rollback_physical_exchange(std::vector<Events::Unit>& units);
-    bool strike(std::vector<Events::Unit>& units, size_t a, size_t b, int slot = -1);
+    bool strike(std::vector<Events::Unit>& units, size_t a, size_t b, int slot = -1, bool allow_dialogue = true);
     bool click(std::vector<Events::Unit>& units, Point p);
     bool has_movement_mouse() const;
     bool draw_movement_mouse(std::vector<uint8_t>& image) const;

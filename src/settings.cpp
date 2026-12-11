@@ -22,9 +22,9 @@ Result<std::filesystem::path> config_path(const std::filesystem::path& root)
         {
             return Result<std::filesystem::path>::failure(make_error("Invalid settings content manifest"));
         }
-        if (content.value("name", std::string{}) == "DR" && std::filesystem::is_regular_file(root.parent_path() / "SUPERSP.PAL"))
+        if (default_content_root(root) != std::filesystem::absolute(root) && std::filesystem::is_regular_file(default_content_root(root) / "SUPERSP.PAL"))
         {
-            return Result<std::filesystem::path>::success(root.parent_path() / "SUPERSP.CFG");
+            return Result<std::filesystem::path>::success(default_content_root(root) / "SUPERSP.CFG");
         }
     }
     return Result<std::filesystem::path>::success(root / "SUPERSP.CFG");

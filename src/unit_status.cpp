@@ -33,8 +33,14 @@ auto UnitStatus::try_portrait(std::vector<uint8_t>& image, unsigned id, int x, i
     if (!imported_portraits_.empty())
     {
         ResourceReader reader(imported_portraits_);
-        if (!id || size_t(id) * 2 > reader.number(0)) { return Result<bool>::failure(make_error("Invalid imported status portrait ID")); }
+        if (!id) { return Result<bool>::success(false); }
+        if (size_t(id) * 2 > reader.number(0)) { return Result<bool>::failure(make_error("Invalid imported status portrait ID")); }
         const size_t offset = reader.number(2 + (size_t(id) * 2 - 1) * 8, 4);
+        const auto png = s1_png_directory_ / (std::to_string(size_t(id) * 2 - 1) + ".png");
+        if (!s1_png_directory_.empty() && texture_resources.active() && std::filesystem::is_regular_file(png))
+        {
+            return texture_resources.draw_group(image, "portraits", (id - 1) * 2 + 1, x, y, {}, nullptr);
+        }
         return draw_original_sprite(image, imported_portraits_, imported_palette_, offset, true, x, y, ZeroRun::transparent);
     }
     if (!id || size_t(id) * 2 > word(cel_, heads_))
@@ -123,6 +129,8 @@ auto UnitStatus::try_import_portraits(const std::filesystem::path& directory) ->
     }
     imported_portraits_ = SharedBytes(std::move(portraits).value());
     imported_palette_ = SharedBytes(std::move(palette).value());
+    const auto pngs = directory / "texture" / "portraits";
+    if (std::filesystem::is_directory(pngs)) { s1_png_directory_ = pngs; }
     cached_input_.clear();
     cached_output_.clear();
     return Result<bool>::success(true);

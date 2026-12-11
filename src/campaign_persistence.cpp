@@ -163,7 +163,8 @@ auto CampaignPersistence::try_settle(Events events, const Campaign::Settlement& 
     {
         return Result<RewardState>::failure(make_error("Victory script statistics baseline unavailable"));
     }
-    for (size_t i = 0; i < group.units.size(); ++i)
+    const bool story_only = events.s1_rules && source.mode == 3;
+    for (size_t i = 0; !story_only && i < group.units.size(); ++i)
     {
         auto& u = events.units.at(i);
         if (!Campaign::living(u))
@@ -208,7 +209,7 @@ auto CampaignPersistence::try_settle(Events events, const Campaign::Settlement& 
         events.script_route = int32_t(plan.next);
         put(raw.globals_4f7cd0, 16, plan.next, 4);
     }
-    if (plan.next && campaign.stage(plan.next).mode != 3)
+    if (plan.next && !events.s1_rules && campaign.stage(plan.next).mode != 3)
     {
         put(raw.globals_4f7cd0, 4, 1, 4);
         raw.event_states.clear();

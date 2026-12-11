@@ -117,7 +117,7 @@ Campaign::Campaign(const std::filesystem::path& root)
 
 auto Campaign::try_fourth_campaign_entry(const std::filesystem::path& root) -> Result<unsigned>
 {
-    const auto path = root / "json" / "dr" / "manifest.json";
+    const auto path = legacy_dr_preview_root(root) / "manifest.json";
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<unsigned>::failure(make_error("Cannot open fourth-campaign manifest: " + path_utf8(path))); }
     auto manifest = nlohmann::json::parse(input, nullptr, false);
@@ -206,11 +206,11 @@ auto Campaign::try_imported_stage(const std::filesystem::path& path, unsigned id
 
 auto Campaign::try_stage(unsigned id) const -> Result<Stage>
 {
-    if (is_fourth_stage(id)) { return try_imported_stage(root_ / "json" / "dr" / ("stage-" + std::to_string(id - 400) + ".json"), id); }
+    if (is_fourth_stage(id)) { return try_imported_stage(legacy_dr_preview_root(root_) / ("stage-" + std::to_string(id - 400) + ".json"), id); }
     if (id > 400) { return Result<Stage>::failure(make_error("Invalid campaign stage ID")); }
     if (id >= 201)
     {
-        const auto json_path = root_ / "json" / ("stage-" + std::to_string(id) + ".json");
+        const auto json_path = stage_content_file(root_, "stage-" + std::to_string(id) + ".json");
         if (!std::filesystem::exists(json_path))
         {
             return Result<Stage>::failure(make_error("Missing third-route stage JSON: " + path_utf8(json_path)));
@@ -293,8 +293,8 @@ auto Campaign::try_stage(unsigned id) const -> Result<Stage>
     stage.id = id;
     stage.next = bin.number(h + 12, 1);
     stage.mode = bin.number(h + 21, 1);
-    const auto json_path = root_ / "json" / ("stage-" + std::to_string(id) + ".json");
-    if (std::filesystem::exists(json_path))
+    const auto json_path = stage_content_file(root_, "stage-" + std::to_string(id) + ".json");
+    if (!std::filesystem::is_regular_file(root_ / "content.json") && std::filesystem::exists(json_path))
     {
         std::ifstream input(json_path, std::ios::binary);
         if (!input)
@@ -577,6 +577,7 @@ auto Campaign::completed_story_route(const Events& source, const Events& complet
 
 auto Campaign::selected_route(const Events& completed) const -> unsigned
 {
+    if (completed.s1_preview_last_stage && completed.stage == completed.s1_preview_last_stage) { return 0; }
     if (is_custom_stage(completed.stage) && (!completed.script_route || *completed.script_route < 201)) { return stage(completed.stage).next; }
     // 420DC3写入4F7CE0后，后续旗标可能已被消耗；优先使用事务保存的路由。
     if (completed.script_route && *completed.script_route > 0) { return unsigned(*completed.script_route); }

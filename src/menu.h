@@ -27,6 +27,7 @@ class Menu
 public:
     bool small_font = false;
     bool alternate_content = false;
+    bool s1_content = false;
     bool simplified_chinese = false;
     int selected = 0;
     int activated = -1;

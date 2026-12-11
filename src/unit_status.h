@@ -12,7 +12,7 @@ class UnitStatus
 {
     SharedBytes cel_, pal_;
     SharedBytes imported_portraits_, imported_palette_;
-    std::filesystem::path imported_png_directory_;
+    std::filesystem::path imported_png_directory_, s1_png_directory_;
     size_t heads_{};
     mutable std::vector<uint8_t> cached_input_, cached_output_;
     mutable std::vector<uint8_t> cached_name_, cached_profession_;

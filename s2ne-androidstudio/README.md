@@ -5,13 +5,15 @@ The app does not pack, unpack, import or move game resources.
 
 ## Resources and launch
 
-Place already-extracted resources in `/sdcard/s2ne`. Keep the original case of
-`SUPERSP.PAL`, `SUPERSP.BIN`, `SUPERSP.CEL`, `SUPERSP.PRG`, `SUPERSP.DAT`,
-`KINDSP.BIN`, `ITEMSP.BIN`, `ITEMHLSP.BIN`, `FSTAGE.BIN` and `SUPERSP.CFG`.
-The font must be named `chinese.ttf` (rename a supplied `chinese.TTF` when copying).
-Copy the `texture`, `json`, `cc` and `audio` directories too; MIDI synthesis uses
+Copy the already-extracted `ne/`, `dr/`, `s1/`, `cc/` and `audio/` directories from a
+locally built resource package to `/sdcard/s2ne`, along with the shared lowercase
+`chinese.ttf` at that root. Keep the original case of game files. `ne/` holds the default game's resources;
+each campaign uses its own `stage/` directory. `s1/` contains the first game's playable preview. MIDI synthesis uses the shared
 `audio/GeneralUser-GS.sf2`. DAT/PRG/PAL must be the matching merged runtime bundle,
 not unrelated original disc files. Do not copy Windows executables or DLLs.
+The Android launcher validates the game files under `ne/` if it exists;
+otherwise, it checks the old flat layout. It always checks the shared font at
+`/sdcard/s2ne/chinese.ttf`.
 
 Open S2NE to enter the game directly, without a launcher page or launch button.
 If storage access is missing, approve the automatically opened Android system
@@ -48,8 +50,8 @@ The previous system Back-to-Escape mapping has been removed; Back uses SDL defau
   Fallback: `VCPKG_ROOT/installed/arm64-android-dynamic`, then project
   `deps/installed/arm64-android-dynamic`.
   With vcpkg, install `sdl3-mixer[fluidsynth,mpg123]:arm64-android-dynamic` explicitly:
-  the core-only package disables both MIDI and MP3. Keep `MP3` beside the other
-  runtime directories when `CDDA=ON`.
+  the core-only package disables both MIDI and MP3. Keep each game's `MP3`
+  directory under that game's resource directory when `CDDA=ON`.
 - Set `-PsdlJavaDirectory=<matching SDL3 source>/android-project/app/src/main/java`.
   Fallback: `deps/SDL/android-project/app/src/main/java`. Do not use SDL2 Java sources.
 - Set `-Ps2neJsonInclude=<include containing nlohmann/json.hpp>` if not in the

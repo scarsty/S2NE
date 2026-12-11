@@ -329,6 +329,14 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
         return Result<Battle>::failure(movement.error());
     }
     result.movement_ = std::move(movement).value();
+    const auto manifest_path = root / "content.json";
+    if (std::filesystem::is_regular_file(manifest_path))
+    {
+        std::ifstream manifest(manifest_path);
+        const auto content = nlohmann::json::parse(manifest, nullptr, false);
+        if (!content.is_object()) { return Result<Battle>::failure(make_error("Invalid battle content manifest")); }
+        result.s1_terrain_ = content.contains("name") && content.at("name") == "S1";
+    }
     // sub_4262EC loads ICONSO from DAT item 5; sub_4785E6 uses
     // pointer slots 35/36/37 = DAT entries 36/37/38 (slot 0 is entry 1).
     size_t effects = 0;
@@ -761,6 +769,10 @@ auto Battle::terrain_effect(const Events& resources, const Events::Unit& unit, P
         return effect;
     }
     auto tile = cell(p);
+    if (s1_terrain_)
+    {
+        return s1_terrain_effect(tile, unit.appearance, unit.movement_type, (unit.status3c & 3) != 0);
+    }
     if (!tile.ground)
     {
         return effect;
@@ -855,6 +867,62 @@ auto Battle::terrain_effect(const Events& resources, const Events::Unit& unit, P
             effect.bytes[i] = uint8_t(effect.bytes[i] + extra[i]);
         }
     }
+    return effect;
+}
+
+auto Battle::s1_terrain_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const -> TerrainEffect
+{
+    TerrainEffect effect{ 0, {} };
+    if (tile.ground <= 0 || size_t(tile.ground) > ground_attributes_.size() || movement_.size() < 6 || !appearance)
+    {
+        return effect;
+    }
+    const unsigned stride = word(movement_, 0), ground_count = word(movement_, 2), object_count = word(movement_, 4);
+    if (!ground_count || stride != ground_count + object_count) { return effect; }
+    auto triple = [&](unsigned column) -> std::optional<std::array<uint8_t, 3>>
+    {
+        const size_t offset = 6 + (size_t(appearance - 1) * stride + column) * 3;
+        if (column >= stride || offset + 3 > movement_.size()) { return std::nullopt; }
+        return std::array<uint8_t, 3>{ movement_[offset], movement_[offset + 1], movement_[offset + 2] };
+    };
+    auto restricted = [&](unsigned category)
+    {
+        return !airborne && ((category == 0 && movement_type == 9) || (category == 2 && movement_type < 6));
+    };
+    const unsigned ground = ground_attributes_[size_t(tile.ground - 1)];
+    const unsigned ground_category = ground >> 8, ground_code = ground & 255;
+    if (!ground || ground_category == 3 || restricted(ground_category)) { return effect; }
+    // DOS 315F2 的地面低字节按十进制半字节索引，地物低字节则是普通编号。
+    const unsigned ground_column = ground_code ? (ground_code >> 4) * 10 + (ground_code & 15) - 1 : 0;
+    if (ground_column >= ground_count) { return effect; }
+    const auto base = triple(ground_column);
+    if (!base || (*base)[0] == 255) { return effect; }
+    effect.bytes = *base;
+    if (!tile.object)
+    {
+        effect.result = 1;
+        return effect;
+    }
+    if (tile.object < 0 || size_t(tile.object) > object_attributes_.size()) { return effect; }
+    const unsigned object = object_attributes_[size_t(tile.object - 1)];
+    const unsigned category = object >> 8, code = object & 255;
+    if (category == 5) { return effect; }
+    if (category == 3)
+    {
+        effect.result = airborne || movement_type == 6 || movement_type == 7 ? 2 : 3;
+        return effect;
+    }
+    if (restricted(category)) { return effect; }
+    if (code == 15)
+    {
+        effect.result = 1;
+        return effect;
+    }
+    if (code > object_count) { return effect; }
+    const auto extra = triple(ground_count - 1 + code);
+    if (!extra || (!airborne && (*extra)[0] == 255)) { return effect; }
+    for (size_t i = 0; i < effect.bytes.size(); ++i) { effect.bytes[i] = uint8_t(effect.bytes[i] + (*extra)[i]); }
+    effect.result = 1;
     return effect;
 }
 
@@ -1587,7 +1655,7 @@ auto Battle::finish_action(std::vector<Events::Unit>& units, bool confirmed) -> 
         return;
     }
     auto& unit = units.at(selected_);
-    const bool can_pay_rest = original_rules_ && unit.action_points >= config_[8];
+    const bool can_pay_rest = original_rules_ && !(hostile_resources_ && hostile_resources_->s1_rules) && unit.action_points >= config_[8];
     if (can_pay_rest)
     {
         unit.action_points = int(int16_t(unit.action_points - config_[8]));
@@ -1893,7 +1961,7 @@ auto Battle::command_availability(const std::vector<Events::Unit>& units) const 
         return 0;
     }
     const auto& u = units.at(selected_);
-    if (!u.present(turn_) || !player_controlled(u, size_t(selected_)) || (original_rules_ && (!(u.status_flags & 0x80) || (u.status_flags & 0x20))))
+    if (!u.present(turn_) || !player_controlled(u, size_t(selected_)) || s1_attack_finished(u) || (original_rules_ && (!(u.status_flags & 0x80) || (u.status_flags & 0x20))))
     {
         return 0;
     }
@@ -1904,7 +1972,8 @@ auto Battle::command_availability(const std::vector<Events::Unit>& units) const 
     }
     const auto context = size_t(selected_) < movement_contexts_.size() ? movement_contexts_[selected_] : MovementContext{};
     const int minimum_move_ap = config_[0] + config_[context.movement_class ? 1 : 4];
-    const bool has_move_ap = !original_rules_ || u.action_points >= minimum_move_ap;
+    const bool s1 = hostile_resources_ && hostile_resources_->s1_rules;
+    const bool has_move_ap = !original_rules_ || u.action_points >= (s1 ? 1 : minimum_move_ap);
     const bool already_moved = moved_ || (u.status34 & 1) != 0;
     if (!already_moved && has_move_ap)
     {
@@ -2044,7 +2113,7 @@ auto Battle::physical_exchange_diagnostics() const -> const std::vector<s2ne::Ba
 
 auto Battle::combat_feedback() const -> const s2ne::Feedback& { return combat_feedback_; }
 
-auto Battle::combat_feedback_active() const -> bool { return rest_feedback_.has_value() || combat_feedback_.active() || skill94_death_lock_ || physical_exchange_.has_value(); }
+auto Battle::combat_feedback_active() const -> bool { return rest_feedback_.has_value() || combat_feedback_.active() || skill94_death_lock_ || physical_exchange_.has_value() || deferred_strike_.has_value(); }
 
 auto Battle::lock_skill94_death(bool locked) -> void { skill94_death_lock_ = locked; }
 
@@ -2937,7 +3006,7 @@ auto Battle::build_routes(const std::vector<Events::Unit>& units) -> void
     std::priority_queue<Node, std::vector<Node>, std::greater<Node>> todo;
     distances_[start] = 0;
     todo.push({ 0, start });
-    int budget = original_rules_ ? std::min(110, u.action_points - config_[0]) : 110;
+    int budget = original_rules_ ? std::min(110, movement_budget(u)) : 110;
     while (!todo.empty())
     {
         auto [cost, index] = todo.top();
@@ -3014,8 +3083,36 @@ auto Battle::attack_menu_cost(const Events::Unit& unit) const -> int
     return attack_cost(unit);
 }
 
+auto Battle::s1_attack_finished(const Events::Unit& unit) const -> bool
+{
+    return hostile_resources_ && hostile_resources_->s1_rules && (unit.action_state == 2 || (unit.status34 & 2));
+}
+
+auto Battle::movement_budget(const Events::Unit& unit) const -> int
+{
+    if (hostile_resources_ && hostile_resources_->s1_rules) { return unit.action_points; }
+    return unit.action_points - config_[0];
+}
+
+auto Battle::spend_attack(Events::Unit& unit) -> void
+{
+    if (hostile_resources_ && hostile_resources_->s1_rules)
+    {
+        // DOS 20188：普通攻击结束本次行动，不扣独立的移动点。
+        unit.action_state = 2;
+    }
+    else
+    {
+        unit.action_points = int(int16_t(unit.action_points - attack_cost(unit)));
+        unit.max_action_points = unit.action_points;
+        unit.carry_points = std::min(unit.carry_points, unit.action_points);
+    }
+    unit.status34 |= 2;
+}
+
 auto Battle::attack_cost(const Events::Unit& unit) const -> int
 {
+    if (hostile_resources_ && hostile_resources_->s1_rules) { return 0; }
     const bool reduced_attack_cost = (unit.abilities & 0x20000000u) != 0;
     const bool already_attacked = (unit.status34 & 2) != 0;
     const bool waives_repeat_cost = (unit.abilities & 0x8000) != 0;
@@ -3048,7 +3145,7 @@ auto Battle::executable_action(const std::vector<Events::Unit>& units, size_t a,
     const auto& u = units[a];
     const auto& v = units[b];
     const bool actor_present = scripted_actor_ == a ? (u.status_flags & 0xA0) == 0x80 : u.present(turn_);
-    if (!actor_present || !v.present(turn_) || u.hostile() == v.hostile() || (original_rules_ && (!(u.status_flags & 0x80) || (u.status_flags & 0x20) || u.action_points < attack_cost(u))))
+    if (!actor_present || !v.present(turn_) || u.hostile() == v.hostile() || s1_attack_finished(u) || (original_rules_ && (!(u.status_flags & 0x80) || (u.status_flags & 0x20) || u.action_points < attack_cost(u))))
     {
         return std::nullopt;
     }
@@ -3292,7 +3389,17 @@ auto Battle::activate(std::vector<Events::Unit>& units) -> bool
             return false;
         }
         acted_ = true;
-        state_ = State::command;
+        if (hostile_resources_ && hostile_resources_->s1_rules)
+        {
+            state_ = State::idle;
+            selected_ = -1;
+            path_.clear();
+            command_entry_pending_ = false;
+        }
+        else
+        {
+            state_ = State::command;
+        }
         target_ = -1;
         return true;
     }
@@ -3508,6 +3615,13 @@ auto Battle::step_cost(const Events::Unit& u, Point from, Point to) const -> int
         return -1;
     }
     int climb = b.elevation - a.elevation;
+    if (hostile_resources_ && hostile_resources_->s1_rules)
+    {
+        const bool airborne = (u.status3c & 3) != 0;
+        const auto effect = terrain_effect(*hostile_resources_, u, to);
+        if (std::abs(climb) > (airborne ? 10 : 3) || to.y < b.elevation || (!airborne && effect.result != 1)) { return -1; }
+        return (airborne ? 1 : int(int8_t(effect.bytes[0]))) + std::max(0, climb);
+    }
     const unsigned movementClass = hostile_resources_ ? hostile_resources_->movement_class(u) : 0;
     if (original_rules_ && hostile_resources_)
     {
@@ -3576,7 +3690,7 @@ auto Battle::can_step(const std::vector<Events::Unit>& units, size_t index, Poin
     }
     const auto& u = units[index];
     int cost = step_cost(u, { u.x, u.y }, to);
-    return cost >= 0 && occupant(units, to) < 0 && (!original_rules_ || cost <= std::min(110, u.action_points - config_[0]));
+    return !s1_attack_finished(u) && cost >= 0 && occupant(units, to) < 0 && (!original_rules_ || cost <= std::min(110, movement_budget(u)));
 }
 
 auto Battle::scripted_route(const Events::Unit& unit, Point destination) const -> std::optional<std::vector<Point>>
@@ -3605,7 +3719,7 @@ auto Battle::scripted_route(const Events::Unit& unit, Point destination) const -
             },
             [&]
             {
-                return int(int16_t(actor.action_points - config_[0]));
+                return int(int16_t(movement_budget(actor)));
             },
             [](int)
             {
@@ -3713,7 +3827,7 @@ auto Battle::step(std::vector<Events::Unit>& units, size_t index, Point to, bool
             return false;
         }
         int cost = step_cost(units[index], { units[index].x, units[index].y }, to);
-        if (cost < 0 || cost > std::min(110, units[index].action_points - config_[0]))
+        if (s1_attack_finished(units[index]) || cost < 0 || cost > std::min(110, movement_budget(units[index])))
         {
             return false;
         }
@@ -4297,7 +4411,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
                 }
             }
         }
-        if (present && !hostile_retreat_ && !hostile_special_)
+        if (present && !s1_attack_finished(actor) && !hostile_retreat_ && !hostile_special_)
         {
             if (ai_skill_) { return false; }
             int victim = hostile_target_ >= 0 && can_attack(units, size_t(hostile_actor_), size_t(hostile_target_), hostile_attack_slot_) ? hostile_target_ : hostile_contact_target(units, size_t(hostile_actor_));
@@ -4316,7 +4430,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
         }
         const bool pending_probe = (scripted_actor_ || (hostile_resources_ && hostile_resources_->dr_rules)) && actor.ai_role10 == 1 && !(physical_status(actor, 0x38) & 1) && actor.action_status_runtime
             && s2ne::word(*actor.action_status_runtime, 0x0C) == 1;
-        if (!pending_probe && original_rules_ && (!scripted_actor_ || (present && !(actor.status34 & 0x80))) && actor.action_points >= config_[8])
+        if (!pending_probe && original_rules_ && !(hostile_resources_ && hostile_resources_->s1_rules) && (!scripted_actor_ || (present && !(actor.status34 & 0x80))) && actor.action_points >= config_[8])
         {
             actor.action_points = int(int16_t(actor.action_points - config_[8]));
             actor.carry_points = std::min(actor.carry_points, actor.action_points);
@@ -4466,7 +4580,7 @@ auto Battle::advance_hostile(std::vector<Events::Unit>& units, size_t index, Poi
 {
     auto& actor = units[index];
     int cost = step_cost(actor, { actor.x, actor.y }, to);
-    if (cost < 0 || !player_route_passable(units, actor, to) || (original_rules_ && cost > actor.action_points - config_[0]))
+    if (cost < 0 || !player_route_passable(units, actor, to) || (original_rules_ && cost > movement_budget(actor)))
     {
         return false;
     }
@@ -4554,7 +4668,7 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
         },
         [&]
         {
-            return int(int16_t(actor.action_points - config_[0]));
+            return int(int16_t(movement_budget(actor)));
         },
         [&](int remaining)
         {
@@ -5458,7 +5572,11 @@ auto Battle::reset_side(std::vector<Events::Unit>& units, bool hostile) -> void
     {
         if (u.present(turn_) && u.hostile() == hostile && u.action_state == 2)
         {
-            int carry = u.base_action_points > config_[5] ? config_[5] : u.action_points;
+            int carry = 0;
+            if (!hostile_resources_ || !hostile_resources_->s1_rules)
+            {
+                carry = u.base_action_points > config_[5] ? config_[5] : u.action_points;
+            }
             if (u.action_points + u.base_action_points >= 110)
             {
                 carry = 0;
@@ -6162,7 +6280,17 @@ auto Battle::rollback_physical_exchange(std::vector<Events::Unit>& units) -> voi
     if (physical_transaction_finish_) { physical_transaction_finish_(false); }
 }
 
-auto Battle::strike(std::vector<Events::Unit>& units, size_t a, size_t b, int slot) -> bool
+auto Battle::set_prestrike_dialogue(std::function<bool(size_t, size_t)> callback) -> void { prestrike_dialogue_ = std::move(callback); }
+
+auto Battle::resume_deferred_strike(std::vector<Events::Unit>& units) -> bool
+{
+    if (!deferred_strike_) { return false; }
+    const auto pending = *deferred_strike_;
+    deferred_strike_.reset();
+    return strike(units, pending.attacker, pending.defender, pending.slot, false);
+}
+
+auto Battle::strike(std::vector<Events::Unit>& units, size_t a, size_t b, int slot, bool allow_dialogue) -> bool
 {
     if (a >= units.size() || b >= units.size() || a == b || animating_movement() || combat_feedback_active())
     {
@@ -6179,6 +6307,11 @@ auto Battle::strike(std::vector<Events::Unit>& units, size_t a, size_t b, int sl
     {
         return false;
     }
+    if (allow_dialogue && prestrike_dialogue_ && prestrike_dialogue_(a, b))
+    {
+        deferred_strike_ = DeferredStrike{ a, b, slot };
+        return true;
+    }
     if (original_rules_ && action && hostile_resources_)
     {
         auto baseline_random = random_;
@@ -6189,11 +6322,7 @@ auto Battle::strike(std::vector<Events::Unit>& units, size_t a, size_t b, int sl
             return false;
         }
         auto baseline_units = units;
-        int cost = attack_cost(attacker);
-        attacker.action_points = int(int16_t(attacker.action_points - cost));
-        attacker.max_action_points = attacker.action_points;
-        attacker.carry_points = std::min(attacker.carry_points, attacker.action_points);
-        attacker.status34 |= 2;
+        spend_attack(attacker);
         physical_exchange_diagnostics_.clear();
         physical_exchange_.emplace();
         physical_exchange_->baseline_units = std::move(baseline_units);
@@ -6217,10 +6346,7 @@ auto Battle::strike(std::vector<Events::Unit>& units, size_t a, size_t b, int sl
         {
             return false;
         }
-        attacker.action_points = int(int16_t(attacker.action_points - cost));
-        attacker.max_action_points = attacker.action_points;
-        attacker.carry_points = std::min(attacker.carry_points, attacker.action_points);
-        attacker.status34 |= 2;
+        spend_attack(attacker);
     }
     bool simple_rules = original_rules_ && hostile_resources_ && hostile_resources_->difficulty == 1;
     int attack_style = attack_mode({ attacker.x, attacker.y }, { defender.x, defender.y }, defender.direction, simple_rules);

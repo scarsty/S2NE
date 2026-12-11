@@ -57,7 +57,7 @@ auto ArmyEquipmentMenu::create(const std::filesystem::path& root, const Save::St
 {
     auto restored = SaveBridge::try_restore(root, state);
     if (!restored) { return Result<ArmyEquipmentMenu>::failure(restored.error()); }
-    auto help = read_resource(root / "ITEMHLSP.BIN");
+    auto help = read_resource(resolve_content_file(root, "ITEMHLSP.BIN"));
     if (!help) { return Result<ArmyEquipmentMenu>::failure(help.error()); }
     const auto& bytes = help.value();
     if (bytes.size() < 2) { return Result<ArmyEquipmentMenu>::failure(make_error("Truncated ITEMHLSP header")); }

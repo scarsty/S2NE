@@ -108,6 +108,7 @@ public:
     // The supplied flags are the actual completed opening140 snapshot, not a choice guess.
     Result<Save::State> try_fresh(const std::filesystem::path& root, unsigned stage, unsigned difficulty,
         const std::array<uint8_t, 80>& opening_flags, const Setup& setup) const;
+    Result<Save::State> try_transition_s1_stage(const std::filesystem::path& root, const Save::State& settled, unsigned stage, unsigned difficulty) const;
     Result<Save::State> try_transition_stage(const std::filesystem::path& root, const Save::State& settled, const Events& deployed) const;
     Result<Save::State> try_transition_stage2(const std::filesystem::path& root, const Save::State& settled, const Events& deployed) const;
     // Call only when 4443B3 creates a NEW role, never for a 444068 reused role.
