@@ -155,7 +155,7 @@ auto Map::mask_unit_ground(std::vector<uint8_t>& pixels, unsigned w, unsigned h,
             return;
         }
         unsigned type = object_attributes_.at(object - 1) >> 8;
-        if ((type == 12 && composing_static_ && !dynamic_object_chains_.empty()) || (type == 5 && !event_flags_[1]) || (type == 6 && !event_flags_[0]) || (type == 11 && !event_flags_[3]))
+        if ((treasure_object(object_attributes_.at(object - 1)) && composing_static_ && !dynamic_object_chains_.empty()) || (type == 5 && !event_flags_[1]) || (type == 6 && !event_flags_[0]) || (type == 11 && !event_flags_[3]))
         {
             return;
         }
@@ -416,8 +416,15 @@ auto Map::object_at(int x, int y) const -> unsigned
     return result.value();
 }
 
+auto Map::treasure_object(unsigned attribute) const -> bool
+{
+    if (s1_rules_) { return (attribute & 255) == 15; }
+    return (attribute >> 8) == 12;
+}
+
 auto Map::dynamic_marker(int x, int y) const -> unsigned
 {
+    if (!map_id || x < 0 || y < 0 || unsigned(y) >= height * 2 || unsigned(x) >= width - (unsigned(y) & 1)) { return 0; }
     size_t m = item(6, map_id - 1), special = m + 28 + size_t(width) * height * 2 * 5 + word(prg_, m + 12) * 10;
     for (unsigned i = 0; i < word(prg_, m + 14); ++i)
     {
@@ -880,6 +887,11 @@ auto Map::create(const std::filesystem::path& root, Disc disc) -> Result<Map>
     result.root_ = root;
     result.effect_resource_root_ = root;
     result.disc_ = disc;
+    if (std::ifstream manifest(root / "content.json"); manifest)
+    {
+        const auto content = nlohmann::json::parse(manifest, nullptr, false);
+        result.s1_rules_ = content.is_object() && content.contains("name") && content["name"] == "S1";
+    }
     auto items = read_shared_resource(root / "ITEMSP.BIN");
     if (!items) { return Result<Map>::failure(items.error()); }
     ResourceReader item_reader(items.value());
@@ -1240,7 +1252,7 @@ auto Map::load_validated(unsigned id) -> Result<bool>
                     continue;
                 }
                 unsigned type = object_attributes_.at(object - 1) >> 8;
-                if (type == 12 || (type == 5 && !event_flags_[1]) || (type == 6 && !event_flags_[0]) || (type == 11 && !event_flags_[3]))
+                if (treasure_object(object_attributes_.at(object - 1)) || (type == 5 && !event_flags_[1]) || (type == 6 && !event_flags_[0]) || (type == 11 && !event_flags_[3]))
                 {
                     continue;
                 }
@@ -1300,7 +1312,7 @@ auto Map::load_validated(unsigned id) -> Result<bool>
             if (ground > 5 && object)
             {
                 unsigned type = object_attributes_.at(object - 1) >> 8;
-                if (type == 12 || (type == 5 && !event_flags_[1]) || (type == 6 && !event_flags_[0]) || (type == 11 && !event_flags_[3]))
+                if (treasure_object(object_attributes_.at(object - 1)) || (type == 5 && !event_flags_[1]) || (type == 6 && !event_flags_[0]) || (type == 11 && !event_flags_[3]))
                 {
                     continue;
                 }
@@ -1325,7 +1337,7 @@ auto Map::load_validated(unsigned id) -> Result<bool>
     // 42F8B7 validates four frame IDs; 42FBC6 draws the original current object.
     std::vector<std::pair<int, int>> dynamic_cells;
     unsigned chain_locations = 0;
-    if (!dynamic_object_chains_.empty())
+    if (s1_rules_ || !dynamic_object_chains_.empty())
     {
         for (unsigned y = 0; y < height * 2; ++y)
         {
@@ -1338,12 +1350,13 @@ auto Map::load_validated(unsigned id) -> Result<bool>
                 {
                     continue;
                 }
-                if (type == 12)
+                if (object && treasure_object(object_attributes_.at(object - 1)))
                 {
                     dynamic_cells.emplace_back(x, y);
                     ++chain_locations;
                     continue;
                 }
+                if (s1_rules_) { continue; }
                 size_t special = scenery + word(prg_, m + 12) * 10;
                 for (unsigned i = 0; i < word(prg_, m + 14); ++i)
                 {
@@ -1361,7 +1374,7 @@ auto Map::load_validated(unsigned id) -> Result<bool>
             }
         }
     }
-    if (chain_locations > dynamic_object_chains_.size())
+    if (!s1_rules_ && chain_locations > dynamic_object_chains_.size())
     {
         return Result<bool>::failure(make_error("#E015: original map chain locations exceed stage chain count"));
     }

@@ -20,8 +20,6 @@ class UnitStatus
     mutable const Menu* cached_font_{};
     void pixel(std::vector<uint8_t>& image, int x, int y, unsigned c) const;
     void rectangle(std::vector<uint8_t>& image, int x, int y, int right, int bottom, unsigned c) const;
-    s2ne::Result<bool> try_portrait(std::vector<uint8_t>& image, unsigned id, int x, int y) const;
-
     void portrait(std::vector<uint8_t>& image, unsigned id, int x, int y) const;
     static std::vector<uint8_t> bytes(const std::string& s);
 
@@ -37,6 +35,7 @@ public:
         const Events::Unit& actor, const Events::Unit& target, int panel_y, ExchangeValues values) const;
     explicit UnitStatus(const std::filesystem::path& root);
     static s2ne::Result<std::unique_ptr<UnitStatus>> create(const std::filesystem::path& root);
+    Result<bool> try_portrait(std::vector<uint8_t>& image, unsigned id, int x, int y) const;
     Result<bool> try_import_portraits(const std::filesystem::path& directory);
     Result<bool> try_import_png_portraits(const std::filesystem::path& directory);
     Result<bool> try_draw_imported_portrait(std::vector<uint8_t>& image, unsigned id, int x, int y, bool small) const;

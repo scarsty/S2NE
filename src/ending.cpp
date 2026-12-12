@@ -3,6 +3,135 @@
 
 namespace s2ne
 {
+auto Ending::initialize_story() -> Result<bool>
+{
+    if ((events_.stage != 35 && events_.stage != 52) || events_.stage == events_.s1_preview_last_stage)
+    {
+        return Result<bool>::failure(make_error("S1 ending unavailable for this chapter"));
+    }
+    auto loaded = read_resource(root_ / "texture" / "ending" / "story.bin");
+    if (!loaded) { return Result<bool>::failure(loaded.error()); }
+    const auto& bytes = loaded.value();
+    ResourceReader directory(bytes);
+    const unsigned count = directory.number(0);
+    if (count != 6 || !directory.extent(2, 12 * count))
+    {
+        return Result<bool>::failure(make_error("Invalid S1 STORY.BIN directory"));
+    }
+    const auto record = [&](unsigned id) -> Result<std::pair<size_t, size_t>>
+    {
+        const size_t entry = 2 + size_t(id - 1) * 12;
+        const size_t offset = directory.number(entry, 4), size = directory.number(entry + 4, 4);
+        if (offset < 2 + 12 * count || !directory.extent(offset, size))
+        {
+            return Result<std::pair<size_t, size_t>>::failure(make_error("Invalid S1 STORY.BIN record " + std::to_string(id)));
+        }
+        return Result<std::pair<size_t, size_t>>::success({ offset, size });
+    };
+    const auto copy_text = [&](size_t begin, size_t end, std::vector<uint8_t>& target) -> bool
+    {
+        const auto first = bytes.begin() + begin, last = bytes.begin() + end;
+        const auto nul = std::find(first, last, uint8_t{});
+        if (nul == last) { return false; }
+        target.assign(first, nul);
+        return true;
+    };
+    const auto append = [&](StoryPage phase) -> Result<bool>
+    {
+        auto name = std::to_string(phase.image) + ".png";
+        if (phase.cast) { name = "cast-" + name; }
+        auto still = TextureResources::load_file(root_ / "texture" / "ending" / name);
+        if (!still) { return Result<bool>::failure(still.error()); }
+        const int height = phase.cast ? 1152 : 480;
+        if (still.value().width != 640 || still.value().height != height)
+        {
+            return Result<bool>::failure(make_error("Invalid S1 ending illustration dimensions"));
+        }
+        sequence_.push_back(Page{ .illustration = int(illustrations_.size()) });
+        illustrations_.push_back(std::move(still).value().pixels);
+        story_pages_.push_back(std::move(phase));
+        return Result<bool>::success(true);
+    };
+    const auto story = [&](unsigned id, unsigned image, unsigned music = 0) -> Result<bool>
+    {
+        auto range = record(id);
+        if (!range) { return Result<bool>::failure(range.error()); }
+        const auto [offset, size] = range.value();
+        StoryPage phase{ .image = image, .record = id, .music = music };
+        if (!copy_text(offset, offset + size, phase.body))
+        {
+            return Result<bool>::failure(make_error("Invalid S1 ending narration"));
+        }
+        return append(std::move(phase));
+    };
+    background_.assign(640 * 480 * 4, 0);
+    if (events_.stage == 35)
+    {
+        // 629D8 先播 DAT25，随后播放两张旁白静画，最后由 64DE5 载入第 52 关。
+        auto movie = read_resource(root_ / "texture" / "ending" / "movie-1.flc");
+        if (!movie) { return Result<bool>::failure(movie.error()); }
+        auto decoded = Flic::create(std::move(movie).value());
+        if (!decoded) { return Result<bool>::failure(decoded.error()); }
+        s1_movie_ = std::move(decoded).value();
+        sequence_.push_back(Page{ .movie = 1 });
+        auto first = story(4, 27);
+        if (!first) { return first; }
+        auto second = story(5, 28);
+        if (!second) { return second; }
+        enter();
+        return Result<bool>::success(true);
+    }
+
+    // 62CD0 从第 52 关的抉择选择旁白；角色静画沿用同一条 STORY.BIN 记录。
+    variant_ = events_.flags[18 - 1] != 0;
+    if (variant_)
+    {
+        auto first = story(6, 29, 18);
+        if (!first) { return first; }
+    }
+    const unsigned id = variant_ ? 3 : 2;
+    auto opening = story(id, variant_ ? 30 : 31, variant_ ? 0 : 22);
+    if (!opening) { return opening; }
+    auto range = record(id);
+    if (!range) { return Result<bool>::failure(range.error()); }
+    const auto [offset, size] = range.value();
+    const size_t entry = 2 + size_t(id - 1) * 12;
+    const size_t cast_offset = directory.number(entry + 8), cast_count = directory.number(entry + 10);
+    if (cast_offset >= size || cast_count < 10 || cast_count > (size - cast_offset) / 20)
+    {
+        return Result<bool>::failure(make_error("Invalid S1 ending cast directory"));
+    }
+    const size_t cast = offset + cast_offset, narration = cast + cast_count * 20;
+    // 62EA9 只为前九张查找友军角色；第十张总是保留原画且不叠加文字。
+    for (unsigned index = 0; index < 10; ++index)
+    {
+        StoryPage phase{ .image = index + 1, .record = id, .cast = true };
+        if (index < 9)
+        {
+            const size_t row = cast + index * 20;
+            const unsigned role = directory.number(row);
+            const auto unit = std::find_if(events_.units.begin(), events_.units.end(), [&](const Events::Unit& current)
+                {
+                    return current.id == role && !current.hostile();
+                });
+            if (unit == events_.units.end()) { continue; }
+            const size_t position = directory.number(row + 14, 4), length = directory.number(row + 18);
+            if (position > offset + size - narration || length > offset + size - narration - position
+                || !copy_text(narration + position, narration + position + length, phase.body) || !copy_text(row + 2, row + 14, phase.name))
+            {
+                return Result<bool>::failure(make_error("Invalid S1 ending cast text"));
+            }
+            phase.role = role;
+            phase.kills = unit->ending_kills;
+            phase.losses = unit->ending_losses;
+        }
+        auto card = append(std::move(phase));
+        if (!card) { return card; }
+    }
+    enter();
+    return Result<bool>::success(true);
+}
+
 auto Ending::try_class_image_validated(std::vector<uint8_t>& image, unsigned appearance) const -> s2ne::Result<bool>
 {
     auto group = [&](unsigned id)
@@ -77,6 +206,18 @@ auto Ending::class_image(std::vector<uint8_t>& image, unsigned appearance) const
 
 auto Ending::enter_music() -> void
 {
+    if (events_.s1_rules)
+    {
+        if (done() || !music_audio_) { return; }
+        const auto& page = sequence_[page_];
+        const unsigned track = page.movie ? 0 : story_pages_[page.illustration].music;
+        if (track || page.movie)
+        {
+            auto played = music_audio_(track);
+            if (!played) { report_error(played.error()); }
+        }
+        return;
+    }
     if (done() || !midi_audio_) { return; }
     const auto& page = sequence_[page_];
     unsigned id = 0;
@@ -114,7 +255,13 @@ auto Ending::enter() -> void
     }
     if (p.movie)
     {
-        if (events_.dr_rules)
+        if (events_.s1_rules)
+        {
+            movie_ = std::move(s1_movie_);
+            s1_movie_.reset();
+            movie_->double_pixels = true;
+        }
+        else if (events_.dr_rules)
         {
             movie_.emplace(root_ / "texture" / "ending" / ("movie-" + std::to_string(p.movie) + ".flc"));
             if (music_audio_)
@@ -236,6 +383,7 @@ Ending::Ending(Menu font, const std::filesystem::path& root, const Events& event
 
 auto Ending::initialize(const std::filesystem::path& root, const Events& events, Disc disc) -> s2ne::Result<bool>
 {
+    if (events.s1_rules) { return initialize_story(); }
     disc = disc_;
     // 原40DDD5/40D6D6按后续关号为0进入41E9CF；结局入口不按关号或旗标白名单授权。
     auto campaign = Campaign::create(root);
@@ -468,13 +616,19 @@ auto Ending::variant() const -> unsigned { return variant_; }
 
 auto Ending::done() const -> bool { return page_ >= pages(); }
 
-auto Ending::automatic() const -> bool { return !done() && (movie_.has_value() || scrolling()); }
+auto Ending::automatic() const -> bool
+{
+    if (done()) { return false; }
+    if (movie_) { return true; }
+    if (events_.s1_rules) { return story_pages_[sequence_[page_].illustration].cast; }
+    return scrolling();
+}
 
 auto Ending::movie_frames() const -> unsigned { return movie_frames_; }
 
 auto Ending::set_effect_audio(const std::filesystem::path& root, AniAudio::Play play, AniAudio::Stop stop) -> void
 {
-    if (events_.dr_rules) { return; }
+    if (events_.dr_rules || events_.s1_rules) { return; }
     if (movie_audio_) { return; }
     auto loaded = AniAudio::create(root);
     if (!loaded)
@@ -518,6 +672,12 @@ auto Ending::phase_description() const -> std::string
     {
         return "movie" + std::to_string(p.movie) + " frame=" + std::to_string(movie_frames_) + " frames=" + std::to_string(movie_ ? movie_->frames : 0) + " delay=" + std::to_string(movie_ ? movie_->delay : 0);
     }
+    if (events_.s1_rules)
+    {
+        const auto& story = story_pages_[p.illustration];
+        if (story.cast) { return "S1 ending cast=" + std::to_string(story.image) + " role=" + std::to_string(story.role); }
+        return "S1 ending still=" + std::to_string(story.image) + " text=" + std::to_string(story.record);
+    }
     if (p.illustration >= 0)
     {
         return "41F011 scroll remaining=" + std::to_string(scroll_) + " rows=" + std::to_string(illustrations_[p.illustration].size() / (640 * 4)) + " step=3/10ms";
@@ -535,6 +695,18 @@ auto Ending::phase_description() const -> std::string
 
 auto Ending::tick(unsigned milliseconds) -> void
 {
+    if (events_.s1_rules && !done() && !movie_ && story_pages_[sequence_[page_].illustration].cast)
+    {
+        elapsed_ += milliseconds;
+        const unsigned height = unsigned(illustrations_[sequence_[page_].illustration].size() / (640 * 4)) - 480;
+        scroll_ = height - std::min(height, elapsed_ / 40 * 12 / 5);
+        if (elapsed_ >= 279 * 40 + 1000)
+        {
+            ++page_;
+            enter();
+        }
+        return;
+    }
     if (!automatic())
     {
         return;
@@ -576,7 +748,7 @@ auto Ending::tick(unsigned milliseconds) -> void
 
 auto Ending::advance() -> void
 {
-    if (!done() && !automatic())
+    if (!done() && (!automatic() || (events_.s1_rules && !movie_)))
     {
         ++page_;
         enter();
@@ -591,6 +763,75 @@ auto Ending::skip_movie() -> bool
     return true;
 }
 
+auto Ending::draw_story_text(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned columns) const -> Result<bool>
+{
+    std::vector<uint8_t> line;
+    unsigned units = 1;
+    const auto draw_line = [&]() -> Result<bool>
+    {
+        auto drawn = font_.try_draw_small(image, line, x, y, 239);
+        line.clear();
+        units = 1;
+        y += 38;
+        return drawn;
+    };
+    for (size_t i = 0; i < text.size() && y < 480;)
+    {
+        const auto lead = text[i++];
+        if (lead == '\n') { break; }
+        if (lead != '*')
+        {
+            line.push_back(lead);
+            ++units;
+            if (lead > 128)
+            {
+                if (i == text.size()) { return Result<bool>::failure(make_error("Truncated S1 ending Big5 text")); }
+                line.push_back(text[i++]);
+                ++units;
+            }
+        }
+        if (lead == '*' || units >= columns * 2)
+        {
+            auto drawn = draw_line();
+            if (!drawn) { return drawn; }
+        }
+    }
+    if (!line.empty() && y < 480) { return draw_line(); }
+    return Result<bool>::success(true);
+}
+
+auto Ending::draw_story() const -> Result<std::vector<uint8_t>>
+{
+    const auto& phase = sequence_[page_];
+    const auto& story = story_pages_[phase.illustration];
+    const auto& source = illustrations_[phase.illustration];
+    const auto first = source.begin() + size_t(story.cast ? scroll_ : 0) * 640 * 4;
+    std::vector<uint8_t> image(first, first + 640 * 480 * 4);
+    if (!story.cast)
+    {
+        auto drawn = draw_story_text(image, story.body, 196, 298, 16);
+        if (!drawn) { return Result<std::vector<uint8_t>>::failure(drawn.error()); }
+    }
+    else if (story.role && !scroll_)
+    {
+        auto name = story.name;
+        name.insert(name.begin(), '"');
+        name.push_back('"');
+        const auto stat = [&](std::vector<uint8_t> label, unsigned value, int x) -> Result<bool>
+        {
+            const auto number = std::to_string(value);
+            label.insert(label.end(), number.begin(), number.end());
+            return font_.try_draw_small(image, label, x, 432, 246);
+        };
+        auto drawn = font_.try_draw_small(image, name, 64, 432, 246);
+        if (drawn) { drawn = stat({ 0xbe, 0xd4, 0xb3, 0xd3, ':' }, story.kills, 260); }
+        if (drawn) { drawn = stat({ 0xbe, 0xd4, 0xb1, 0xd1, ':' }, story.losses, 440); }
+        if (drawn) { drawn = draw_story_text(image, story.body, 2, 318, 40); }
+        if (!drawn) { return Result<std::vector<uint8_t>>::failure(drawn.error()); }
+    }
+    return Result<std::vector<uint8_t>>::success(std::move(image));
+}
+
 auto Ending::try_draw() const -> s2ne::Result<std::vector<uint8_t>>
 {
     auto image = background_;
@@ -603,6 +844,7 @@ auto Ending::try_draw() const -> s2ne::Result<std::vector<uint8_t>>
     {
         return s2ne::Result<std::vector<uint8_t>>::success(movie_image_.empty() ? std::vector<uint8_t>(640 * 480 * 4) : movie_image_);
     }
+    if (events_.s1_rules) { return draw_story(); }
     if (phase.illustration >= 0)
     {
         const auto& source = illustrations_[phase.illustration];

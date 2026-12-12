@@ -246,6 +246,8 @@ private:
     std::function<bool(Events&, const Campaign::Settlement&)> campaign_reward_adapter_;
     std::function<Interbattle::Result(Interbattle::Request)> interbattle_adapter_;
     bool campaign_settled_{};
+    bool s1_side_discovered_{};
+    std::optional<Confirmation> s1_side_prompt_;
     Campaign& campaign() const;
     void sync_event_flags();
     unsigned intro_elapsed_ = 0;
@@ -350,7 +352,7 @@ private:
     bool apply_scripted_control(size_t event);
     bool dispatch_original_flag_operations();
     bool begin_scripted_party_experience(size_t event, size_t cursor = 0);
-    bool dispatch_campaign();
+    bool dispatch_campaign(bool verify_victory = false);
     Result<bool> continue_victory_media();
     unsigned victory_media_cursor_{};
     std::optional<unsigned> settled_next_stage_;
@@ -392,6 +394,7 @@ public:
     void set_skill_effect_audio(std::function<void(unsigned)> play);
     void set_ending_effect_audio(AniAudio::Play play, AniAudio::Stop stop);
     bool ending_done() const;
+    bool continue_s1_finale();
     bool skip_ending_movie();
     size_t ending_page() const;
     size_t ending_pages() const;
@@ -403,6 +406,9 @@ public:
     bool s1_preview_finished() const;
     bool defeat_finished() const;
     bool campaign_reward_report() const;
+    bool verify_campaign_victory(bool side_route);
+    Confirmation* s1_side_prompt();
+    Result<bool> resolve_s1_side_route();
     unsigned last_reaction_target() const;
     bool last_reaction_left() const;
     uint64_t reaction_draws() const;
@@ -593,6 +599,7 @@ public:
     void clear_battle_requested_command();
     unsigned item_marker(int x, int y) const;
     bool secret_item_at(int x, int y) const;
+    std::vector<Battle::Point> item_cells() const;
     void draw_secret_markers(std::vector<uint8_t>& image) const;
     Result<bool> draw_exchange_panel(const Menu& font, std::vector<uint8_t>& image, size_t actor, size_t target, UnitStatus::ExchangeValues values);
     unsigned pickup_at_unit(size_t index, std::vector<uint8_t>& inventory, uint8_t army_metadata = 0);

@@ -1252,7 +1252,10 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
 
 auto Initialization::try_transition_s1_stage(const std::filesystem::path& root, const Save::State& settled, unsigned stage, unsigned difficulty) const -> Result<Save::State>
 {
-    auto fresh = try_fresh(root, stage, difficulty, settled.flags_4f7d10, Setup{});
+    auto flags = settled.flags_4f7d10;
+    std::fill_n(flags.begin() + 20, 20, uint8_t{});
+    if (SaveBridge::get(settled.globals_4f7cd0, 8, 4) == 1) { flags[9] = 0; }
+    auto fresh = try_fresh(root, stage, difficulty, flags, Setup{});
     if (!fresh) { return fresh; }
     auto staged = std::move(fresh).value();
     std::copy_n(settled.settings_4f7cf0.begin(), 27, staged.settings_4f7cf0.begin());

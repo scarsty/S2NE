@@ -47,6 +47,7 @@ private:
     mutable Palette palette_;
     std::vector<int> combat_values_;
     bool enemy_strength_visible_ = true;
+    bool s1_rules_{};
     std::vector<std::vector<uint8_t>> ability_names_;
     std::vector<uint8_t> background_, mini_;
     std::vector<Entry> entries_;

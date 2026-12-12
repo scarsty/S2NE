@@ -1273,6 +1273,17 @@ auto Prologue::dispatch_story(std::optional<size_t> battle_event) -> void
     Events source = events;
     source.load_stage(events.stage);
     story_route_ = Campaign::completed_story_route(source, events, campaign().stage(events.stage).next);
+    if (!story_route_ && events.s1_rules && events.stage == 52)
+    {
+        auto finale = Ending::create(root_, events, disc_);
+        if (finale) { ending_.emplace(std::move(*finale.value())); }
+        else
+        {
+            campaign_blocker_ = finale.error().message;
+        }
+        phase_ = Phase::campaign_blocked;
+        return;
+    }
     if (story_route_ && events.s1_rules)
     {
         auto stage = campaign().stage(events.stage);
@@ -2311,7 +2322,7 @@ auto Prologue::begin_scripted_party_experience(size_t event, size_t cursor) -> b
     return true;
 }
 
-auto Prologue::dispatch_campaign() -> bool
+auto Prologue::dispatch_campaign(bool verify_victory) -> bool
 {
     if (growth_active() || !battle_ || battle_->animating_movement() || battle_->combat_feedback_active())
     {
@@ -2480,6 +2491,15 @@ auto Prologue::dispatch_campaign() -> bool
         campaign_.emplace(root_);
     }
     const auto current_stage = campaign_->stage(events.stage);
+    if (events.s1_rules && current_stage.side && !s1_side_discovered_)
+    {
+        // DOS 25EF8：普通我方单位走到特殊格 FF 后，本关胜利才询问是否去支线。
+        s1_side_discovered_ = std::any_of(events.units.begin(), events.units.end(), [&](const auto& unit)
+            {
+                return !unit.hostile() && unit.behavior == 0 && unit.present(battle_->turn())
+                    && campaign_->s1_side_cell(events.map_id, unit.x, unit.y);
+            });
+    }
     std::vector<Events::Unit> allies, enemies;
     for (const auto& u : events.units)
     {
@@ -2500,6 +2520,7 @@ auto Prologue::dispatch_campaign() -> bool
         return condition == 31 && events.flags[0] && campaign_->protagonist_at_exit(events);
     };
     auto decision = Campaign::evaluate(current_stage, allies, enemies, runtime);
+    if (verify_victory) { decision = { Campaign::Outcome::victory, 1 }; }
     if (decision.outcome == Campaign::Outcome::pending)
     {
         battle_->clear_script_markers();
@@ -2817,6 +2838,16 @@ auto Prologue::set_ending_effect_audio(AniAudio::Play play, AniAudio::Stop stop)
 
 auto Prologue::ending_done() const -> bool { return ending_ && ending_->done(); }
 
+auto Prologue::continue_s1_finale() -> bool
+{
+    if (!events.s1_rules || events.stage != 35 || !ending_done()) { return false; }
+    story_route_ = campaign().selected_route(events);
+    if (!story_route_) { return false; }
+    ending_.reset();
+    phase_ = Phase::story_ready;
+    return true;
+}
+
 auto Prologue::skip_ending_movie() -> bool { return ending_ && ending_->skip_movie(); }
 
 auto Prologue::ending_page() const -> size_t { return ending_ ? ending_->page() : 0; }
@@ -2846,6 +2877,31 @@ auto Prologue::s1_preview_finished() const -> bool
 auto Prologue::defeat_finished() const -> bool { return campaign_defeated() && !defeat_frames_.empty() && defeat_frame_ >= defeat_frames_.size(); }
 
 auto Prologue::campaign_reward_report() const -> bool { return phase_ == Phase::campaign_rewards; }
+
+auto Prologue::verify_campaign_victory(bool side_route) -> bool
+{
+    if (!events.s1_rules || !in_battle() || !battle_ || computer_actions() || battle_->state() != Battle::State::idle
+        || !original_save_boundary_ready() || campaign_decision_ || !script_queue_.empty()
+        || (side_route && !campaign().stage(events.stage).side))
+    {
+        return false;
+    }
+    dispatch_campaign(true);
+    if (!campaign_decision_ || campaign_decision_->outcome != Campaign::Outcome::victory) { return false; }
+    if (side_route) { s1_side_discovered_ = true; }
+    return true;
+}
+
+auto Prologue::s1_side_prompt() -> Confirmation* { return s1_side_prompt_ ? &*s1_side_prompt_ : nullptr; }
+
+auto Prologue::resolve_s1_side_route() -> Result<bool>
+{
+    if (!s1_side_prompt_ || !s1_side_prompt_->result()) { return Result<bool>::success(false); }
+    story_route_ = *s1_side_prompt_->result() ? campaign().stage(events.stage).side : campaign().selected_route(events);
+    s1_side_prompt_.reset();
+    phase_ = Phase::story_ready;
+    return Result<bool>::success(true);
+}
 
 auto Prologue::last_reaction_target() const -> unsigned { return map_.last_reaction_target(); }
 
@@ -6603,6 +6659,8 @@ auto Prologue::restore_battle(Events restored, unsigned turn, bool resume_story,
     prestrike_presentation_.reset();
     campaign_decision_.reset();
     campaign_settled_ = false;
+    s1_side_discovered_ = false;
+    s1_side_prompt_.reset();
     campaign_blocker_.clear();
     interbattle_.reset();
     events = std::move(restored);
@@ -6744,6 +6802,20 @@ auto Prologue::secret_item_at(int x, int y) const -> bool
             });
 }
 
+auto Prologue::item_cells() const -> std::vector<Battle::Point>
+{
+    if (!events.s1_rules) { return battle_->object_cells(12); }
+    std::vector<Battle::Point> cells;
+    for (int y = 0; y < int(map_.height * 2); ++y)
+    {
+        for (int x = 0; x < int(map_.width) - (y & 1); ++x)
+        {
+            if (secret_item_at(x, y)) { cells.push_back({ x, y }); }
+        }
+    }
+    return cells;
+}
+
 auto Prologue::draw_secret_markers(std::vector<uint8_t>& image) const -> void
 {
     if (!Settings::highlight_secrets || !battle_) { return; }
@@ -6821,16 +6893,23 @@ auto Prologue::pickup_at_unit(size_t index, std::vector<uint8_t>& inventory, uin
     {
         return 0;
     }
-    unsigned id = 0;
-    battle_->mutate_random([&](auto& random, uint32_t seconds)
-        {
-            id = events.dynamic_object_chains[chain - 1][random.bounded(4, [seconds]
-                {
-                    return seconds;
-                })];
-            return true;
-        });
-    if (!id || id > item_count || (!events.dr_rules && (marker & 0x100) && !(u.abilities & 0x200000)))
+    unsigned id = events.dynamic_object_chains[chain - 1][0];
+    if (events.s1_rules)
+    {
+        if (id == 15 && u.id != 1) { return 0; }
+    }
+    else
+    {
+        battle_->mutate_random([&](auto& random, uint32_t seconds)
+            {
+                id = events.dynamic_object_chains[chain - 1][random.bounded(4, [seconds]
+                    {
+                        return seconds;
+                    })];
+                return true;
+            });
+    }
+    if (!id || id > item_count || (!events.dr_rules && !events.s1_rules && (marker & 0x100) && !(u.abilities & 0x200000)))
     {
         return 0;
     }
@@ -6839,8 +6918,10 @@ auto Prologue::pickup_at_unit(size_t index, std::vector<uint8_t>& inventory, uin
     {
         ++inventory[id - 1];
     }
-    map_.remove_dynamic_object(u.x, u.y);
-    battle_->clear_runtime_object({ u.x, u.y });
+    if (map_.remove_dynamic_object(u.x, u.y) || !events.s1_rules)
+    {
+        battle_->clear_runtime_object({ u.x, u.y });
+    }
     if (battle_->selected() == int(index))
     {
         battle_->commit_external_action();
@@ -6992,6 +7073,19 @@ auto Prologue::try_advance() -> Result<bool>
         events = std::move(staged);
         campaign_settled_ = true;
         if (preview_end) { return Result<bool>::success(true); }
+        if (events.s1_rules && events.stage == 35)
+        {
+            auto interlude = Ending::create(root_, events, disc_);
+            if (!interlude) { return Result<bool>::failure(interlude.error()); }
+            ending_.emplace(std::move(*interlude.value()));
+            phase_ = Phase::campaign_blocked;
+            return Result<bool>::success(true);
+        }
+        if (events.s1_rules && s1_side_discovered_ && stage.side)
+        {
+            s1_side_prompt_.emplace(root_, std::vector<uint8_t>{ 0xb6, 0x69, 0xa4, 0x4a, 0xac, 0x7d, 0xb8, 0x5d }, 216, 160);
+            return Result<bool>::success(true);
+        }
         if (events.victory_media)
         {
             settled_next_stage_ = settlement.next;
@@ -7747,6 +7841,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
     if (!worldOnly && phase_ == Phase::campaign_rewards && !growth_active())
     {
         campaign().render_rewards(image, campaign().stage(events.stage), events.units);
+        if (s1_side_prompt_) { s1_side_prompt_->draw(image, font); }
         return image;
     }
     if (phase_ == Phase::story_animation || phase_ == Phase::story_movement || phase_ == Phase::story_disappearance || phase_ == Phase::story_wait)
@@ -8227,16 +8322,30 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
         unsigned portraitId = line.imported_portrait;
         if (!portraitId && line.speaker > 0) { portraitId = unsigned(line.speaker); }
         const size_t index = portraitId ? size_t(portraitId - 1) * 2 : portraits.number(0);
-        if (!portraitId || index >= portraits.number(0)) { fatal("Invalid imported dialogue portrait"); }
-        const size_t portrait = portraits.number(2 + size_t(index) * 8, 4);
-        const int width = int(portraits.number(portrait + 1)) + 1;
         const auto png = root_ / "texture" / "portraits" / (std::to_string(index) + ".png");
-        if (events.s1_rules && texture_resources.active() && std::filesystem::is_regular_file(png))
+        bool drawn = false;
+        if (portraitId && events.s1_rules && texture_resources.active() && std::filesystem::is_regular_file(png))
         {
-            texture_resources.draw_group(image, "portraits", unsigned(index), 80 - width / 2, frame_y + 29, {}, nullptr).value();
+            const auto loaded = texture_resources.load_image("portraits", unsigned(index));
+            if (loaded)
+            {
+                const auto result = texture_resources.draw_group(image, "portraits", unsigned(index), 80 - loaded.value().width / 2, frame_y + 29, {}, nullptr);
+                if (!result) { report_error(result.error()); }
+                else
+                {
+                    drawn = result.value();
+                }
+            }
+            else
+            {
+                report_error(loaded.error());
+            }
         }
-        else
+        if (!drawn)
         {
+            if (!portraitId || index >= portraits.number(0)) { fatal("Invalid imported dialogue portrait"); }
+            const size_t portrait = portraits.number(2 + size_t(index) * 8, 4);
+            const int width = int(portraits.number(portrait + 1)) + 1;
             draw_original_sprite(image, dr_portraits_, dr_palette_, portrait, true, 80 - width / 2, frame_y + 29, ZeroRun::transparent).value();
         }
     }

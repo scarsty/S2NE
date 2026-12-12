@@ -292,6 +292,7 @@ auto Campaign::try_stage(unsigned id) const -> Result<Stage>
     Stage stage;
     stage.id = id;
     stage.next = bin.number(h + 12, 1);
+    stage.side = bin.number(h + 16, 1);
     stage.mode = bin.number(h + 21, 1);
     const auto json_path = stage_content_file(root_, "stage-" + std::to_string(id) + ".json");
     if (!std::filesystem::is_regular_file(root_ / "content.json") && std::filesystem::exists(json_path))
@@ -731,6 +732,30 @@ auto Campaign::try_protagonist_at_exit(const Events& events) const -> s2ne::Resu
     }
     size_t objects = attrs + 6 + word(prg_, attrs) * 2;
     return s2ne::Result<bool>::success((word(prg_, objects + (object - 1) * 2) >> 8) == 6);
+}
+
+auto Campaign::s1_side_cell(unsigned map_id, int x, int y) const -> bool
+{
+    if (!map_id) { return false; }
+    ResourceReader palette(pal_), prg(prg_);
+    const auto raw = palette.number(808 + 8 * (64 + 6 - 1), 4);
+    if (!palette || raw < 15) { return false; }
+    const size_t maps = raw - 15;
+    if (map_id > prg.number(maps)) { return false; }
+    const size_t map = maps + prg.number(maps + 2 + (map_id - 1) * 8, 4);
+    const size_t specials = map + 28 + prg.number(map + 4) * 5 + prg.number(map + 12) * 10;
+    const auto count = prg.number(map + 14);
+    if (!prg.extent(specials, count * 6)) { return false; }
+    for (size_t i = 0; i < count; ++i)
+    {
+        const size_t at = specials + i * 6;
+        if (int(int16_t(prg.number(at))) == x && int(int16_t(prg.number(at + 2))) == y
+            && prg.number(at + 4, 1) == 0xff)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 auto Campaign::protagonist_at_exit(const Events& events) const -> bool

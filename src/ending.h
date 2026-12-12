@@ -26,6 +26,7 @@ class Ending
     std::vector<unsigned> illustration_pages_;
     unsigned scroll_{}, elapsed_{}, movie_frames_{};
     std::optional<Flic> movie_;
+    std::optional<Flic> s1_movie_;
     std::optional<AniAudio> movie_audio_;
     AniAudio::Play play_audio_;
     AniAudio::Stop stop_audio_;
@@ -43,6 +44,17 @@ class Ending
     };
     std::vector<Page> sequence_;
     bool role_music_started_{};
+    struct StoryPage
+    {
+        unsigned image{}, record{}, music{}, role{};
+        std::vector<uint8_t> body, name;
+        unsigned kills{}, losses{};
+        bool cast{};
+    };
+    std::vector<StoryPage> story_pages_;
+    Result<bool> initialize_story();
+    Result<std::vector<uint8_t>> draw_story() const;
+    Result<bool> draw_story_text(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned columns) const;
     void enter_music();
     void enter();
     bool scrolling() const;

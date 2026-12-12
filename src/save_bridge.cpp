@@ -465,12 +465,16 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
     {
         return Result<Restored>::failure(make_error("Invalid saved dynamic object chain count"));
     }
-    events.dynamic_object_chains.resize(chains);
-    for (size_t i = 0; i < chains; ++i)
+    // 旧 S1 存档从未写入宝箱表；已拾完的新存档仍保留非零槽数。
+    if (!events.s1_rules || chains)
     {
-        for (size_t j = 0; j < 4; ++j)
+        events.dynamic_object_chains.resize(chains);
+        for (size_t i = 0; i < chains; ++i)
         {
-            events.dynamic_object_chains[i][j] = get(raw.words_4f6fbc, (i * 4 + j) * 2, 2);
+            for (size_t j = 0; j < 4; ++j)
+            {
+                events.dynamic_object_chains[i][j] = get(raw.words_4f6fbc, (i * 4 + j) * 2, 2);
+            }
         }
     }
     events.army_status = std::array{ raw.groups[0].status, raw.groups[1].status };

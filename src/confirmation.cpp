@@ -2,7 +2,9 @@
 
 namespace s2ne
 {
-Confirmation::Confirmation(const std::filesystem::path& root, const Menu& font, unsigned string_id, int x, int y, bool default_yes) : text_(font.text_bytes(string_id)), x_(x), y_(y), selection_(default_yes ? 0 : 1)
+Confirmation::Confirmation(const std::filesystem::path& root, const Menu& font, unsigned string_id, int x, int y, bool default_yes) : Confirmation(root, font.text_bytes(string_id), x, y, default_yes) {}
+
+Confirmation::Confirmation(const std::filesystem::path& root, std::vector<uint8_t> text, int x, int y, bool default_yes) : text_(std::move(text)), x_(x), y_(y), selection_(default_yes ? 0 : 1)
 {
     auto read = [](const auto& path)
     {
@@ -18,6 +20,12 @@ auto Confirmation::toggle() -> void { selection_ ^= 1; }
 auto Confirmation::confirm() -> void { result_ = selection_ == 0; }
 
 auto Confirmation::cancel() -> void { result_ = false; }
+
+auto Confirmation::answer(bool yes) -> void
+{
+    selection_ = yes ? 0 : 1;
+    confirm();
+}
 
 auto Confirmation::result() const -> std::optional<bool> { return result_; }
 

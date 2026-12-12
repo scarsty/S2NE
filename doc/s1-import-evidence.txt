@@ -110,7 +110,48 @@ Level and battle graphics tables
   96 -> 62 and subtracts 34 for IDs >= 97; either bank falls back to image
   44 for IDs outside the bank. Both alternatives are exported per class.
 
+Campaign ending
+  Stage 35 victory (5F644) dispatches state 16h to 629D8. 613F7 adds
+  21 to animation index 4, so this plays DAT25, OVER.FLI in ANI.BIN.
+  It then pairs STORY.CEL stills 2 and 3 with STORY.BIN text records 4
+  and 5. 64DE5 loads the ordinary next-chapter header value 52; it is
+  not an optional post-credits level. The earlier flag-15 clip in
+  chapter 23 is DAT24/CUT02.FLI, not part of this ending.
+  The story-only chapter 52 takes 5F286's >=47 path. Its zero next
+  chapter produces state 17h, dispatching 62CD0. The 5EFB7 choice's
+  No flag (18) selects music 18, still 4 / text 6, still 5 / text 3;
+  otherwise music 22 and still 6 / text 2. The cast uses the same
+  record's 20-byte name and text descriptors, but the images are
+  the separate 320x480 PCX entries DAT12–21 (62C23 -> 4599D).
+  62EA9 pans each cast card bottom to top, filters the first nine
+  by friendly role presence, and always shows the tenth without
+  text. The last DOS call prints The End and exits to DOS; the
+  native runtime returns to the title instead. DOS palette fades,
+  caption crawl, and OVER.FLI voice/effect cues are not reproduced.
+
+Treasure pickup
+  57168 reads the first chapter-matching treasure row (up to 15 item
+  bytes) after the shop rows in SHOP.BIN. 25B58 checks the low byte of
+  the unit's current special cell, awards its fixed item and zeroes
+  that slot. 3208E removes the sprite only for DOS object type 15
+  (low byte of its raw attribute). Ordinary scenery stays in place.
+  S2NE uses the existing saved dynamic slots, with four equal entries
+  per item, and initializes legacy S1 saves whose slot count is zero.
+  The DOS treasure-dependent victory conditions and ancillary item
+  effects are separate from this pickup implementation.
+
+Secret routes
+  25EF8 checks a nonzero alternate chapter and the low byte FF of a
+  six-byte x/y/word record read by 2FB01; discovery sets byte_944F4.
+  After victory, 5F286 displays the word_81DAA prompt. Acceptance returns
+  state 0Eh and 62099 -> 63779 loads dword_944F0; refusal uses the normal
+  destination. Chapters 17 and 18 both enter 41, but 41 rejoins at 19.
+  Native flow testing simulates discovery rather than walking those cells.
+
 Integration status
+  The full assembler emits all 52 chapters with the DOS primary and alternate
+  routes. Its audit records approximations and omitted mechanics; forced-win
+  route coverage does not establish DOS combat, spell, or item parity.
   Exported source-stage JSON is a verified intermediate. The stage compiler
   emits the NE layout only when explicit mappings are supplied. The diagnostic
   assembler supplies provisional mappings for stage 1 only. Its original roster

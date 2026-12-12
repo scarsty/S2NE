@@ -15,8 +15,10 @@ class Confirmation
 
 public:
     Confirmation(const std::filesystem::path& root, const Menu& font, unsigned string_id, int x, int y, bool default_yes = true);
+    Confirmation(const std::filesystem::path& root, std::vector<uint8_t> text, int x, int y, bool default_yes = true);
     void toggle();
     void confirm();
+    void answer(bool yes);
     void cancel();
     std::optional<bool> result() const;
     int selection() const;

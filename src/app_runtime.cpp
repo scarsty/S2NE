@@ -131,32 +131,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
         s2ne::Settings::prevent_friendly_fire = displaySettings.prevent_friendly_fire;
         s2ne::screen_height = displaySettings.screen_height;
         std::vector<s2ne::Flic> clips;
-        std::optional<size_t> s1TitleClip;
-        if (s1Content && options.stdioInitialSave.empty())
-        {
-            const auto opening = root / "texture" / "opening";
-            for (const auto* name : { "intro-1.flc", "intro-2.flc" })
-            {
-                const auto path = opening / name;
-                if (!std::filesystem::is_regular_file(path)) { continue; }
-                auto bytes = s2ne::read_resource(path);
-                if (!bytes)
-                {
-                    s2ne::report_error(bytes.error());
-                    continue;
-                }
-                auto clip = s2ne::Flic::create(std::move(bytes).value());
-                if (!clip)
-                {
-                    s2ne::report_error(clip.error());
-                    continue;
-                }
-                clip.value().double_pixels = true;
-                if (std::string_view(name) == "intro-2.flc") { s1TitleClip = clips.size(); }
-                clips.push_back(std::move(clip).value());
-                startup.mark(name);
-            }
-        }
         const bool skipOpening = contentRoot.has_value() || std::filesystem::is_regular_file(root / "content.json");
         if (!skipOpening)
         {
@@ -290,7 +264,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
         size_t clip = 0;
         bool running = true, paused = true, inMenu = false, inSetup = false;
         std::optional<s2ne::AniAudio> aniAudio;
-        unsigned aniFrame = s1Content ? 0u : 1u;
+        unsigned aniFrame = 1;
         auto stopEffects = [&]() -> s2ne::Result<bool>
         {
             if (!audio.effects()) { return s2ne::Result<bool>::success(true); }
@@ -328,11 +302,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             if (aniAudio)
             {
                 auto stopped = aniAudio->finish(stopEffects);
-                if (!stopped) { s2ne::report_error(stopped.error()); }
-            }
-            if (s1Content && !paused)
-            {
-                auto stopped = audio.stop_music();
                 if (!stopped) { s2ne::report_error(stopped.error()); }
             }
             SDL_ShowCursor();
@@ -379,15 +348,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 uploadSoftwareFrame(image);
             }
         };
-        if (s1Content && !clips.empty())
-        {
-            paused = false;
-            SDL_HideCursor();
-        }
-        else
-        {
-            showMenu();
-        }
+        showMenu();
         startup.mark("menu-background-hash=" + std::to_string(s2ne::resource_hash(s2ne::compose_fixed_page(title))));
         std::unique_ptr<s2ne::Prologue> prologue;
         std::optional<s2ne::Settings> settings;
@@ -1136,7 +1097,13 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             const auto& unit = prologue->events.units[size_t(selected)];
             std::vector<s2ne::BattleReports::Entry> entries{ { unit, unit.hostile(), unit.npc_class() ? 1 : 0, false } };
             auto report_background = prologue->draw(menu);
-            battleReports.emplace(root, s2ne::BattleReports::Page::roster, prologue->events, std::move(entries), std::move(report_background), nullptr, settingsState.small_font != 0);
+            auto report = s2ne::BattleReports::create(root, s2ne::BattleReports::Page::roster, prologue->events, std::move(entries), report_background, nullptr, settingsState.small_font != 0);
+            if (!report)
+            {
+                s2ne::report_error(report.error());
+                return;
+            }
+            battleReports.emplace(std::move(*report.value()));
             battleReports->detail();
             battleReports->close_to_battle();
             SDL_ShowCursor();
@@ -1230,7 +1197,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
         };
         auto startGame = [&]() -> bool
         {
-            setup.confirm();
             rawSave.reset();
             autosaveBlocked = false;
             connectedCampaign = nullptr;
@@ -1279,18 +1245,63 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             std::print("Original prologue stage={}, difficulty={}\n", prologue->events.stage, setup.confirmed);
             return true;
         };
-        if (skipOpening && (!s1Content || clips.empty()))
+        if (skipOpening)
         {
             showMenu();
             clip = clips.size();
             SDL_SetWindowTitle(window, windowTitle.c_str());
         }
+        bool newGameMovie = false;
         auto openingDelay = [&](const s2ne::Flic& animation)
         {
-            return s1Content ? animation.delay : s2ne::original_ani_frame_ms(0xAF12, animation.delay);
+            if (newGameMovie) { return animation.delay; }
+            return s2ne::original_ani_frame_ms(0xAF12, animation.delay);
         };
         uint64_t next = gameTicks();
         if (!clips.empty()) { next += openingDelay(clips.front()); }
+        auto finishNewGameMovie = [&]
+        {
+            newGameMovie = false;
+            clips.clear();
+            clip = 0;
+            paused = true;
+            SDL_ShowCursor();
+            if (startGame()) { return true; }
+            prologue.reset();
+            showMenu();
+            return false;
+        };
+        auto confirmSetup = [&]() -> bool
+        {
+            setup.confirm();
+            if (s1Content)
+            {
+                auto bytes = s2ne::read_resource(root / "texture" / "cutscene" / "movie-1.flc");
+                if (bytes)
+                {
+                    auto movie = s2ne::Flic::create(std::move(bytes).value());
+                    if (movie)
+                    {
+                        clips.clear();
+                        clips.push_back(std::move(movie).value());
+                        clip = 0;
+                        newGameMovie = true;
+                        inMenu = false;
+                        inSetup = false;
+                        paused = false;
+                        next = gameTicks();
+                        SDL_HideCursor();
+                        return true;
+                    }
+                    s2ne::report_error(movie.error());
+                }
+                else
+                {
+                    s2ne::report_error(bytes.error());
+                }
+            }
+            return startGame();
+        };
         unsigned presented = 0;
         uint64_t lastUiTick = gameTicks();
         s2ne::EdgeScrollTiming edgeScrollTiming;
@@ -1343,6 +1354,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             if (battleItems) { state["item_id"] = battleItems->selected_item(); }
             state["window_id"] = SDL_GetWindowID(window);
             if (inMenu) { state["scene"] = "title"; }
+            if (newGameMovie) { state["scene"] = "new_game_movie"; }
             if (inSetup) { state["scene"] = "setup"; }
             if (inSetup) { state["difficulty"] = setup.difficulty + 1; }
             state["campaign"] = alternateContent ? 4 : 0;
@@ -1350,6 +1362,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             if (prologue)
             {
                 state["scene"] = "prologue";
+                state["difficulty"] = prologue->events.difficulty;
                 state["text_revealing"] = prologue->text_revealing();
                 state["prologue_phase"] = prologue->diagnostic_phase();
                 state["story_event"] = prologue->diagnostic_event();
@@ -1443,6 +1456,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 state["campaign_dialogue"] = prologue->campaign_dialogue();
                 state["campaign_defeated"] = prologue->campaign_defeated();
                 state["campaign_rewards"] = prologue->campaign_reward_report();
+                if (s1Content) { state["s1_side_prompt"] = prologue->s1_side_prompt() != nullptr; }
                 state["interbattle"] = prologue->interbattle_active();
                 state["interbattle_services_allowed"] = prologue->interbattle_services_allowed();
                 state["interbattle_available_options"] = nlohmann::json::array();
@@ -1641,10 +1655,10 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 if (rawSave) { state["inventory"] = rawSave->groups[0].inventory; }
                 if (prologue->in_battle())
                 {
-                    for (const auto point : prologue->battle().object_cells(12))
+                    for (const auto point : prologue->item_cells())
                     {
                         const unsigned marker = prologue->item_marker(point.x, point.y);
-                        Json item{ { "x", point.x }, { "y", point.y }, { "marker", marker }, { "locked", bool(marker & 0x100) } };
+                        Json item{ { "x", point.x }, { "y", point.y }, { "marker", marker }, { "locked", !s1Content && bool(marker & 0x100) } };
                         const unsigned chain = marker & 255;
                         if (chain && chain <= prologue->events.dynamic_object_chains.size()) { item["item_candidates"] = prologue->events.dynamic_object_chains[chain - 1]; }
                         state["item_cells"].push_back(std::move(item));
@@ -2269,7 +2283,11 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         else if (command == "skip_opening")
                         {
                             if (!stdio || prologue) { throw std::runtime_error("opening skip requires the original opening screen"); }
-                            if (!inMenu)
+                            if (newGameMovie)
+                            {
+                                if (!finishNewGameMovie()) { throw std::runtime_error("Selected campaign could not start; see error output"); }
+                            }
+                            else if (!inMenu)
                             {
                                 clip = clips.size();
                                 showMenu();
@@ -2305,7 +2323,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         else if (command == "setup_confirm")
                         {
                             if (!inSetup) { throw std::runtime_error("setup confirmation unavailable"); }
-                            if (!startGame()) { throw std::runtime_error("Selected campaign could not start; see error output"); }
+                            if (!confirmSetup()) { throw std::runtime_error("Selected campaign could not start; see error output"); }
                         }
                         else if (command == "observe") { response["state"] = stdioObserve(); }
                         else if (command == "observe_movement_graph")
@@ -2622,6 +2640,28 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                             showPrologue();
                             stdioPending = response;
                             stdioReadyAt = nowUi;
+                        }
+                        else if (command == "verify_s1_victory")
+                        {
+                            if (!options.headlessSpeed || !isolatedSaveRoot || !s1Content || !prologue || !rawSave
+                                || battleMenu || battleReports || skillMenu || itemMenu || saveMenu || settings
+                                || !prologue->verify_campaign_victory(request->value("discover_side", false)))
+                            {
+                                throw std::runtime_error("Victory verification requires an idle S1 battle with isolated headless saves");
+                            }
+                            showPrologue();
+                        }
+                        else if (command == "s1_side_choose")
+                        {
+                            auto* prompt = prologue ? prologue->s1_side_prompt() : nullptr;
+                            if (!prompt || !request->contains("accept") || !request->at("accept").is_boolean())
+                            {
+                                throw std::runtime_error("S1 side-stage choice requires an active prompt and a boolean answer");
+                            }
+                            prompt->answer(request->at("accept").get<bool>());
+                            auto resolved = prologue->resolve_s1_side_route();
+                            if (!resolved || !resolved.value()) { throw std::runtime_error("S1 side-stage choice failed"); }
+                            showPrologue();
                         }
                         else if (command == "objectives_confirm")
                         {
@@ -3118,7 +3158,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 }
                 if (prologue->ending_active())
                 {
-                    if (!prologue->events.ending_statistics)
+                    if (!s1Content && !prologue->events.ending_statistics)
                     {
                         auto captured = s2ne::SaveBridge::capture(prologue->events, prologue->battle_turn(), prologue->camera(), &*rawSave);
                         auto restored = s2ne::SaveBridge::restore(root, captured);
@@ -3132,8 +3172,17 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         std::print("Native ending presentation phase={}/{} {}\n", endingObserved + 1, prologue->ending_pages(), prologue->ending_description());
                     }
                     showPrologue();
-                    if (prologue->ending_done())
+                    if (prologue->ending_done() && !prologue->continue_s1_finale())
                     {
+                        if (s1Content)
+                        {
+                            prologue.reset();
+                            rawSave.reset();
+                            connectedCampaign = nullptr;
+                            autosaveBlocked = false;
+                            showMenu();
+                            continue;
+                        }
                         running = false;
                     }
                 }
@@ -4345,6 +4394,38 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                     }
                     continue;
                 }
+                if (newGameMovie)
+                {
+                    if ((event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+                    {
+                        finishNewGameMovie();
+                    }
+                    continue;
+                }
+                if (auto* prompt = prologue ? prologue->s1_side_prompt() : nullptr)
+                {
+                    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+                    {
+                        const auto key = event.key.key;
+                        if (key == SDLK_ESCAPE) { prompt->cancel(); }
+                        else if (key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_TAB) { prompt->toggle(); }
+                        else if (key == SDLK_RETURN || key == SDLK_SPACE) { prompt->confirm(); }
+                    }
+                    else if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+                    {
+                        s2ne::legacy_event_coordinates(renderer, &event);
+                        if (event.type == SDL_EVENT_MOUSE_MOTION) { prompt->mouse(event.motion.x, event.motion.y, false); }
+                        else if (event.button.button == SDL_BUTTON_RIGHT) { prompt->cancel(); }
+                        else
+                        {
+                            prompt->mouse(event.button.x, event.button.y, event.button.button == SDL_BUTTON_LEFT);
+                        }
+                    }
+                    auto resolved = prologue->resolve_s1_side_route();
+                    if (!resolved) { s2ne::report_error(resolved.error()); }
+                    showPrologue();
+                    continue;
+                }
                 if (prologue && prologue->imported_preview())
                 {
                     if (event.type == SDL_EVENT_KEY_DOWN)
@@ -5552,7 +5633,12 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                             overview->load(prologue->events.map_id);
                         }
                         auto report_background = prologue->draw(menu);
-                        battleReports.emplace(root, page, prologue->events, std::move(entries), std::move(report_background), overview ? &*overview : nullptr, settingsState.small_font != 0);
+                        auto report = s2ne::BattleReports::create(root, page, prologue->events, std::move(entries), report_background, overview ? &*overview : nullptr, settingsState.small_font != 0);
+                        if (report) { battleReports.emplace(std::move(*report.value())); }
+                        else
+                        {
+                            s2ne::report_error(report.error());
+                        }
                     }
                     if (!saveMenu && (request.action == s2ne::BattleMenu::Action::load || request.action == s2ne::BattleMenu::Action::save))
                     {
@@ -5754,7 +5840,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                     bool confirm = setup.mouse(x, y, down && event.button.button == SDL_BUTTON_LEFT);
                     if (confirm)
                     {
-                        startGame();
+                        confirmSetup();
                     }
                     else if (down)
                     {
@@ -5801,12 +5887,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                     }
                     showMenu();
                 }
-                if (s1Content && !paused && !inMenu && !prologue && clip < clips.size() && ((event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_FINGER_DOWN))
-                {
-                    clip = clips.size();
-                    showMenu();
-                    continue;
-                }
                 if (!inMenu && !prologue && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT)
                 {
                     showMenu();
@@ -5831,7 +5911,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                             setup.move(1);
                             showSetup();
                         }
-                        else if (event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE) { startGame(); }
+                        else if (event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE) { confirmSetup(); }
                         continue;
                     }
                     if (event.key.key == SDLK_ESCAPE && !inMenu)
@@ -5894,13 +5974,16 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 if (!frame)
                 {
                     s2ne::report_error(frame.error());
-                    if (!s1Content) { return EXIT_FAILURE; }
-                    clip = clips.size();
-                    showMenu();
+                    if (!newGameMovie) { return EXIT_FAILURE; }
+                    finishNewGameMovie();
                 }
                 else if (!frame.value())
                 {
-                    if (clip + 1 < clips.size())
+                    if (newGameMovie)
+                    {
+                        finishNewGameMovie();
+                    }
+                    else if (clip + 1 < clips.size())
                     {
                         if (aniAudio)
                         {
@@ -5925,13 +6008,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         auto advanced = aniAudio->advance(++aniFrame, playAni, stopEffects);
                         if (!advanced) { s2ne::report_error(advanced.error()); }
                     }
-                    if (s1TitleClip == clip && aniFrame == 0 && audioAvailable)
-                    {
-                        // DOS 613F7 的动画脚本指定 MIDI，即使平时开启 CD 音乐。
-                        const auto started = playMidi(21);
-                        if (!started) { s2ne::report_error(started.error()); }
-                    }
-                    if (s1Content) { ++aniFrame; }
                     if (stdio) { stdioLogicalFrame = rgba; }
                     presentationDirty = true;
                     if (s2ne::texture_resources.active())

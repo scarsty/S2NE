@@ -39,7 +39,7 @@ public:
     };
     struct Stage
     {
-        unsigned id{}, next{}, mode{};
+        unsigned id{}, next{}, mode{}, side{};
         std::array<std::vector<int>, 2> victory;
         std::vector<int> defeat;
         std::vector<Reward> rewards;
@@ -107,6 +107,7 @@ public:
     unsigned animation_sequence_length(unsigned appearance, unsigned sequence) const;
     s2ne::Result<bool> try_protagonist_at_exit(const Events& events) const;
     bool protagonist_at_exit(const Events& events) const;
+    bool s1_side_cell(unsigned map_id, int x, int y) const;
     static bool living(const Events::Unit& u);
     static std::optional<bool> contact_predicate(const Events& events, const Battle& battle, size_t event);
     static bool absent(std::span<const Events::Unit> roster, int selector);

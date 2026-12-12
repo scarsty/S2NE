@@ -96,6 +96,8 @@ class Map
     std::array<uint8_t, 80> event_flags_{};
     std::vector<std::array<unsigned, 4>> dynamic_object_chains_;
     unsigned item_count_ = 302;
+    bool s1_rules_{};
+    bool treasure_object(unsigned attribute) const;
     bool composing_static_ = false;
     std::vector<size_t> cleared_object_cells_;
     struct DynamicObject

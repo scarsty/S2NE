@@ -4,7 +4,8 @@ namespace s2ne
 {
 bool BattleReports::detail_button_available(unsigned button) const
 {
-    return button < 2 || inspection_available_.at(size_t(first_ + row_)).at(button - 2);
+    if (button == 0) { return !ability_names_.empty(); }
+    return button == 1 || inspection_available_.at(size_t(first_ + row_)).at(button - 2);
 }
 
 s2ne::Result<SharedBytes> BattleReports::try_read(const std::filesystem::path& p)
@@ -152,7 +153,12 @@ s2ne::Result<bool> BattleReports::try_roster_row_validated(std::vector<uint8_t>&
     // 45706D draws the portrait and the row fields directly.  The old
     // implementation copied the battle status bar into the row, which is
     // a different caller (4571EB) and produced the visibly corrupt list.
-    if (entry.unit.portrait)
+    if (s1_rules_ && entry.unit.portrait)
+    {
+        auto portrait = status_.try_portrait(image, entry.unit.portrait, 12, base + 4);
+        if (!portrait) { return portrait; }
+    }
+    else if (entry.unit.portrait)
     {
         size_t g = dword(pal_, 824) - 58, p = g + dword(cel_, g + 2 + (entry.unit.portrait * 2 - 1) * 8);
         auto portrait = draw_original_sprite(image, cel_, pal_, p, true, 12, base + 4, ZeroRun::transparent);
@@ -257,6 +263,7 @@ s2ne::Result<bool> BattleReports::initialize(const std::filesystem::path& root, 
     {
         return s2ne::Result<bool>::failure(make_error("Battle report requires640x480 RGBA"));
     }
+    s1_rules_ = events.s1_rules;
     enemy_strength_visible_ = events.army_modes && ((*events.army_modes)[1] & 4);
     auto skills = Skills::create(root, small_font);
     if (!skills) { return s2ne::Result<bool>::failure(skills.error()); }
@@ -273,7 +280,7 @@ s2ne::Result<bool> BattleReports::initialize(const std::filesystem::path& root, 
     size_t cursor = reader.number(6, 4);
     const unsigned count = reader.number(10);
     if (!reader) { return s2ne::Result<bool>::failure(reader.error()); }
-    if (!count || count > 33 || cursor >= kinds.value().size())
+    if ((!count && !events.s1_rules) || count > 33 || (count && cursor >= kinds.value().size()))
     {
         return s2ne::Result<bool>::failure(make_error("Invalid 427BD5 ability name table"));
     }
@@ -351,6 +358,11 @@ s2ne::Result<std::unique_ptr<BattleReports>> BattleReports::create(const std::fi
     if (!font) { return s2ne::Result<std::unique_ptr<BattleReports>>::failure(font.error()); }
     auto status = UnitStatus::create(root);
     if (!status) { return s2ne::Result<std::unique_ptr<BattleReports>>::failure(status.error()); }
+    if (events.s1_rules)
+    {
+        auto imported = status.value()->try_import_portraits(root);
+        if (!imported) { return s2ne::Result<std::unique_ptr<BattleReports>>::failure(imported.error()); }
+    }
     auto cel = try_read(root / "SUPERSP.CEL");
     if (!cel) { return s2ne::Result<std::unique_ptr<BattleReports>>::failure(cel.error()); }
     auto pal = try_read(root / "SUPERSP.PAL");
@@ -418,7 +430,7 @@ void BattleReports::proficiencies()
 
 void BattleReports::abilities()
 {
-    if (page_ == Page::detail)
+    if (page_ == Page::detail && detail_button_available(0))
     {
         page_ = Page::abilities;
         detail_address_ = 0x4569E2;
@@ -449,7 +461,7 @@ void BattleReports::detail()
 {
     if (page_ == Page::roster)
     {
-        detail_button_ = 0;
+        detail_button_ = detail_button_available(0) ? 0 : 1;
         detail_address_ = 0x455C7B;
         page_ = Page::detail;
     }
