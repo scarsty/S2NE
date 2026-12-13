@@ -20,6 +20,7 @@ class Campaign
     SharedBytes bin_, pal_, cel_, prg_;
     std::vector<uint8_t> items_;
     Menu font_;
+    bool s1_directions_{};
     size_t table() const;
     s2ne::Result<size_t> try_header(unsigned stage) const;
     size_t header(unsigned stage) const;

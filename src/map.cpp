@@ -1,7 +1,17 @@
 ﻿#include "map.h"
+#include "battle_direction.h"
 
 namespace s2ne
 {
+auto Map::unit_pose_time(const Events::Unit& unit, uint64_t elapsed) const -> uint64_t
+{
+    if (unit.movement_pose || (s1_rules_ && unit.action_state != 1))
+    {
+        return uint64_t(unit.movement_frame) * 190;
+    }
+    return idle_pose_time_.value_or(elapsed);
+}
+
 auto Map::viewport_pixel(const std::vector<uint8_t>& source, int x, int y) const -> uint8_t
 {
     const int sx = camera_x + x, sy = camera_y + y;
@@ -467,7 +477,7 @@ auto Map::try_mask_selection_units(std::vector<uint8_t>& pixels, int x, int y, c
         if (!unit.appearance || unit.x < 0 || unit.y < 0 || unsigned(unit.y) >= height * 2 || unsigned(unit.x) >= width - (unsigned(unit.y) & 1)) { return Result<bool>::failure(make_error("Invalid selection unit mask source")); }
         const int other_elevation = prg_.at(cells + (size_t(unit.y) * width + unit.x) * 5);
         if (!other_elevation) { continue; }
-        auto frame = try_idle_frame(unit.appearance, unit.movement_pose ? uint64_t(unit.movement_frame) * 190 : idle_pose_time_.value_or(elapsed), unit.direction, unit.animation_action);
+        auto frame = try_idle_frame(unit.appearance, unit_pose_time(unit, elapsed), unit.direction, unit.animation_action);
         if (!frame) { return Result<bool>::failure(frame.error()); }
         const size_t index = group(1), frames = group(2);
         const unsigned first = word(prg_, index + 2 + (unit.appearance - 1) * 8 + 2);
@@ -1597,6 +1607,8 @@ auto Map::try_idle_frame(unsigned appearance, uint64_t elapsed_ms, unsigned dire
     {
         return Result<unsigned>::failure(make_error("Invalid original unit action sequence"));
     }
+    if (s1_rules_) { requested = s1_sequence_index(requested); }
+    if (requested >= 30) { return Result<unsigned>::failure(make_error("Missing S1 direction sequence")); }
     for (unsigned sequence = 0; sequence < requested; ++sequence)
     {
         while (animation < end && prg_.at(animation))
@@ -2006,7 +2018,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
         }
         size_t metadata = index + 2 + (unit.appearance - 1) * 8;
         unsigned first = word(prg_, metadata + 2);
-        uint64_t pose_time = unit.movement_pose ? uint64_t(unit.movement_frame) * 190 : idle_pose_time_.value_or(elapsed_ms);
+        uint64_t pose_time = unit_pose_time(unit, elapsed_ms);
         if (summon_target_) { pose_time = 0; }
         if (arrival_target_) { pose_time = arrival_pose_time_; }
         auto frame_result = try_idle_frame(unit.appearance, pose_time, unit.direction, unit.animation_action);
@@ -2444,8 +2456,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
             }
             if (*external_units_available)
             {
-                const uint64_t pose_time = pose.unit.movement_pose ? uint64_t(pose.unit.movement_frame) * 190 : idle_pose_time_.value_or(elapsed_ms);
-                auto drawn = texture_resources.draw_unit(image, pose.unit.appearance, pose.unit.animation_action, pose.unit.direction & 3, pose_time,
+                auto drawn = texture_resources.draw_unit(image, pose.unit.appearance, pose.unit.animation_action, pose.unit.direction & 3, unit_pose_time(pose.unit, elapsed_ms),
                     pose.left, pose.top, pose.w, pose.h, pose.pixels);
                 if (!drawn) { return Result<bool>::failure(drawn.error()); }
                 external_drawn = true;

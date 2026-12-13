@@ -480,6 +480,7 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
     events.army_status = std::array{ raw.groups[0].status, raw.groups[1].status };
     events.army_modes = std::array{ get(raw.groups[0].metadata, 4, 4), get(raw.groups[1].metadata, 4, 4) };
     const auto stage_templates = events.units;
+    const bool migrate_dr_spells = events.dr_rules && stage >= 1 && stage <= 103 && !raw.dr_spell_slots_normalized && !imported_directory;
     events.units.clear();
     for (unsigned group = 0; group < 2; ++group)
     {
@@ -512,6 +513,32 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
             u.behavior = restoredBehavior;
             u.appearance = events.class_for_control(u.appearance, u.controllable());
             put(record, 4, u.appearance);
+            if (migrate_dr_spells && !(u.status_flags & 0x10))
+            {
+                // Only migrate an intact legacy loadout that matches the current stage role.
+                const Events::Unit* source = nullptr;
+                for (const auto& candidate : stage_templates)
+                {
+                    if (candidate.id != u.id || candidate.name != u.name || candidate.appearance != u.appearance
+                        || candidate.hostile() != u.hostile() || candidate.controllable() != u.controllable()) { continue; }
+                    if (source && (source->legacy_dr_learned != candidate.legacy_dr_learned || source->learned != candidate.learned))
+                    {
+                        source = nullptr;
+                        break;
+                    }
+                    source = &candidate;
+                }
+                if (source && source->legacy_dr_learned && u.learned == *source->legacy_dr_learned)
+                {
+                    u.learned = source->learned;
+                    for (size_t i = 0; i < u.learned.size(); ++i)
+                    {
+                        if (u.learned[i] & ~(*source->legacy_dr_learned)[i]) { u.learned_proficiency[i] = std::max(u.learned_proficiency[i], source->learned_proficiency[i]); }
+                        put(record, 0xFB + 2 * i, u.learned[i]);
+                        put(record, 0xE3 + 2 * i, u.learned_proficiency[i]);
+                    }
+                }
+            }
             if (events.stage >= 201 && (group == 1 || ai == 1))
             {
                 auto source = std::find_if(stage_templates.begin(), stage_templates.end(), [&](const auto& unit)
@@ -557,7 +584,8 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
     events.script_route = int32_t(get(raw.globals_4f7cd0, 0x10, 4));
     events.campaign_currencies = std::array<int32_t, 2>{ int32_t(get(raw.stage_4fb478, 0, 4)), int32_t(get(raw.stage_4fb478, 4, 4)) };
     events.ending_statistics = std::array<int32_t, 5>{ int32_t(get(raw.stage_4fb478, 8, 4)), int32_t(int8_t(raw.globals_4f7cd0[28])), int32_t(get(raw.stage_4fb478, 0, 4)), int32_t(get(raw.stage_4fb478, 4, 4)), int32_t(get(raw.groups[0].metadata, 8, 4)) };
-    return Result<Restored>::success({ std::move(events), get(raw.globals_4f7cd0, 12, 4), restored_camera, raw });
+    if (migrate_dr_spells) { raw.dr_spell_slots_normalized = true; }
+    return Result<Restored>::success({ std::move(events), get(raw.globals_4f7cd0, 12, 4), restored_camera, std::move(raw) });
 }
 
 auto SaveBridge::restore(const std::filesystem::path& root, const Save::State& raw) -> Restored

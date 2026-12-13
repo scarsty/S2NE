@@ -99,6 +99,7 @@ public:
         std::array<int, 4> equipment_stat_deltas{};    // runtime +13Ah/+13Ch/+13Eh/+140h
         std::array<unsigned, 4> initial_status{};
         std::array<unsigned, 11> learned{};
+        std::optional<decltype(learned)> legacy_dr_learned;
         std::array<unsigned, 11> learned_proficiency{};    // runtime +E3h; learned bits remain at +FBh
         std::array<unsigned, 6> weapon_proficiency{};      // runtime +D7h..+E1h
         unsigned special_proficiency{};                    // runtime +F9h

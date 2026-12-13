@@ -47,6 +47,7 @@ public:
         std::vector<uint16_t> event_states;
         std::optional<std::array<int32_t, 6>> script_statistics;
         std::optional<std::array<uint16_t, 4>> victory_media;
+        bool dr_spell_slots_normalized{};
         bool battle_context() const;
     };
 

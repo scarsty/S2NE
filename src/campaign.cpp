@@ -1,5 +1,6 @@
 ﻿#include "campaign.h"
 #include "battle.h"
+#include "battle_direction.h"
 #include "path_encoding.h"
 
 namespace s2ne
@@ -61,6 +62,12 @@ auto Campaign::create(const std::filesystem::path& root) -> Result<Campaign>
 {
     Campaign result;
     result.root_ = root;
+    std::ifstream manifest(root / "content.json");
+    if (manifest)
+    {
+        const auto content = nlohmann::json::parse(manifest, nullptr, false);
+        result.s1_directions_ = content.is_object() && content.contains("name") && content["name"] == "S1";
+    }
     auto font = Menu::create(root);
     if (!font)
     {
@@ -651,6 +658,7 @@ auto Campaign::try_animation_sequence_length(unsigned appearance, unsigned seque
 {
     size_t index = dword(pal_, 808 + 8 * 64) - 10;
     unsigned count = word(prg_, index);
+    if (s1_directions_) { sequence = s1_sequence_index(sequence); }
     if (!appearance || appearance > count || sequence >= 30)
     {
         return s2ne::Result<unsigned>::failure(make_error("Unsupported original grouped appearance sequence"));

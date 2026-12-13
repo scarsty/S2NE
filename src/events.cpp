@@ -1,4 +1,5 @@
 ﻿#include "events.h"
+#include "battle_direction.h"
 #include "path_encoding.h"
 
 namespace s2ne
@@ -1433,6 +1434,32 @@ auto Events::load_stage_validated(unsigned id) -> void
         {
             unit.learned[j] = word(p + 79 + j * 2);
         }
+        if (dr_rules && id >= 1 && id <= 103)
+        {
+            // DR stage records use original group/slot coordinates; the combat engine uses NE records.
+            struct Remap
+            {
+                unsigned dr_group, dr_slot, ne_group, ne_slot;
+            };
+            constexpr Remap replacements[]{
+                { 1, 4, 3, 9 },     // 裂地術 -> 裂地術 (29)
+                { 2, 4, 2, 7 },     // 降低防禦 -> 毒擊 (17, reduces attack and defense)
+                { 2, 8, 2, 9 },     // 核融爆 -> 黑暗漩渦 (19, ordinary caster-centered damage)
+                { 3, 9, 6, 7 },     // 狂雷怒濤 -> 連環閃電 (59, ordinary lightning damage)
+                { 4, 8, 3, 11 },    // 冰柱漩渦 -> 寒冰風暴 (31, ordinary area damage)
+                { 5, 8, 2, 8 },     // 吸血大法 -> 吸血大法 (18)
+                { 5, 9, 2, 9 },     // 黑暗漩渦 -> 黑暗漩渦 (19)
+                { 8, 3, 4, 4 },     // 金蠶蠱 -> 金蠶蠱 (36)
+                { 8, 6, 4, 8 },     // 傀儡血咒 -> 傀儡血咒 (40)
+            };
+            const auto source = unit.learned;
+            for (auto r : replacements) { unit.learned[r.dr_group - 1] &= ~(1u << (r.dr_slot - 1)); }
+            for (auto r : replacements)
+            {
+                if (source[r.dr_group - 1] & (1u << (r.dr_slot - 1))) { unit.learned[r.ne_group - 1] |= 1u << (r.ne_slot - 1); }
+            }
+            if (source != unit.learned) { unit.legacy_dr_learned = source; }
+        }
         // 463914 locates the 37-byte ability records after the two-byte group directory.
         size_t ability_header = entry(2), ability_record = ability_header + 9 + learned_ability_count * 2;
         unsigned ability_index = 0;
@@ -1605,6 +1632,7 @@ auto Events::load_stage_validated(unsigned id) -> void
         }
         unit.runtime_flags30 = unit.flags30();
         unit.direction = bin_.at(p + 50) & 3;
+        if (s1_rules) { unit.direction = s1_to_battle_direction[unit.direction]; }
         unit.animation_action = bin_.at(p + 50) >> 2;
         unit.first_turn = int(int8_t(bin_.at(p + 51)));
         unit.last_turn = int(int8_t(bin_.at(p + 52)));

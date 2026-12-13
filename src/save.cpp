@@ -2,6 +2,11 @@
 
 namespace s2ne
 {
+namespace
+{
+constexpr std::array<uint8_t, 8> dr_spell_slots_signature{ 'S', '2', 'N', 'E', 'D', 'R', 'S', 1 };
+}
+
 auto Save::Group::role_selectors() const -> std::vector<int>
 {
     std::vector<int> roles;
@@ -156,9 +161,16 @@ auto Save::try_decode(std::span<const uint8_t> bytes, size_t items) -> Result<St
         }
         cursor += count * 2;
     }
-    bool sawCarried = false, sawStatistics = false, sawMedia = false;
+    bool sawCarried = false, sawStatistics = false, sawMedia = false, sawDrSpells = false;
     while (cursor != bytes.size())
     {
+        if (bytes.size() - cursor >= dr_spell_slots_signature.size() && std::equal(dr_spell_slots_signature.begin(), dr_spell_slots_signature.end(), bytes.begin() + cursor))
+        {
+            if (sawDrSpells) { return invalid(); }
+            sawDrSpells = true;
+            cursor += dr_spell_slots_signature.size();
+            continue;
+        }
         constexpr std::array<uint8_t, 8> statisticsMagic{ 'S', '2', 'N', 'E', 'S', 'T', 'A', 1 };
         constexpr std::array<uint8_t, 8> mediaMagic{ 'S', '2', 'N', 'E', 'M', 'E', 'D', 1 };
         if (bytes.size() - cursor >= 8 && std::equal(mediaMagic.begin(), mediaMagic.end(), bytes.begin() + cursor))
@@ -260,6 +272,12 @@ auto Save::decode_validated(std::span<const uint8_t> bytes, size_t items) -> Sta
     {
         std::array<uint8_t, 8> magic{};
         r.take(magic);
+        if (magic == dr_spell_slots_signature)
+        {
+            if (s.dr_spell_slots_normalized) { fail(); }
+            s.dr_spell_slots_normalized = true;
+            continue;
+        }
         if (magic == std::array<uint8_t, 8>{ 'S', '2', 'N', 'E', 'M', 'E', 'D', 1 })
         {
             if (s.victory_media) { fail(); }
@@ -397,6 +415,7 @@ auto Save::encode_validated(const State& s, size_t items) -> std::vector<uint8_t
         append(out, std::array<uint8_t, 8>{ 'S', '2', 'N', 'E', 'M', 'E', 'D', 1 });
         for (auto value : *s.victory_media) { number(out, value, 2); }
     }
+    if (s.dr_spell_slots_normalized) { append(out, dr_spell_slots_signature); }
     return out;
 }
 

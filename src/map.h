@@ -97,6 +97,7 @@ class Map
     std::vector<std::array<unsigned, 4>> dynamic_object_chains_;
     unsigned item_count_ = 302;
     bool s1_rules_{};
+    uint64_t unit_pose_time(const Events::Unit& unit, uint64_t elapsed) const;
     bool treasure_object(unsigned attribute) const;
     bool composing_static_ = false;
     std::vector<size_t> cleared_object_cells_;

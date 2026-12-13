@@ -1,4 +1,5 @@
 ﻿#include "battle.h"
+#include "battle_direction.h"
 
 namespace s2ne
 {
@@ -336,6 +337,22 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
         const auto content = nlohmann::json::parse(manifest, nullptr, false);
         if (!content.is_object()) { return Result<Battle>::failure(make_error("Invalid battle content manifest")); }
         result.s1_terrain_ = content.contains("name") && content.at("name") == "S1";
+        if (result.s1_terrain_)
+        {
+            for (auto& appearance : result.action_sequences_)
+            {
+                auto source = std::move(appearance);
+                for (unsigned i = 0; i < appearance.size(); ++i)
+                {
+                    const auto index = s1_sequence_index(i);
+                    if (index < source.size()) { appearance[i] = std::move(source[index]); }
+                    else
+                    {
+                        appearance[i].clear();
+                    }
+                }
+            }
+        }
     }
     // sub_4262EC loads ICONSO from DAT item 5; sub_4785E6 uses
     // pointer slots 35/36/37 = DAT entries 36/37/38 (slot 0 is entry 1).
@@ -1749,9 +1766,9 @@ auto Battle::select_unit(std::vector<Events::Unit>& units, size_t index, unsigne
     command_entry_pending_ = true;
     command_ = 0;
     state_ = State::command;
-    // 439A0E -> 447E59 enters action 1 before the command/movement loop.
     units[index].action_state = 1;
-    if (units[index].animation_action != 1)
+    // S1 20381 继续播放当前动作；NE 439A0E -> 447E59 在进入指令循环前切到动作 1。
+    if (!s1_terrain_ && units[index].animation_action != 1)
     {
         units[index].animation_action = 1;
         units[index].movement_frame = 0;
@@ -4484,7 +4501,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
         selected_ = int(index);
         auto& actor = units[index];
         actor.action_state = 1;
-        actor.animation_action = 1;
+        if (!s1_terrain_) { actor.animation_action = 1; }
         hostile_path_.clear();
         hostile_path_cursor_ = 0;
         hostile_target_ = -1;
@@ -4608,6 +4625,7 @@ auto Battle::advance_hostile(std::vector<Events::Unit>& units, size_t index, Poi
     actor.movement_pose = false;
     auto pose = actor;
     pose.movement_pose = true;
+    if (s1_terrain_) { pose.animation_action = 0; }
     if (movement_class >= 3 && movement_class <= 5)
     {
         pose.movement_visual_class = movement_class;
@@ -6451,6 +6469,7 @@ auto Battle::click(std::vector<Events::Unit>& units, Point p) -> bool
             }
             auto pose = units[selected_];
             pose.movement_pose = true;
+            if (s1_terrain_) { pose.animation_action = 0; }
             if (movement_class >= 3 && movement_class <= 5)
             {
                 pose.movement_visual_class = movement_class;

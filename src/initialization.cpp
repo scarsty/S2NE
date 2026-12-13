@@ -1110,6 +1110,7 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
         return Result<Save::State>::failure(loaded.error());
     }
     Save::State raw;
+    raw.dr_spell_slots_normalized = expanded.dr_rules && stage >= 1 && stage <= 103;
     raw.script_statistics = script_statistics;
     raw.flags_4f7d10 = expanded.flags;
     raw.event_states = expanded.save_event_states();
@@ -1322,7 +1323,8 @@ auto Initialization::try_transition_stage(const std::filesystem::path& root, con
     {
         return Result<Save::State>::failure(restored.error());
     }
-    auto completed = std::move(restored).value().events;
+    auto restored_stage = std::move(restored).value();
+    auto& completed = restored_stage.events;
     if (custom_previous)
     {
         authorized = Campaign(root).selected_route(completed) == deployed.stage;
@@ -1362,6 +1364,11 @@ auto Initialization::try_transition_stage(const std::filesystem::path& root, con
     source.flags = deployed.flags;
     source.load_stage(deployed.stage);
     auto raw = settled;
+    if (source.dr_rules)
+    {
+        if (!raw.dr_spell_slots_normalized && restored_stage.raw.dr_spell_slots_normalized) { raw = std::move(restored_stage.raw); }
+        if (deployed.stage >= 1 && deployed.stage <= 103) { raw.dr_spell_slots_normalized = true; }
+    }
     raw.victory_media.reset();
     {
         // Both 40FEE9 (battle) and 410478 (story) call44A4A9 before loading arrivals.
