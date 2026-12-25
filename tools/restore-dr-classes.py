@@ -7,6 +7,8 @@ import struct
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
+from dr_stage_json import stage_input_directory
+
 
 cv = importlib.import_module('convert-dr-content')
 equipment = importlib.import_module('repair-dr-equipment')
@@ -89,7 +91,15 @@ def cross_promotion_pairs(source, ne_kinds, explicit, excluded):
 
 
 def rebuild(root, output):
-    dr, original = root / 'dr', root / 'json/dr'
+    dr, ne = root / 'dr', root / 'ne'
+    archive = root / 'S2NE' / 'analysis' / 'content-imports' / 'dr'
+    original = archive / 'legacy-preview'
+    if not original.is_dir():
+        original = dr / 'legacy-preview'
+    if not original.is_dir():
+        original = root / 'json/dr'
+    if not ne.is_dir():
+        ne = root
     live = {file: (dr / file).read_bytes() for file in ('KINDSP.BIN', 'SUPERSP.PAL', 'SUPERSP.BIN', 'SUPERSP.PRG', 'SUPERSP.DAT')}
     kinds, pal, binary = (bytearray(live[key]) for key in ('KINDSP.BIN', 'SUPERSP.PAL', 'SUPERSP.BIN'))
     manifest = load(dr / 'content.json')
@@ -101,7 +111,7 @@ def rebuild(root, output):
     dr_count = len(source)
     if old_count != 319 or dr_count != 162 or sorted(ne_ids.values()) != list(range(163, 253)):
         raise ValueError('Unexpected initial DR layout; use unmodified migration inputs')
-    ne_kinds = list(records((root / 'KINDSP.BIN').read_bytes()))
+    ne_kinds = list(records((ne / 'KINDSP.BIN').read_bytes()))
     explicit, excluded = workbook(root / '复仇北方互转表.xlsx')
     pairs, disabled = cross_promotion_pairs(source, ne_kinds, explicit, excluded)
     if any(not 1 <= d <= dr_count or not 1 <= n <= len(ne_kinds) for d, n in pairs):
@@ -112,8 +122,8 @@ def rebuild(root, output):
     total = max(ne_ids.values())
     class_rows = list(records(kinds)) + [None] * (total - old_count)
     growth = growth_rows(binary, pal, old_count) + [None] * (total - old_count)
-    ne_pal = (root / 'SUPERSP.PAL').read_bytes()
-    ne_growth = growth_rows((root / 'SUPERSP.BIN').read_bytes(), ne_pal, len(ne_kinds))
+    ne_pal = (ne / 'SUPERSP.PAL').read_bytes()
+    ne_growth = growth_rows((ne / 'SUPERSP.BIN').read_bytes(), ne_pal, len(ne_kinds))
     prg = cv.unpack_primary(live['SUPERSP.PRG'])
     groups = [prg[at:at + size] for at, size in world.spans(live['SUPERSP.PRG'], 0)]
     sprites = sprite_rows(groups[0]) + [None] * (total - old_count)
@@ -121,7 +131,7 @@ def rebuild(root, output):
     source_prg = (original / 'map-resources.prg').read_bytes()
     at = num(source_pal, 1320) - 10
     dr_sprites = sprite_rows(source_prg[at:at + num(source_pal, 1324) - 10])[-dr_count:]
-    ne_prg = cv.unpack_primary((root / 'SUPERSP.PRG').read_bytes())
+    ne_prg = cv.unpack_primary((ne / 'SUPERSP.PRG').read_bytes())
     at = num(ne_pal, 1320) - 10
     ne_sprites = sprite_rows(ne_prg[at:at + num(ne_pal, 1324) - 10])
     original_frame_count = num(source_prg, num(source_pal, 1328) - 11, 2)
@@ -129,7 +139,8 @@ def rebuild(root, output):
         raise ValueError('DR/NE frame banks no longer match current archive')
     promotion_ids = {entry['id']: entry['source_id'] for entry in source}
     actions = load(original / 'actions.json')['records']
-    dr_growth = load(dr / 'growth-source.json')['records']
+    growth_file = archive / 'growth-source.json'
+    dr_growth = load(growth_file if growth_file.is_file() else dr / 'growth-source.json')['records']
     for entry, original_sprite, row in zip(source, dr_sprites, dr_growth, strict=True):
         i = entry['source_id'] - 1
         record = cv.class_record(entry)
@@ -227,10 +238,10 @@ def rebuild(root, output):
     for key, data in {'KINDSP.BIN': kinds, 'SUPERSP.PAL': pal, 'SUPERSP.BIN': binary, 'SUPERSP.PRG': packed, 'SUPERSP.DAT': dat}.items():
         (output / key).write_bytes(data)
     (output / 'content.json').write_text(json.dumps(manifest, ensure_ascii=False) + '\n', encoding='utf-8')
-    (output / 'stages').mkdir()
+    (output / 'stage').mkdir()
     stage_table = num(pal, 848) - 11
     restored = 0
-    for file in sorted((dr / 'stages').glob('stage-*.json')):
+    for file in sorted(stage_input_directory(dr).glob('stage-*.json')):
         stage = load(file)
         affected = [(i, u['record']) for i, u in enumerate(stage['units']) if num(bytes(u['record']), 16, 2) > dr_count]
         if not affected:
@@ -248,7 +259,7 @@ def rebuild(root, output):
             put(binary, offset, roster[i]['appearance_source_id'], 2)
             record[16:18] = list(struct.pack('<H', roster[i]['appearance_source_id']))
             restored += 1
-        (output / 'stages' / file.name).write_text(json.dumps(stage, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+        (output / 'stage' / file.name).write_text(json.dumps(stage, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     (output / 'SUPERSP.BIN').write_bytes(binary)
     print(f'{dr_count} original DR classes; {len(pairs)} bidirectional pairs ({len(explicit & pairs)} from the workbook, {len(excluded)} workbook exclusions); {restored} restored roster entries')
 

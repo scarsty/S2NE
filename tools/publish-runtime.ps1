@@ -25,16 +25,11 @@ foreach ($name in $files) {
     Copy-Item -LiteralPath $file -Destination (Join-Path $destination $name) -Force
 }
 $audioSource = Join-Path $PSScriptRoot '..\assets\audio'
-$textureRoot = Join-Path $destination 'texture'
-$textureArchive = Join-Path $destination 'texture.zip'
+$textureRoot = Join-Path $destination 'ne\texture'
+$textureArchive = Join-Path $destination 'ne\texture.zip'
 if (!(Test-Path -LiteralPath $textureRoot -PathType Container) -and !(Test-Path -LiteralPath $textureArchive -PathType Leaf)) { throw "Missing texture directory or archive: $textureRoot / $textureArchive" }
 if (Test-Path -LiteralPath $textureRoot -PathType Container) { Write-Host "Using texture directory: $textureRoot" }
 elseif (Test-Path -LiteralPath $textureArchive -PathType Leaf) { Write-Host "Using texture archive: $textureArchive" }
-foreach ($group in @('opening', 'interbattle', 'worldmap', 'ending', 'ui', 'portraits', 'ground', 'objects', 'scenery', 'battle-backdrops', 'spells', 'units')) {
-    $groupPath = Join-Path $textureRoot $group
-    if (Test-Path -LiteralPath $textureArchive -PathType Leaf) { continue }
-    if (!(Test-Path -LiteralPath $groupPath -PathType Container)) { throw "Missing texture group: $groupPath" }
-}
 $audioDestination = Join-Path $destination 'audio'
 New-Item -ItemType Directory -Force -Path $audioDestination | Out-Null
 foreach ($name in @('GeneralUser-GS.sf2', 'GeneralUser-GS-LICENSE.txt')) {

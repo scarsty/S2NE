@@ -339,16 +339,35 @@ def export(root, output, portraits_only=False):
     print(f"Exported {len(manifest['images'])} PNGs to {output}")
 
 
-def export_class_standing(root, output):
+def s1_class_appearances(source, audit):
+    classes = json.loads(source.read_text(encoding='utf-8-sig'))
+    table = json.loads(audit.read_text(encoding='utf-8-sig'))['tables']
+    preferred = {}
+    for roster in table['stage_rosters'].values():
+        for unit in roster:
+            key = (unit['bank'] != 'PMAN', unit['class'])
+            ident = unit['source_class']
+            if ident not in preferred or key < preferred[ident]:
+                preferred[ident] = key
+    return {row['source_id']: preferred.get(row['source_id'], (False, row['ne_appearance_candidates'][
+        'EMAN' if 44 <= row['source_id'] <= 96 else 'PMAN']))[1] for row in classes}
+
+
+def export_class_standing(root, output, appearances=None):
     palette = (root / 'SUPERSP.PAL').read_bytes()
     prg = native_prg(root, palette)
     index = number(palette, 1320, 4) - 10
     frames = number(palette, 1328, 4) - 11
     count = number(prg, index)
-    if not count or count != number((root / 'KINDSP.BIN').read_bytes(), 4):
-        raise ValueError('Appearance count does not match class table')
-    output.mkdir(parents=True, exist_ok=False)
-    for i in range(count):
+    if appearances is None:
+        if not count or count != number((root / 'KINDSP.BIN').read_bytes(), 4):
+            raise ValueError('Appearance count does not match class table')
+        appearances = {ident: ident for ident in range(1, count + 1)}
+    if not appearances or any(not 1 <= slot <= count for slot in appearances.values()):
+        raise ValueError('Invalid class appearance mapping')
+    sprites = {}
+    for ident, slot in appearances.items():
+        i = slot - 1
         start = number(prg, index + 2 + i * 8 + 2)
         sequence = index + 2 + count * 8 + i * 200
         # Action 0, direction 1: first southeast-facing standing frame.
@@ -364,8 +383,11 @@ def export_class_standing(root, output):
         length = number(prg, entry + 4)
         if offset + length > len(prg):
             raise ValueError(f'Truncated frame for class {i + 1}')
-        (output / f'{i + 1}.png').write_bytes(png(*decode(prg[offset:offset + length], palette, unit=True)))
-    print(f'Exported {count} class standing sprites to {output}')
+        sprites[ident] = png(*decode(prg[offset:offset + length], palette, unit=True))
+    output.mkdir(parents=True, exist_ok=False)
+    for ident, image in sprites.items():
+        (output / f'{ident}.png').write_bytes(image)
+    print(f'Exported {len(sprites)} class standing sprites to {output}')
 
 
 def main():
@@ -375,8 +397,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--portraits-only", action="store_true")
     mode.add_argument("--class-standing-only", action="store_true")
+    mode.add_argument("--s1-class-standing", nargs=2, type=Path, metavar=("SOURCE_CLASSES", "CAMPAIGN_AUDIT"))
     args = parser.parse_args()
-    if args.class_standing_only:
+    if args.s1_class_standing:
+        export_class_standing(args.root.resolve(), args.output.resolve(), s1_class_appearances(*args.s1_class_standing))
+    elif args.class_standing_only:
         export_class_standing(args.root.resolve(), args.output.resolve())
     else:
         export(args.root.resolve(), args.output.resolve(), args.portraits_only)

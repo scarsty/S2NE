@@ -1,7 +1,13 @@
+param(
+    [string]$ResourceDirectory = 'D:\project\S2DR-workspace',
+    [string]$NeResourceDirectory = (Join-Path $PSScriptRoot '..\..')
+)
+
 $ErrorActionPreference = 'Stop'
 $output = Join-Path ([IO.Path]::GetTempPath()) ('s2ne-dr-export-' + [guid]::NewGuid().ToString('N'))
+$exportArgs = @{ ResourceDirectory = $ResourceDirectory; NeResourceDirectory = $NeResourceDirectory; OutputDirectory = $output }
 try {
-    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') -OutputDirectory $output -Stage @(1, 101, 102)
+    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') @exportArgs -Stage @(1, 101, 102)
     $manifest = Get-Content -LiteralPath (Join-Path $output 'manifest.json') -Raw | ConvertFrom-Json
     if ($manifest.route -ne 4 -or $manifest.runtime_ready -ne $false -or $manifest.opening -ne 'ne' -or $manifest.unmapped_commands.Count -ne 5) { throw 'Invalid DR conversion manifest' }
     $summary = Get-Content -LiteralPath (Join-Path $output 'unmapped-summary.json') -Raw | ConvertFrom-Json
@@ -22,6 +28,22 @@ try {
     $opening = Get-Content -LiteralPath (Join-Path $output 'stage-101.json') -Raw | ConvertFrom-Json
     if ($opening.route.next_stage -ne 502 -or $opening.route.mode -ne 3) { throw 'DR first story connection mismatch' }
     if (($opening.initial_flags -join ',') -ne '1,2') { throw 'DR story initial flags missing' }
+    $skills = Get-Content -LiteralPath (Join-Path $output 'skills.json') -Raw | ConvertFrom-Json
+    if ($skills.groups.Count -ne 11 -or ($skills.groups | ForEach-Object { $_.records }).Count -ne 105) {
+        throw 'DR native spell directory mismatch'
+    }
+    foreach ($expected in @(
+        @{ Group = 1; Slot = 4; Id = 4; Effect = 3 }
+        @{ Group = 2; Slot = 8; Id = 17; Effect = 1 }
+        @{ Group = 3; Slot = 9; Id = 27; Effect = 1 }
+        @{ Group = 4; Slot = 8; Id = 36; Effect = 1 }
+    )) {
+        $spell = $skills.groups[$expected.Group - 1].records[$expected.Slot - 1]
+        if ($spell.source_id -ne $expected.Id -or $spell.bit -ne ($expected.Slot - 1) `
+            -or $spell.effect -ne $expected.Effect -or $spell.source_record.Count -ne 27) {
+            throw "DR native spell mismatch at group $($expected.Group), slot $($expected.Slot)"
+        }
+    }
     $classes = Get-Content -LiteralPath (Join-Path $output 'classes.json') -Raw | ConvertFrom-Json
     $maps = Get-Content -LiteralPath (Join-Path $output 'maps.json') -Raw | ConvertFrom-Json
     $terrain = Get-Content -LiteralPath (Join-Path $output 'terrain.json') -Raw | ConvertFrom-Json
@@ -64,7 +86,7 @@ try {
     foreach ($number in @(1, 36)) {
         if ($number -eq 1) { $poseStage = $stage }
         else {
-            & (Join-Path $PSScriptRoot 'export-dr-route.ps1') -OutputDirectory $output -Stage $number
+            & (Join-Path $PSScriptRoot 'export-dr-route.ps1') @exportArgs -Stage $number
             $poseStage = Get-Content -LiteralPath (Join-Path $output "stage-$number.json") -Raw | ConvertFrom-Json
         }
         foreach ($pose in @($poseStage.events | Where-Object { $_.source.type -eq 19 -and $_.source.operands[2] -in 5,6 })) {
@@ -89,6 +111,10 @@ try {
     foreach ($item in $items.records) {
         if ($item.source_record.Count -ne 31 -or $item.ne_record.Count -ne 38 -or $item.ne_record[24] -ne $item.source_record[23]) { throw 'DR item normalization mismatch' }
         if ($item.id -ne $items.base_item_count + $item.source_id) { throw 'DR item ID collides with NE items' }
+        if ($item.source_record[14] -eq 4) {
+            $expectedShape = if ($item.source_id -in 247, 248) { 1 } else { 2 }
+            if ($item.ne_record[30] -ne $expectedShape) { throw 'DR bow range shape mismatch' }
+        }
     }
     foreach ($unit in $stage.units) {
         for ($slot = 0; $slot -lt 6; $slot++) {
@@ -140,25 +166,25 @@ try {
         }
     }
     $first = [IO.File]::ReadAllText((Join-Path $output 'stage-1.json'))
-    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') -OutputDirectory $output -Stage @(102, 1, 101)
+    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') @exportArgs -Stage @(102, 1, 101)
     if ($first -cne [IO.File]::ReadAllText((Join-Path $output 'stage-1.json'))) { throw 'DR identities depend on export stage order' }
-    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') -OutputDirectory $output -Stage 1
+    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') @exportArgs -Stage 1
     if ($first -cne [IO.File]::ReadAllText((Join-Path $output 'stage-1.json'))) { throw 'DR identities depend on export subset' }
-    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') -OutputDirectory $output -Stage @(1, 101, 102)
+    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') @exportArgs -Stage @(1, 101, 102)
     if ($first -cne [IO.File]::ReadAllText((Join-Path $output 'stage-1.json'))) { throw 'DR export is not deterministic' }
-    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') -OutputDirectory $output -Stage 3
+    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') @exportArgs -Stage 3
     $deathStage = Get-Content -LiteralPath (Join-Path $output 'stage-3.json') -Raw | ConvertFrom-Json
     $death = @($deathStage.events | Where-Object { $_.source.type -eq 4 -and $_.source.operands[0] -eq 2 })
     if ($death.Count -ne 1 -or $death[0].type -ne 3 -or $death[0].condition -ne 2 -or $death[0].role_id -ne 19 -or $death[0].lines.Count -eq 0) { throw 'DR synchronous death dialogue mapping mismatch' }
-    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') -OutputDirectory $output -Stage 21
+    & (Join-Path $PSScriptRoot 'export-dr-route.ps1') @exportArgs -Stage 21
     $issues = (Get-Content -LiteralPath (Join-Path $output 'manifest.json') -Raw | ConvertFrom-Json).undecodable_text
     if ($issues.Count -eq 0 -or $issues[0].stage -ne 21 -or $issues[0].bytes[-1] -ne 161) { throw 'DR malformed text was not preserved as explicit bytes' }
     $rejected = $false
-    try { & (Join-Path $PSScriptRoot 'export-dr-route.ps1') -OutputDirectory $output -Stage 103 } catch { $rejected = $true }
+    try { & (Join-Path $PSScriptRoot 'export-dr-route.ps1') @exportArgs -Stage 103 } catch { $rejected = $true }
     if (-not $rejected) { throw 'Invalid stage accepted' }
     Write-Output 'PASS DR fourth-route export: roster, dialogue, NE movement/facing, stable identities, explicit gaps, deterministic output and invalid IDs'
 } finally {
-    foreach ($name in @('manifest.json', 'classes.json', 'actions.json', 'sequences.json', 'items.json', 'maps.json', 'terrain.json', 'portraits.bin', 'portraits.pal', 'dialogue-ascii.bin', 'dialogue-index.bin', 'dialogue-glyphs.bin', 'map-resources.prg', 'map-resources.pal', 'terrain-names.bin', 'unmapped-summary.json', 'stage-1.json', 'stage-3.json', 'stage-21.json', 'stage-36.json', 'stage-101.json', 'stage-102.json')) {
+    foreach ($name in @('manifest.json', 'classes.json', 'actions.json', 'sequences.json', 'items.json', 'skills.json', 'maps.json', 'terrain.json', 'portraits.bin', 'portraits.pal', 'dialogue-ascii.bin', 'dialogue-index.bin', 'dialogue-glyphs.bin', 'map-resources.prg', 'map-resources.pal', 'terrain-names.bin', 'unmapped-summary.json', 'stage-1.json', 'stage-3.json', 'stage-21.json', 'stage-36.json', 'stage-101.json', 'stage-102.json')) {
         $path = Join-Path $output $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
     }

@@ -79,6 +79,11 @@ def stage_definition(ident, header, data):
             "defeat": defeat, "defeat_conditions": defeat_conditions, "events": events}
 
 
+def stage_input_directory(root):
+    canonical = root / "stage"
+    return canonical if canonical.is_dir() else root / "stages"
+
+
 def export_stages(root, ids, inventories):
     binary = (root / "SUPERSP.BIN").read_bytes()
     palette = (root / "SUPERSP.PAL").read_bytes()
@@ -94,7 +99,7 @@ def export_stages(root, ids, inventories):
             raise ValueError(f"Stage {ident}: inventory does not match the roster")
         stage["units"] = [{"record": record, "inventory": slots} for record, slots in zip(stage["units"], inventory)]
         stages.append(stage)
-    output = root / "stages"
+    output = root / "stage"
     output.mkdir(exist_ok=True)
     for stage in stages:
         with (output / f"stage-{stage['id']}.json").open("w", encoding="utf-8", newline="\n") as stream:
@@ -110,7 +115,8 @@ if __name__ == "__main__":
         parser.error("expected a converted DR content directory")
     ids = manifest["available_stages"]
     inventories = {}
+    stage_directory = stage_input_directory(root)
     for ident in ids:
-        stage = json.loads((root / "stages" / f"stage-{ident}.json").read_text(encoding="utf-8"))
+        stage = json.loads((stage_directory / f"stage-{ident}.json").read_text(encoding="utf-8"))
         inventories[ident] = [unit["inventory"] for unit in stage["units"]]
     export_stages(root, ids, inventories)

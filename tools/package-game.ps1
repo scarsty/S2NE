@@ -5,9 +5,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $ResourceDirectory).Path
 if ($RebuildTextureArchive) {
-    $texture = Join-Path $root 'texture1'
+    $texture = Join-Path $root 'ne\texture1'
     if (!(Test-Path -LiteralPath $texture -PathType Container)) { throw "Missing texture source: $texture" }
-    $textureArchive = Join-Path $root 'texture.zip'
+    $textureArchive = Join-Path $root 'ne\texture.zip'
     if (Test-Path -LiteralPath $textureArchive) { Remove-Item -LiteralPath $textureArchive -Force }
     Push-Location $texture
     try {

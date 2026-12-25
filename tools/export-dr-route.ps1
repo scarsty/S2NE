@@ -72,7 +72,7 @@ for ($i = 0; $i -lt $itemCount; $i++) {
     [Array]::Copy($items, $p, $normalized, 0, 22)
     $normalized[24] = $items[$p + 23]
     $normalized[25] = $items[$p + 24]
-    $normalized[30] = 1
+    $normalized[30] = if ($items[$p + 14] -eq 4 -and $i -notin 0xF6, 0xF7) { 2 } else { 1 }
     $itemRecords += [ordered]@{ id = $neItemCount + $i + 1; source_id = $i + 1; key = "dr:item:$($i + 1)"; source_record = @([int[]]$items[$p..($p + 30)]); ne_record = @($normalized) }
 }
 $neClassCount = U16 $neKinds 4
@@ -463,6 +463,37 @@ Extent $movement $namesOffset ($stride * 11)
 foreach ($value in $converted) { WriteJson $value ("stage-{0}.json" -f $value.source_stage) }
 WriteJson ([ordered]@{ base_class_count = $neClassCount; matchup = $matchup; records = $classes }) 'classes.json'
 WriteJson ([ordered]@{ records = $actions }) 'actions.json'
+# DR's last BIN section starts with a four-byte header, unlike NE's nine-byte header.
+# SUPER2 sub_4D4FA locates the records; sub_52782 dispatches on the effect at +12h.
+$skillIndex = $binCount - 1
+$skillEntry = 774 + ($celCount + $skillIndex) * 8
+$skillBias = 11 + $skillIndex
+$skillStart = (U32 $pal $skillEntry) - $skillBias
+$skillLength = (U32 $pal ($skillEntry + 4)) - $skillBias
+Extent $bin $skillStart $skillLength
+if ($skillLength -lt 4) { throw 'Truncated DR skill header' }
+$skillGroupCount = $bin[$skillStart]
+$skillCount = $bin[$skillStart + 3]
+$skillData = $skillStart + 4 + $skillGroupCount * 2
+if (-not $skillGroupCount -or $skillGroupCount -gt 11 -or $skillData - $skillStart + $skillCount * 27 -gt $skillLength) {
+    throw 'Invalid DR skill directory extent'
+}
+$nextSkill = 0
+$skillGroups = @(for ($group = 0; $group -lt $skillGroupCount; $group++) {
+    $first = $bin[$skillStart + 4 + 2 * $group]
+    $count = $bin[$skillStart + 5 + 2 * $group]
+    if ($first -ne $nextSkill -or $count -gt 16 -or $first + $count -gt $skillCount) { throw 'Invalid DR skill group' }
+    $records = @(for ($bit = 0; $bit -lt $count; $bit++) {
+        $pos = $skillData + ($first + $bit) * 27
+        if ($bin[$pos] -ne $group + 1 -or $bin[$pos + 1] -ne $bit + 1) { throw 'Inconsistent DR skill identity' }
+        [ordered]@{ source_id = $first + $bit + 1; bit = $bit; name = Text $bin ($pos + 2) 10; effect = $bin[$pos + 18]
+                    source_record = @([int[]]$bin[$pos..($pos + 26)]) }
+    })
+    $nextSkill += $count
+    [ordered]@{ group = $group; records = $records }
+})
+if ($nextSkill -ne $skillCount) { throw 'Unassigned DR skill records' }
+WriteJson ([ordered]@{ groups = $skillGroups }) 'skills.json'
 WriteJson ([ordered]@{ base_class_count = $neClassCount; records = $sequenceRecords }) 'sequences.json'
 WriteJson ([ordered]@{ base_item_count = $neItemCount; records = $itemRecords }) 'items.json'
 WriteJson ([ordered]@{ records = @($mapRecords.Values) }) 'maps.json'

@@ -181,6 +181,9 @@ def item_record(entry):
     record = bytearray(entry["ne_record"])
     record[22] = source[22]
     record[26:28] = bytes(source[25:27])
+    # SUPER2 sub_41E76 sends bows to sub_424EF except item indices F6/F7.
+    if source[14] == 4:
+        record[30] = 1 if entry['source_id'] in (0xF7, 0xF8) else 2
     record[31:35] = number(bytes(source), 27, 2).to_bytes(4, "little")
     record[35:37] = bytes(source[29:31])
     # NE auto-equipment uses an increasing rank; preserve DR's item order.
@@ -189,13 +192,16 @@ def item_record(entry):
 
 
 def class_record(entry):
+    source = entry["source_record"]
     record = bytearray(entry["ne_record"])
-    # Equipment categories are independent of the movement category at source +16.
-    record[17] = entry["source_record"][17]
-    if record[18] == 9 and entry["source_record"][18] == 6:
+    # The old export copied the equipment family (+17) into the movement field.
+    record[17] = source[17]
+    if source[17] in (6, 7):
+        record[18] = source[18]
+    elif record[18] == 9 and source[18] == 6:
         # DR eagle classes fly; NE movement type 9 is aquatic.
         record[18] = 6
-    record[35:37] = bytes(entry["source_record"][26:28])
+    record[35:37] = bytes(source[26:28])
     # DR +27 is the high ability byte, not NE's combat-value multiplier.
     record[33] = 10
     return record

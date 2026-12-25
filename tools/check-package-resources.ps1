@@ -5,79 +5,108 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $ResourceDirectory).Path
 $required = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'runtime-resources.txt') | Where-Object { $_.Trim() })
+$drRequired = @('content.json', 'SUPERSP.PAL', 'SUPERSP.BIN', 'SUPERSP.CEL', 'SUPERSP.DAT', 'SUPERSP.PRG', 'ITEMSP.BIN', 'KINDSP.BIN', 'SCRIPT_EFFECTS.BIN')
+$knownNames = @($required | ForEach-Object { Split-Path -Leaf $_ }) + $drRequired
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '..\src') -File | Where-Object { $_.Extension -in '.cpp', '.h' }) {
     $source = [IO.File]::ReadAllText($file.FullName)
     foreach ($match in [regex]::Matches($source, '"([A-Z][A-Z0-9_]*\.(?:BIN|PAL|CEL|PRG|CFG|DAT)|chinese\.ttf)"')) {
-        if ($match.Groups[1].Value -in @('SUPER2.PAL', 'SUPER2.BIN', 'SUPER2.CEL', 'SUPER2.PRG', 'SUPER2.DAT')) { continue }
-        if ($match.Groups[1].Value -eq 'SCRIPT_EFFECTS.BIN') { continue }
-        if ($match.Groups[1].Value -notin $required) { throw "Resource used by $($file.Name) is missing from runtime-resources.txt: $($match.Groups[1].Value)" }
+        $name = $match.Groups[1].Value
+        if ($name -in @('SUPER2.PAL', 'SUPER2.BIN', 'SUPER2.CEL', 'SUPER2.PRG', 'SUPER2.DAT')) { continue }
+        if ($name -notin $knownNames) { throw "Resource used by $($file.Name) is missing from package requirements: $name" }
     }
 }
-foreach ($name in $required) {
-    $path = Join-Path $root $name
-    if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing or empty package resource: $path" }
+
+function Test-Excluded([string]$Name) {
+    return $Name -match '(?i)(^|/)SAVE(/|$)|(^|/)[^/]+\.s2ne-backup$|^ne/texture1(/|$)'
 }
-$contentRoot = Join-Path $root 'dr'
-$contentFiles = @()
-if (Test-Path -LiteralPath $contentRoot -PathType Container) {
-    foreach ($name in @('content.json', 'SUPERSP.PAL', 'SUPERSP.BIN', 'SUPERSP.CEL', 'SUPERSP.DAT', 'SUPERSP.PRG', 'ITEMSP.BIN', 'KINDSP.BIN', 'SCRIPT_EFFECTS.BIN')) {
-        $path = Join-Path $contentRoot $name
-        if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing or empty DR resource: $path" }
-    }
-    $endingFiles = @('roles.json', 'story.bin', '121.png') + @(11..15 | ForEach-Object { "movie-$_.flc" })
-    foreach ($name in $endingFiles) {
-        $path = Join-Path $contentRoot "texture\ending\$name"
-        if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing or empty DR ending resource: $path" }
-    }
-    $manifest = Get-Content -LiteralPath (Join-Path $contentRoot 'content.json') -Raw | ConvertFrom-Json
-    foreach ($id in $manifest.available_stages) {
-        $path = Join-Path $contentRoot "stages\stage-$id.json"
-        if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) { throw "Missing or empty DR stage JSON: $path" }
-    }
-    $contentFiles = @(Get-ChildItem -LiteralPath $contentRoot -File -Recurse | Where-Object {
-        $relative = $_.FullName.Substring($contentRoot.Length + 1).Replace('\', '/')
-        $relative -notmatch '^(?i:SAVE)/' -and $relative -notin @('conversion-report.json', 'growth-source.json', 'SUPERSP.CFG')
-    })
+
+$endingFiles = @('roles.json', 'story.bin', '121.png') + @(11..15 | ForEach-Object { "movie-$_.flc" })
+$drRequired += @($endingFiles | ForEach-Object { "texture/ending/$_" })
+$required += @($drRequired | ForEach-Object { "dr/$_" })
+$authoredStages = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '..\json') -Filter 'stage-*.json' -File)
+$required += @($authoredStages | ForEach-Object { "ne/stage/$($_.Name)" })
+if (!(Test-Path -LiteralPath (Join-Path $root 'ne\texture') -PathType Container)) {
+    $required += 'ne/texture.zip'
 }
+
+$manifest = Get-Content -LiteralPath (Join-Path $root 'dr\content.json') -Raw | ConvertFrom-Json
+if (!$manifest.available_stages) { throw 'DR content.json must list available_stages.' }
+foreach ($id in $manifest.available_stages) {
+    if ("$id" -notmatch '^[1-9][0-9]*$') { throw "Invalid DR stage ID: $id" }
+    $required += "dr/stage/stage-$id.json"
+}
+
+$s1Required = @('content.json', 'SUPERSP.PAL', 'SUPERSP.BIN', 'SUPERSP.CEL', 'SUPERSP.DAT', 'SUPERSP.PRG', 'SUPERSP.CFG',
+    'ITEMHLSP.BIN', 'ITEMSP.BIN', 'KINDSP.BIN', 'portraits.bin', 'portraits.pal', 'texture/opening/19.png',
+    'texture/ending/story.bin', 'texture/ending/movie-1.flc')
+$s1 = Get-Content -LiteralPath (Join-Path $root 's1\content.json') -Raw | ConvertFrom-Json
+if ($s1.name -ne 'S1' -or !$s1.available_stages -or $s1.entry_stage -notin $s1.available_stages) {
+    throw 'S1 content.json must identify S1 and list its entry in available_stages.'
+}
+foreach ($id in $s1.available_stages) {
+    if ("$id" -notmatch '^(?:[1-9]|[1-4][0-9]|5[0-2])$') { throw "Invalid S1 stage ID: $id" }
+    $s1Required += "stage/stage-$id.json"
+}
+$s1Required += @(1..24 | ForEach-Object { "music/$_.mid" })
+$s1Required += @(2..24 | ForEach-Object { 'MP3/SUPERSP_A{0:D2}.mp3' -f $_ })
+$s1Required += @(0..101 | ForEach-Object { "texture/portraits/$($_ * 2).png" })
+$s1Required += @(26..35 | ForEach-Object { "texture/ending/$_.png" })
+if (52 -in $s1.available_stages) {
+    $s1Required += @(1..10 | ForEach-Object { "texture/ending/cast-$_.png" })
+}
+$s1Required += @(1..2 | ForEach-Object { "texture/cutscene/movie-$_.flc" })
+$required += @($s1Required | ForEach-Object { "s1/$_" })
+
+function Assert-PackageFile([string]$Name) {
+    $path = Join-Path $root $Name
+    if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+        throw "Missing or empty package resource: $path"
+    }
+}
+foreach ($name in $required) { Assert-PackageFile $name }
+
 if ($Archive) {
+    $expected = @{}
+    foreach ($name in $required) { $expected[$name] = (Get-Item -LiteralPath (Join-Path $root $name)).Length }
+    foreach ($game in @('ne', 'dr', 's1')) {
+        foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root $game) -File -Recurse -Force) {
+            $name = $file.FullName.Substring($root.TrimEnd('\', '/').Length + 1).Replace('\', '/')
+            if (!(Test-Excluded $name)) { $expected[$name] = $file.Length }
+        }
+    }
+
+    $archiveEntries = @{}
+    function Add-ArchiveEntry([string]$Name, [long]$Length) {
+        $name = $Name.Replace('\', '/').TrimEnd('/')
+        if ($archiveEntries.ContainsKey($name)) { throw "Duplicate archive path: $name" }
+        if ((Test-Excluded $name) -or $name -match '^(?i:json|stages|stage|texture|MP3)(/|$)' -or
+                ('ne/' + $name) -in $required -or $name -match '^(?i:ne|dr|s1)/stage/.*[/\\]') {
+            throw "Unexpected package path: $name"
+        }
+        $archiveEntries[$name] = $Length
+    }
     if ([IO.Path]::GetExtension($Archive) -ieq '.7z') {
-        $sevenZip = Join-Path $root '7z.exe'
-        $listing = & $sevenZip l -slt -ba -- $Archive
+        $listing = & (Join-Path $root '7z.exe') l -slt -ba -- $Archive
         if ($LASTEXITCODE) { throw 'Cannot inspect 7z archive.' }
-        $archiveEntries = @{}
         $entryPath = $null
         foreach ($line in $listing) {
-            if ($line.StartsWith('Path = ')) { $entryPath = $line.Substring(7).Replace('\', '/') }
+            if ($line.StartsWith('Path = ')) { $entryPath = $line.Substring(7) }
             elseif ($line.StartsWith('Size = ') -and $null -ne $entryPath) {
-                if ($archiveEntries.ContainsKey($entryPath)) { throw "Duplicate archive path: $entryPath" }
-                $archiveEntries[$entryPath] = [long]$line.Substring(7)
+                Add-ArchiveEntry $entryPath ([long]$line.Substring(7))
+                $entryPath = $null
             }
         }
-        foreach ($name in $required) {
-            if (!$archiveEntries.ContainsKey($name) -or $archiveEntries[$name] -ne (Get-Item -LiteralPath (Join-Path $root $name)).Length) { throw "Missing or mismatched root resource: $name" }
-        }
-        foreach ($file in $contentFiles) {
-            $name = 'dr/' + $file.FullName.Substring($contentRoot.Length + 1).Replace('\', '/')
-            if (!$archiveEntries.ContainsKey($name) -or $archiveEntries[$name] -ne $file.Length) { throw "Missing or mismatched DR resource: $name" }
-        }
-        if (@($archiveEntries.Keys | Where-Object { $_ -match '^(?i:dr/SAVE)/' }).Count) { throw 'Package must not contain DR user saves.' }
-        Write-Host "Verified 7z archive root and DR resources."
-        return
+    } else {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
+        try {
+            foreach ($entry in $zip.Entries) { Add-ArchiveEntry $entry.FullName $entry.Length }
+        } finally { $zip.Dispose() }
     }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
-    try {
-        foreach ($name in $required) {
-            $entries = @($zip.Entries | Where-Object { $_.FullName -ieq $name })
-            if ($entries.Count -ne 1) { throw "Package must contain exactly one root resource: $name" }
-            if ($entries[0].Length -ne (Get-Item -LiteralPath (Join-Path $root $name)).Length) { throw "Packaged resource size mismatch: $name" }
+    foreach ($name in $expected.Keys) {
+        if (!$archiveEntries.ContainsKey($name) -or $archiveEntries[$name] -ne $expected[$name]) {
+            throw "Missing or mismatched package resource: $name"
         }
-        foreach ($file in $contentFiles) {
-            $name = 'dr/' + $file.FullName.Substring($contentRoot.Length + 1).Replace('\', '/')
-            $entries = @($zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -ieq $name })
-            if ($entries.Count -ne 1 -or $entries[0].Length -ne $file.Length) { throw "Missing or mismatched DR package resource: $name" }
-        }
-        if (@($zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -match '^(?i:dr/SAVE)/' }).Count) { throw 'Package must not contain DR user saves.' }
-    } finally { $zip.Dispose() }
+    }
 }
-Write-Host "Verified $($required.Count) required resources against source usage, inputs and requested archive."
+Write-Host "Verified $($required.Count) required canonical resources against source usage, inputs and requested archive."

@@ -1,8 +1,10 @@
 """Extract S1 chapters and convert its map groups for the NE import pipeline."""
 
 import argparse
+import hashlib
 import json
 import struct
+from collections import Counter
 from pathlib import Path
 
 from dr_stage_json import text
@@ -283,6 +285,21 @@ def classes(data):
                "source_movement": movement, "source_record": list(record)}
 
 
+def class_actions(data, class_count):
+    offset, count = struct.unpack_from("<IH", data, 0x1E)
+    if offset < 36 or not count or offset + 4 * class_count + 17 * count != len(data):
+        raise ValueError("Invalid S1 DAT1 action directory extent")
+    start = offset + 4 * class_count
+    ranges = []
+    for ident in range(class_count):
+        first, length = struct.unpack_from("<2H", data, offset + 4 * ident)
+        if first + length > count:
+            raise ValueError(f"Invalid S1 DAT1 action range for class {ident + 1}")
+        ranges.append([first, length])
+    return {"ranges": ranges,
+            "records": [list(data[p:p + 17]) for p in range(start, len(data), 17)]}
+
+
 def items(data):
     reader = Reader(data, "item catalogue")
     count, = reader.read("H")
@@ -434,6 +451,47 @@ def source_terrain_bindings(attributes, terrain):
     return bindings
 
 
+def source_terrain_effect(terrain, class_id, movement_type, ground_id, object_id=0, airborne=False):
+    """Evaluate the DOS 315F2 terrain query; return its result code and three signed bytes."""
+    if not ground_id:
+        return 0, (0, 0, 0)
+    bindings = terrain["bindings"]
+    columns = terrain["columns"]
+    ground = bindings["ground"][ground_id - 1]
+    if ground["column"] is None:
+        return 0, (0, 0, 0)
+    cost, attack, defense = columns[ground["column"] - 1]["class_values"][class_id - 1]
+    if cost == 255:
+        return 0, (0, 0, 0)
+    values = ((cost + 128) % 256 - 128, attack, defense)
+
+    def restricted(category):
+        return not airborne and ((category == 0 and movement_type == 9) or
+                                 (category == 2 and movement_type < 6))
+
+    if restricted(ground["category"]):
+        return 0, (0, 0, 0)
+    if not object_id:
+        return 1, values
+    obj = bindings["object"][object_id - 1]
+    category = obj["category"]
+    if category == 5:
+        return 0, values
+    if category == 3:
+        return (2 if airborne or movement_type in (6, 7) else 3), values
+    if restricted(category):
+        return 0, values
+    if obj["source_code"] == 15:
+        return 1, values
+    # Code zero indexes the last ground row in the combined original matrix.
+    if obj["source_code"] > terrain["object_columns"]:
+        return 0, values
+    extra = columns[terrain["ground_columns"] - 1 + obj["source_code"]]["class_values"][class_id - 1]
+    if not airborne and extra[0] == 255:
+        return 0, values
+    return 1, tuple((a + b + 128) % 256 - 128 for a, b in zip(values, extra, strict=True))
+
+
 def level_baselines(data, class_count):
     reader = Reader(data, "UPLEVEL.BIN")
     count, = reader.read("H")
@@ -519,6 +577,105 @@ def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def first_battle_index(stage, map_record, classes):
+    """Index dependencies in their original ID spaces, not in NE runtime IDs."""
+    width, height, cells, _, _, _, scenery, specials = struct.unpack_from("<8H", map_record)
+    if cells != width * height * 2:
+        raise ValueError("Unexpected S1 first-battle map geometry")
+    reader = Reader(map_record, "S1 first-battle map")
+    reader.take(28)
+    tiles = list(struct.iter_unpack("<BHH", reader.take(cells * 5)))
+    reader.take(scenery * 10)
+    special_codes = Counter(word for _, _, word in struct.iter_unpack("<3H", reader.take(specials * 6)))
+    pools = {"PMAN": Counter(), "EMAN": Counter()}
+    items, spells, portraits, roster, script = set(), set(), set(), [], []
+    # 57168 splits the roster at its first behavior 2/3; 573C2 uses that split
+    # for the banks and admits records starting on their own turn.
+    bank = "PMAN"
+    for unit in stage["units"]:
+        if unit["source_behavior"] in (2, 3):
+            bank = "EMAN"
+        if not (0 <= unit["x"] < width and 0 <= unit["y"] < height * 2):
+            raise ValueError("S1 first-battle roster position is outside its map")
+        klass = classes[unit["source_class"] - 1]
+        portraits.add(unit["source_id"] or klass["source_record"][0x0A])
+        raw = bytes(unit["source_record"])
+        loot = [item for item in struct.unpack_from("<4H", raw, 0x4D) if item]
+        pools[bank].update(unit["source_loadout"]["pool"])
+        items.update(item for item in unit["source_items"] if item)
+        items.update(loot)
+        spells.update(unit["source_initial_spells"])
+        roster.append({"role": unit["source_id"], "class": unit["source_class"], "bank": bank,
+                       "prg_appearance": klass["ne_appearance_candidates"][bank],
+                       "movement": klass["source_movement"], "movement_type": klass["source_record"][0x0F],
+                       "first_turn": unit["first_turn"], "last_turn": unit["last_turn"],
+                       "source_kill_xp": struct.unpack_from("<h", raw, 0x3F)[0], "source_drops": loot})
+    for section in stage["sections"]:
+        if section["source_type"] == 4:
+            items.update(item for item in section["values"] if item > 0)
+    music = {stage["source_header"]["music"]}
+    shadowed = set(stage["ne_candidate"]["shadowed_events"])
+    for index, event in enumerate(stage["events"]):
+        kind, flag = event["source_type"], event["source_flag"]
+        operands = event["source_operands"]
+        trigger = {"source_index": index, "source_type": kind, "line_count": len(event["lines"])}
+        if index in shadowed:
+            trigger["trigger"] = "shadowed"
+        elif kind == 1:
+            trigger.update(trigger="turn", turn=operands[0])
+        elif kind == 2:
+            trigger.update(trigger="victory", sets_flag=flag)
+        elif kind == 5:
+            trigger.update(trigger="attack_exchange", one_shot=True, **event["source_attack_trigger"])
+        elif kind == 7:
+            trigger.update(trigger="postbattle_flag", requires_flag=operands[0], sets_flag=flag)
+        else:
+            trigger["trigger"] = "unmapped"
+        script.append(trigger)
+        for line in event["lines"]:
+            portraits.add(line["speaker"])
+            music.update((line["music_before"], line["music_after"]))
+    return {"format": "s1-first-battle-import-v1", "status": "intermediate", "stage": stage["id"],
+            "source_stage": f"source-stages/stage-{stage['id']}.json",
+            "map": {"id": stage["source_header"]["map"], "width": width, "rows": height * 2,
+                    "palette_index": 0, "ground_ids": sorted({ground for _, ground, _ in tiles if ground}),
+                    "object_ids": sorted({obj for _, _, obj in tiles if obj}), "source_special_codes": special_codes},
+            "roster": roster, "source_shared_pools": pools, "source_item_ids": sorted(items),
+            "source_spell_ids": sorted(spells), "events": script,
+            "source_portrait_ids": sorted(i for i in portraits if i > 0),
+            "source_music_ids": sorted(i for i in music if i > 0)}
+
+
+def first_battle_terrain(map_id, map_record, classes, roster, terrain):
+    width, height, cells = struct.unpack_from("<3H", map_record)
+    tiles = list(struct.iter_unpack("<BHH", map_record[28:28 + 5 * cells]))
+    layouts = {}
+    for class_id in sorted({unit["class"] for unit in roster}):
+        movement_type = classes[class_id - 1]["source_record"][0x0F]
+        layouts[str(class_id)] = [source_terrain_effect(terrain, class_id, movement_type, ground, obj)
+                                  for _, ground, obj in tiles]
+    return {"map": map_id, "width": width, "rows": height * 2, "classes": layouts}
+
+
+def first_battle_assets(root, index):
+    portraits = list(table((root / "HEAD.CEL").read_bytes(), "IH", "HEAD.CEL"))
+    music = list(table((root / "MIDI.BIN").read_bytes(), "II", "MIDI.BIN"))
+    assets = {}
+    # 3DA21 reads the first three frames of each speaker; 56990 uses the fourth for status.
+    for ident in index["source_portrait_ids"]:
+        if not 1 <= ident <= len(portraits) // 4:
+            raise ValueError(f"Missing S1 portrait for speaker {ident}")
+        for variant, frame in enumerate(portraits[4 * (ident - 1):4 * ident], 1):
+            name = f"portraits/{ident}-{variant}.bin"
+            validate_battle_frame(frame, name)
+            assets[name] = frame
+    for ident in index["source_music_ids"]:
+        if not 1 <= ident <= len(music) or music[ident - 1][:4] != b"FORM" or music[ident - 1][8:12] != b"XDIR":
+            raise ValueError(f"Missing S1 XMIDI resource {ident}")
+        assets[f"music/{ident}.xmi"] = music[ident - 1]
+    return assets
+
+
 def export(root, output):
     tiles = [list(table((root / name).read_bytes(), "IH", name)) for name in TILE_FILES]
     for name, sprites in zip(TILE_FILES, tiles):
@@ -556,7 +713,8 @@ def export(root, output):
     palettes = (root / "MAP.PAL").read_bytes()
     if not palettes or len(palettes) % 768 or max(palettes) > 63:
         raise ValueError("Invalid S1 VGA map palettes")
-    stages = list(stage_list((root / "STAGE.BIN").read_bytes(), len(maps)))
+    stage_bytes = (root / "STAGE.BIN").read_bytes()
+    stages = list(stage_list(stage_bytes, len(maps)))
     output.mkdir()
     stage_dir = output / "source-stages"
     stage_dir.mkdir()
@@ -576,6 +734,7 @@ def export(root, output):
                                  "unmapped_events": [index for index in range(len(stage["events"])) if index not in converted]}
         write_json(stage_dir / f"stage-{stage['id']}.json", stage)
     write_json(output / "source-classes.json", class_catalogue)
+    write_json(output / "source-actions.json", class_actions(class_data, len(class_catalogue)))
     write_json(output / "source-items.json", item_catalogue)
     write_json(output / "source-terrain.json", terrain)
     write_json(output / "source-class-chains.json", chains)
@@ -594,6 +753,19 @@ def export(root, output):
     (output / "map-resources.pal").write_bytes(palette)
     (output / "terrain-names.bin").write_bytes(b"")
     write_json(output / "terrain.json", {"ground_columns": 0, "object_columns": 0})
+    first_stage = stages[0]
+    first_map = maps[first_stage["source_header"]["map"] - 1]
+    first = first_battle_index(first_stage, first_map, class_catalogue)
+    first["source_stage_sha256"] = hashlib.sha256(stage_bytes).hexdigest()
+    assets = first_battle_assets(root, first)
+    terrain_report = first_battle_terrain(first["map"]["id"], first_map, class_catalogue, first["roster"], terrain)
+    assets["terrain-effects.json"] = (json.dumps(terrain_report, separators=(",", ":")) + "\n").encode("utf-8")
+    first["assets"] = {name: hashlib.sha256(data).hexdigest() for name, data in assets.items()}
+    for name, data in assets.items():
+        target = output / "first-battle" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    write_json(output / "first-battle" / "index.json", first)
     return len(stages), len(maps), sum(len(stage["events"]) for stage in stages)
 
 

@@ -33,11 +33,14 @@ try {
         $command = 'cl /nologo /std:c++latest /EHsc /utf-8 /bigobj /MD /O2 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /I D:\project\vcpkg\installed\x64-windows\include /I src tests\' + $test + '.cpp ' + $support + ' /Fo"' + $output + '\\" /Fe"' + $exe + '" /link "' + $library + '" /LIBPATH:D:\project\vcpkg\installed\x64-windows\lib SDL3.lib SDL3_ttf.lib SDL3_mixer.lib'
         & $env:ComSpec /c ($environment + $command)
         if ($LASTEXITCODE) { throw "Compilation failed: $test" }
-        Push-Location (Split-Path $root -Parent)
+        $installation = Split-Path $root -Parent
+        $content = Join-Path $installation 'ne'
+        if (!(Test-Path -LiteralPath (Join-Path $content 'SUPERSP.PAL') -PathType Leaf)) { $content = $installation }
+        Push-Location $content
         try {
             $env:SDL_VIDEODRIVER = 'dummy'
             $env:SDL_AUDIODRIVER = 'dummy'
-            $env:PATH = (Get-Location).Path + ';' + $env:PATH
+            $env:PATH = $installation + ';' + $env:PATH
             & $exe @TestArguments
             if ($LASTEXITCODE) { throw "Test failed: $test ($LASTEXITCODE)" }
         } finally { Pop-Location }

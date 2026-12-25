@@ -1,4 +1,4 @@
-﻿#include "battle.h"
+#include "battle.h"
 #include "battle_direction.h"
 
 namespace s2ne
@@ -4625,7 +4625,7 @@ auto Battle::advance_hostile(std::vector<Events::Unit>& units, size_t index, Poi
     actor.movement_pose = false;
     auto pose = actor;
     pose.movement_pose = true;
-    if (s1_terrain_) { pose.animation_action = 0; }
+    if (s1_terrain_) { pose.animation_action = 1; }
     if (movement_class >= 3 && movement_class <= 5)
     {
         pose.movement_visual_class = movement_class;
@@ -5686,7 +5686,8 @@ auto Battle::present_attack(const std::vector<Events::Unit>& units, size_t index
         {
             continue;
         }
-        unsigned pose_action = uint8_t(action.fields[10]), sequence = pose_action * 4 + (actor.direction & 3);
+        unsigned pose_action = s1_terrain_ ? (uint8_t(action.fields[10]) + 1u) : uint8_t(action.fields[10]);
+        unsigned sequence = pose_action * 4 + (actor.direction & 3);
         if (sequence >= 30)
         {
             return;
@@ -6469,7 +6470,7 @@ auto Battle::click(std::vector<Events::Unit>& units, Point p) -> bool
             }
             auto pose = units[selected_];
             pose.movement_pose = true;
-            if (s1_terrain_) { pose.animation_action = 0; }
+            if (s1_terrain_) { pose.animation_action = 1; }
             if (movement_class >= 3 && movement_class <= 5)
             {
                 pose.movement_visual_class = movement_class;

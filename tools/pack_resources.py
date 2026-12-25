@@ -18,7 +18,10 @@ def u32(data, offset):
     return struct.unpack_from('<I', data, offset)[0]
 
 def build(root, kind):
-    pal = (root / 'SUPERSP.PAL').read_bytes()
+    ne = root / 'ne'
+    if not ne.is_dir():
+        ne = root
+    pal = (ne / 'SUPERSP.PAL').read_bytes()
     sources = [(root / 'cd' / f'windows-disc{n}' / 'SUPERSP' / f'SUPERSP.{kind}').read_bytes() for n in (1, 2)]
     records = []
     for domain, data in enumerate(sources):
@@ -91,7 +94,7 @@ def build(root, kind):
     payload = b''.join(chunks)
     header = struct.pack('<8sIIIIIIQ', MAGIC, 3, 1 if kind == 'DAT' else 2, len(pal), 2, len(records), len(extents), len(payload))
     result = header + pal + b''.join(descriptors) + b''.join(records) + b''.join(extents) + payload
-    output = root / f'SUPERSP.{kind}'
+    output = ne / f'SUPERSP.{kind}'
     if output.exists() and output.read_bytes()[:8] not in (MAGIC, b'S2NEPK02', b'S2NEDAT1'):
         assert output.read_bytes() in sources, 'Refusing to replace unknown original resource'
         archive = root / 'cd' / 'archived-installed'

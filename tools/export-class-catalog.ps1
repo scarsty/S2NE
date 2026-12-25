@@ -32,7 +32,9 @@ function Read-Classes($Folder, $Edition) {
 }
 
 function Read-OriginalDrClasses($Folder) {
-    $table = Get-Content -LiteralPath (Join-Path $Folder 'json\dr\classes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $source = Join-Path $Folder 'S2NE\analysis\content-imports\dr\legacy-preview\classes.json'
+    if (!(Test-Path -LiteralPath $source -PathType Leaf)) { $source = Join-Path $Folder 'json\dr\classes.json' }
+    $table = Get-Content -LiteralPath $source -Raw -Encoding UTF8 | ConvertFrom-Json
     $sourceIds = @{}
     foreach ($entry in $table.records) {
         $sourceIds.Add([int]$entry.id, [int]$entry.source_id)
@@ -46,11 +48,31 @@ function Read-OriginalDrClasses($Folder) {
     }
 }
 
+function Read-OriginalS1Classes($Folder) {
+    $source = Join-Path $Folder 'S2NE\analysis\content-imports\s1\import'
+    $table = Get-Content -LiteralPath (Join-Path $source 'source-classes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $chains = Get-Content -LiteralPath (Join-Path $source 'source-class-chains.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $ids = @($table | ForEach-Object { [int]$_.source_id })
+    $promotions = @{}
+    foreach ($chain in $chains.promotions) {
+        $id = [int]$chain[0]
+        $targets = @($chain | Select-Object -Skip 1 | ForEach-Object { [int]$_ })
+        if ($id -notin $ids -or @($targets | Where-Object { $_ -notin $ids }).Count) {
+            throw "Invalid original S1 promotion row: $id"
+        }
+        $promotions.Add($id, $targets)
+    }
+    foreach ($entry in $table | Sort-Object source_id) {
+        $id = [int]$entry.source_id
+        [pscustomobject]@{ Id = $id; Name = $entry.name; Targets = $promotions[$id] }
+    }
+}
+
 function Get-ImageSource($Edition, $Id) {
     if ($Edition -eq 'dr') {
         return Join-Path $root ('exported-battle-characters\dr\characters\{0:D3}\action-00\direction-1\0.png' -f $Id)
     }
-    Join-Path (Join-Path $AuthorizedImages 'ne') "$Id.png"
+    Join-Path (Join-Path $AuthorizedImages $Edition) "$Id.png"
 }
 
 function Escape([string]$Text) { [Net.WebUtility]::HtmlEncode($Text) }
@@ -81,7 +103,12 @@ function Get-ClassIllustration($Row, $Edition) {
 }
 
 $root = (Resolve-Path -LiteralPath $ContentRoot).Path
-$classes = [ordered]@{ ne = @(Read-Classes $root 'ne'); dr = @(Read-OriginalDrClasses $root) }
+$neRoot = Join-Path $root 'ne'
+if (!(Test-Path -LiteralPath (Join-Path $neRoot 'KINDSP.BIN') -PathType Leaf)) { $neRoot = $root }
+$classes = [ordered]@{ ne = @(Read-Classes $neRoot 'ne'); dr = @(Read-OriginalDrClasses $root); s1 = @(Read-OriginalS1Classes $root) }
+$headings = @{ ne = 'NE · 北方密使'; dr = 'DR · 復仇魔神'; s1 = 'S1 · 一代英雄' }
+$navigation = foreach ($edition in $classes.Keys) { '<a href="#{0}">{1}</a>' -f $edition, $headings[$edition] }
+$options = foreach ($edition in $classes.Keys) { '<option value="{0}">{1}</option>' -f $edition, $edition.ToUpperInvariant() }
 $imageNote = '預設插圖為依職業名稱選用的像素示意圖，同類職業共用圖樣，並非遊戲內的實際造型。'
 if ($AuthorizedImages) {
     $AuthorizedImages = (Resolve-Path -LiteralPath $AuthorizedImages).Path
@@ -91,13 +118,13 @@ if ($AuthorizedImages) {
             if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing authorized image for $edition-$($row.Id): $source" }
         }
     }
-    $imageNote = '插圖為各版本遊戲中的戰鬥精靈。DR 的名稱、精靈和轉職去向皆取自原版，不含移植版的職業替換及 NPC 副本。'
+    $imageNote = '插圖為各版本遊戲中的戰鬥精靈。DR 採用原版造型，不含移植版替換及 NPC 副本。S1 顯示替換為 NE／DR 造型之前的原版戰場造型；同職業優先顯示友軍版本。'
 }
 if (Test-Path -LiteralPath $Output) { throw "Output already exists; choose a new directory: $Output" }
 $outputFolder = (New-Item -Path $Output -ItemType Directory).FullName
 
 $sections = foreach ($edition in $classes.Keys) {
-    $heading = if ($edition -eq 'ne') { 'NE · 北方密使' } else { 'DR · 復仇魔神' }
+    $heading = $headings[$edition]
     $byId = @{}
     foreach ($entry in $classes[$edition]) { $byId[$entry.Id] = $entry }
     $cards = foreach ($row in $classes[$edition]) {
@@ -136,7 +163,7 @@ $page = @"
 <html lang="zh-Hant">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>S2NE 職業圖鑑 · NE / DR</title>
+<title>S2NE 職業圖鑑 · NE / DR / S1</title>
 <style>
 :root{color-scheme:light dark;font-family:system-ui,"Microsoft JhengHei",sans-serif}
 body{max-width:72rem;margin:2rem auto;padding:0 1rem;line-height:1.6}
@@ -156,12 +183,12 @@ img,.illustration{vertical-align:middle}
 </style>
 <header>
 <h1>S2NE 職業圖鑑</h1>
-<p>資料來源：NE 職業表、原版 DR 職業表。編號只在各自版本內有效；同名職業也可能有不同去向。此表只列固定分支，不含依角色、能力、道具或設定動態判斷的轉職選項。</p>
+<p>資料來源：NE 職業表、原版 DR 和 S1 職業表。編號只在各自版本內有效；同名職業也可能有不同去向。此表只列固定分支，不含依角色、能力、道具或設定動態判斷的轉職選項。</p>
 <p>$imageNote</p>
-<nav aria-label="版本跳轉"><a href="#ne">NE · 北方密使</a><a href="#dr">DR · 復仇魔神</a></nav>
+<nav aria-label="版本跳轉">$($navigation -join '')</nav>
 </header>
 <main>
-<p id="filters" hidden><label>搜尋 <input id="query" type="search" placeholder="職業名稱或完整編號"></label><label>版本 <select id="edition"><option value="">全部</option><option value="ne">NE</option><option value="dr">DR</option></select></label><output id="total" aria-live="polite"></output></p>
+<p id="filters" hidden><label>搜尋 <input id="query" type="search" placeholder="職業名稱或完整編號"></label><label>版本 <select id="edition"><option value="">全部</option>$($options -join '')</select></label><output id="total" aria-live="polite"></output></p>
 $($sections -join "`n")
 </main>
 <script>
@@ -202,4 +229,4 @@ filter();
 "@
 
 [IO.File]::WriteAllText((Join-Path $outputFolder 'index.html'), $page, [Text.UTF8Encoding]::new($false))
-Write-Output "NE: $($classes.ne.Count); DR: $($classes.dr.Count); output: $outputFolder"
+Write-Output "NE: $($classes.ne.Count); DR: $($classes.dr.Count); S1: $($classes.s1.Count); output: $outputFolder"
