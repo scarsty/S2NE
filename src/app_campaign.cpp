@@ -332,12 +332,6 @@ bool AppCampaignAdapter::commit_promotion(int selected, const Promotion::Request
                     return false;
                 }
                 stagedSave = std::move(captured).value();
-                auto encoded = Save::try_encode(stagedSave, saveItems);
-                if (!encoded)
-                {
-                    report_error(encoded.error());
-                    return false;
-                }
                 stagedBattle.set_hostile_resources(stagedEvents);
                 stagedBattle.set_movement_contexts(Prologue::movement_contexts(stagedEvents, promotionMap));
                 if (!hub) { stagedBattle.commit_external_action(); }

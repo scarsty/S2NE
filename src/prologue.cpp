@@ -1,4 +1,4 @@
-﻿#include "prologue.h"
+#include "prologue.h"
 #include "initialization.h"
 
 namespace s2ne
@@ -4956,21 +4956,22 @@ auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2,
             }
             Skills menu(root_);
             Skills::Context context{};
-            context.second = damage->raw[0] >= 9;
+            context.second = damage->second;
             context.computer = battle_->ai_skill_pending();
             context.army_da_nonzero = events.army_modes && (*events.army_modes)[actor.hostile() ? 1 : 0] != 0;
             context.suppress_first = events.flags[8] != 0;
             context.suppress_second = events.flags[9] != 0;
             menu.open(actor, context);
-            if (battle_->ai_skill_request()) { menu.set_ai_direction(battle_->ai_skill_request()->direction); }
-            else if (damage->raw[18] == 5)
-            {
-                const auto& target = events.units.at(caster);
-                menu.set_ai_direction(Battle::facing({ actor.x, actor.y }, { target.x, target.y }, actor.direction));
-            }
             if (!menu.select_record(statusSkill))
             {
                 return reject("AI damage visual learned record unavailable");
+            }
+            const unsigned areaMode = menu.selected().raw[18];
+            if (battle_->ai_skill_request()) { menu.set_ai_direction(battle_->ai_skill_request()->direction); }
+            else if (areaMode == 5)
+            {
+                const auto& target = events.units.at(caster);
+                menu.set_ai_direction(Battle::facing({ actor.x, actor.y }, { target.x, target.y }, actor.direction));
             }
             menu.set_area_elevation([&](int x, int y)
                 {
@@ -4994,14 +4995,14 @@ auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2,
             }
             else
             {
-                const bool directional = menu.ai_direction_ && (damage->raw[18] == 5 || damage->raw[18] == 8);
+                const bool directional = menu.ai_direction_ && (areaMode == 5 || areaMode == 8);
                 // 原403339定向射线从施法者出发，且列表不含中心格。
                 const auto& visualOrigin = directional ? actor : origin;
                 auto cells = menu.radial_cells(visualOrigin, true);
-                if (damage->dispatch == 10 && damage->raw[18] != 5)
+                if (damage->dispatch == 10 && areaMode != 5)
                 {
                     cells.clear();
-                    const int side = 2 * int(damage->raw[18]) - 1;
+                    const int side = 2 * int(areaMode) - 1;
                     int startX = origin.x, startY = origin.y - side + 1;
                     for (int row = 0; row < side; ++row)
                     {
@@ -5019,7 +5020,7 @@ auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2,
                 if (cells.empty()) { return reject("Damage visual radial cells empty: skill=" + std::to_string(statusSkill)); }
                 // 46CE36 skips the center only for area5; 46C860 always skips it.
                 size_t first = 0;
-                if (!directional && (damage->dispatch == 6 || damage->raw[18] == 5)) { first = 1; }
+                if (!directional && (damage->dispatch == 6 || areaMode == 5)) { first = 1; }
                 for (size_t i = first; i < cells.size(); ++i)
                 {
                     if (cells[i].first == -1 && cells[i].second == -1) { continue; }
@@ -7464,12 +7465,17 @@ auto Prologue::draw_status_terrain(const Menu& font, std::vector<uint8_t>& image
 
 auto Prologue::draw_terrain_panel(const Menu& font, std::vector<uint8_t>& image, int x, int y, int panel_y) const -> void
 {
-    const auto before = image;
+    std::vector<uint8_t> leftStrip(514u * 117 * 4);
+    for (int row = 0; row < 117; ++row)
+    {
+        const size_t offset = size_t(panel_y + row) * 640 * 4;
+        std::copy_n(image.begin() + offset, 514 * 4, leftStrip.begin() + size_t(row) * 514 * 4);
+    }
     sprite(image, sprite_offset(2, 143 - 142), false, 0, panel_y);
     for (int row = 0; row < 117; ++row)
     {
         const size_t offset = size_t(panel_y + row) * 640 * 4;
-        std::copy_n(before.begin() + offset, 514 * 4, image.begin() + offset);
+        std::copy_n(leftStrip.begin() + size_t(row) * 514 * 4, 514 * 4, image.begin() + offset);
     }
     map_.draw_terrain(font, image, x, y, panel_y);
 }
@@ -7481,7 +7487,8 @@ auto Prologue::draw_battle_edge_hud(const Menu& font, std::vector<uint8_t>& imag
     if (stride != screen_width || height != screen_height) { fatal("Invalid battle HUD framebuffer"); }
     if (battle_->hovered_unit(events.units) < 0 && battle_->hovered_cell().x >= 0 && battle_->hovered_cell().y >= 0)
     {
-        std::vector<uint8_t> panel(640 * 480 * 4);
+        thread_local std::vector<uint8_t> panel(640u * 480 * 4);
+        std::fill_n(panel.begin(), 640u * 117 * 4, uint8_t{ 0 });
         draw_terrain_panel(font, panel, battle_->hovered_cell().x, battle_->hovered_cell().y, 0);
         const int top = status_panel_side_ == 2 ? height - 117 : 0;
         for (int y = 0; y < 117; ++y)

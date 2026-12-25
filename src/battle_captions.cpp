@@ -52,19 +52,16 @@ auto BattleCaptions::draw(const Menu& font, std::vector<uint8_t>& image, const s
 {
     // 43A866/43AA0E -> 422402(ink=88h, shadow=9Ah, style=1).
     int x = left(text, icon_x), y = icon_y + 40;
-    auto output = image;
-    auto shadow = font.try_draw_small_validated(output, text, x + 1, y + 1, 154, true);
+    auto shadow = font.try_draw_small_validated(image, text, x + 1, y + 1, 154, true);
     if (!shadow)
     {
         report_error(shadow.error());
         return;
     }
-    auto foreground = font.try_draw_small_validated(output, text, x, y, 136, true);
+    auto foreground = font.try_draw_small_validated(image, text, x, y, 136, true);
     if (!foreground)
     {
         report_error(foreground.error());
-        return;
     }
-    image.swap(output);
 }
 }    //namespace s2ne

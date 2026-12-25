@@ -1,4 +1,4 @@
-﻿#include "ending.h"
+#include "ending.h"
 #include "text_encoding.h"
 
 namespace s2ne
@@ -186,13 +186,7 @@ auto Ending::try_class_image_validated(std::vector<uint8_t>& image, unsigned app
 
 auto Ending::try_class_image(std::vector<uint8_t>& image, unsigned appearance) const -> s2ne::Result<bool>
 {
-    auto output = image;
-    auto result = try_class_image_validated(output, appearance);
-    if (result)
-    {
-        image.swap(output);
-    }
-    return result;
+    return try_class_image_validated(image, appearance);
 }
 
 auto Ending::class_image(std::vector<uint8_t>& image, unsigned appearance) const -> void

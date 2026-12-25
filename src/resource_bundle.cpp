@@ -60,15 +60,20 @@ auto load_shared_resource(const std::filesystem::path& path, const std::string& 
     static std::mutex mutex;
     static std::unordered_map<std::string, SharedBytes> cache;
     const auto key = path_utf8(std::filesystem::weakly_canonical(path)) + "#" + discriminator;
-    std::lock_guard lock(mutex);
-    if (auto found = cache.find(key); found != cache.end())
     {
-        return Result<SharedBytes>::success(found->second);
+        std::lock_guard lock(mutex);
+        if (auto found = cache.find(key); found != cache.end())
+        {
+            return Result<SharedBytes>::success(found->second);
+        }
     }
     auto loaded = loader();
     if (!loaded) { return Result<SharedBytes>::failure(loaded.error()); }
     SharedBytes stored(std::move(loaded).value());
-    cache[key] = stored;
+    {
+        std::lock_guard lock(mutex);
+        cache[key] = stored;
+    }
     return Result<SharedBytes>::success(std::move(stored));
 }
 
@@ -79,16 +84,6 @@ auto share_resource(const std::filesystem::path& path, std::vector<uint8_t> byte
             return Result<std::vector<uint8_t>>::success(std::move(bytes));
         })
         .value();
-}
-
-auto resource_hash(std::span<const uint8_t> bytes) -> uint64_t
-{
-    uint64_t hash = 14695981039346656037ull;
-    for (auto byte : bytes)
-    {
-        hash = (hash ^ byte) * 1099511628211ull;
-    }
-    return hash;
 }
 
 auto read_bundle(const std::filesystem::path& root, unsigned kind, ResourceDomain domain, unsigned id) -> Result<std::vector<uint8_t>>

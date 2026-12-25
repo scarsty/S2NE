@@ -1,4 +1,4 @@
-﻿#include "path_encoding.h"
+#include "path_encoding.h"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -140,7 +140,8 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 if (!clip)
                 {
                     s2ne::report_error(clip.error());
-                    return EXIT_FAILURE;
+                    clips.clear();
+                    break;
                 }
                 clips.push_back(std::move(clip).value());
                 startup.mark(id == 21 ? "flic21" : "flic22");
@@ -200,10 +201,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
         if (!font) { s2ne::fatal(font.error()); }
         auto smallFont = s2ne::texture_resources.initialize_small_font(s2ne::resolve_content_file(root, "chinese.ttf"));
         if (!smallFont) { s2ne::fatal(smallFont.error()); }
-        auto setupCheck = setup.draw(title, menu);
-        auto menuCheck = title;
-        menu.draw(menuCheck);
-        startup.mark("trial-draw");
         startup.mark("window-renderer");
         if (!texture)
         {
@@ -233,8 +230,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             s2ne::fatal("Cannot present original opening frame: " + std::string(SDL_GetError()));
         }
         startup.mark("opening-first-present");
-        startup.mark("opening-first-size=" + std::to_string(firstFrame.size()));
-        startup.mark("opening-frame-hash=" + std::to_string(s2ne::resource_hash(firstFrame)));
         SDL_PumpEvents();
         startup.mark("opening-events-pumped");
         auto stdioLogicalFrame = firstFrame;
@@ -349,7 +344,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             }
         };
         showMenu();
-        startup.mark("menu-background-hash=" + std::to_string(s2ne::resource_hash(s2ne::compose_fixed_page(title))));
         std::unique_ptr<s2ne::Prologue> prologue;
         std::optional<s2ne::Settings> settings;
         std::optional<s2ne::BattleMenu> battleMenu;
@@ -375,14 +369,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
         std::function<void()> itemLearningPublish;
         s2ne::ShopMenu itemNoticeGraphics(root);
         s2ne::Menu itemNoticeFont(root);
-        auto publishItemSpell = [&]()
-        {
-            if (!itemSpellSource || !rawSave) { return; }
-            const unsigned id = *itemSpellSource;
-            if (itemUse.targeted(id)) { --rawSave->groups[0].inventory.at(id - 1); }
-            itemSpellSource.reset();
-            battleItems.reset();
-        };
         std::vector<unsigned> usableItems;
         size_t usableItemSelection{};
         bool itemMenu = false, itemConfirmation = false;
@@ -416,6 +402,18 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
         bool skillCastVerified = false;
         s2ne::Skills skillRules(root);
         startup.mark("skill-rules");
+        auto publishItemSpell = [&]()
+        {
+            if (!itemSpellSource || !rawSave) { return; }
+            const unsigned id = *itemSpellSource;
+            if (prologue && prologue->battle_selected() >= 0 && size_t(prologue->battle_selected()) < prologue->events.units.size())
+            {
+                skillRules.pay_item_action(prologue->events.units.at(size_t(prologue->battle_selected())));
+            }
+            if (itemUse.targeted(id)) { --rawSave->groups[0].inventory.at(id - 1); }
+            itemSpellSource.reset();
+            battleItems.reset();
+        };
         s2ne::Skill94Transaction sword94(root);
         auto drain = s2ne::Drain::create(root);
         if (!drain) { s2ne::fatal(drain.error()); }
@@ -2021,8 +2019,16 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         text.insert(text.end(), name.begin(), name.end());
                         learningNotices.push_back(std::move(text));
                     }
-                    auto publish = [&, saved = std::move(next).value(), events = std::move(restored.value().events), seed, calls, id, target]() mutable
+                    auto publish = [&, saved = std::move(next).value(), events = std::move(restored.value().events), seed, calls, id, actor, target]() mutable
                     {
+                        if (actor < events.units.size())
+                        {
+                            skillRules.pay_item_action(events.units.at(actor));
+                            if (auto captured = s2ne::SaveBridge::try_capture(events, prologue->battle_turn(), prologue->camera(), &saved))
+                            {
+                                saved = std::move(captured).value();
+                            }
+                        }
                         using std::swap;
                         swap(*rawSave, saved);
                         swap(prologue->events, events);
@@ -3876,13 +3882,11 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                             s2ne::report_error(before.error());
                                             return false;
                                         }
-                                        s2ne::Initialization initialization(root);
-                                        s2ne::Promotion promotion(root);
                                         s2ne::RandomStream growth({ stagedRandom.seed_state(), stagedRandom.draw_count() });
                                         unsigned control = caster.behavior == 0 ? 0 : 1;
                                         if (caster.action_status_runtime) { control = unsigned(caster.action_status_runtime->at(8)) | unsigned(caster.action_status_runtime->at(9)) << 8; }
                                         // MOV [caster+128h],SAR16 reads signed WORD12Ah (SP), not ST128h.
-                                        auto created = initialization.try_summon_role(before.value(), prologue->events, army, slot, s2ne::Skills::summon_level(caster), destination->x, destination->y, control ? 1 : 0, growth, promotion, [seconds]
+                                        auto created = initialization.try_summon_role(before.value(), prologue->events, army, slot, s2ne::Skills::summon_level(caster), destination->x, destination->y, control ? 1 : 0, growth, promotionRules, [seconds]
                                             {
                                                 return seconds;
                                             });
@@ -4128,7 +4132,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                 {
                                     const auto& viewed = prologue->events.units.at(target);
                                     const auto camera = prologue->camera();
-                                    s2ne::Menu sightFont(root);
                                     auto panelTarget = viewed;
 
                                     auto background = prologue->prepare_spirit_sight_background();
@@ -4138,7 +4141,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                         return false;
                                     }
                                     auto indices = std::move(background.value().second);
-                                    auto panel = s2ne::SpiritSight(root).draw(std::move(background.value().first), sightFont, prologue->events, panelTarget,
+                                    auto panel = s2ne::SpiritSight(root).draw(std::move(background.value().first), itemNoticeFont, prologue->events, panelTarget,
                                         viewed.x * 64 + (viewed.y & 1) * 32 - camera.first, &indices);
                                     if (!panel)
                                     {
@@ -6118,12 +6121,6 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                             s2ne::report_error(validated.error());
                                             return false;
                                         }
-                                        auto encoded = s2ne::Save::try_encode(captured.value(), saveItems);
-                                        if (!encoded)
-                                        {
-                                            s2ne::report_error(encoded.error());
-                                            return false;
-                                        }
                                         using std::swap;
                                         swap(save, captured.value());
                                         swap(prologue->events, validated.value().events);
@@ -6408,15 +6405,19 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         battleEquipmentChanged = false;
                         battleItems->set_use_adapter(size_t(actor), [&](size_t role, unsigned id)
                             {
+                                const auto& actorUnit = prologue->events.units.at(role);
+                                if (actorUnit.action_points < skillRules.item_action_cost(actorUnit))
+                                {
+                                    return s2ne::Result<bool>::failure(s2ne::make_error("Insufficient action points to use item"));
+                                }
                                 if (itemUse.spell(id))
                                 {
                                     skillMenu = skillRules;
-                                    if (!skillMenu->open_item(prologue->events.units.at(role), itemUse.spell(id)))
+                                    if (!skillMenu->open_item(actorUnit, itemUse.spell(id)))
                                     {
                                         skillMenu.reset();
                                         return s2ne::Result<bool>::failure(s2ne::make_error("46527D item spell cooperative or invalid source rejected"));
                                     }
-                                    const auto& actorUnit = prologue->events.units.at(role);
                                     if (skillMenu->select(actorUnit, nullptr, skillMenu->ai_summon_available(actorUnit, prologue->events)) != s2ne::Skills::Failure::none)
                                     {
                                         skillMenu.reset();

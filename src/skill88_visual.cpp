@@ -49,20 +49,17 @@ auto Skill88Visual::create_scripted(const std::filesystem::path& root, unsigned 
         result.amounts_[entry[16 + i]] = int(amount);
     }
     std::vector<Skill32Visual::Frame> frames;
-    size_t previous = 0;
     for (unsigned i = 0; i < header[0]; ++i)
     {
         const size_t start = reader.number(directory + i * 8, 4), size = reader.number(directory + i * 8 + 4, 4);
-        if (!reader || start != previous || start > entry.size() - data || size > entry.size() - data - start)
+        if (!reader || start > entry.size() - data || size > entry.size() - data - start)
         {
             return Result<Skill88Visual>::failure(make_error("Invalid scripted visual frame extent"));
         }
         auto decoded = Skill32Visual::try_decode({ entry.begin() + data + start, entry.begin() + data + start + size }, header[3], header[4]);
         if (!decoded) { return Result<Skill88Visual>::failure(decoded.error()); }
         frames.push_back(std::move(decoded).value());
-        previous = start + size;
     }
-    if (previous != entry.size() - data) { return Result<Skill88Visual>::failure(make_error("Scripted visual trailing bytes")); }
     const size_t timeline = orders ? orders : size_t(1 - order) * frames.size();
     if (timeline > 4096) { return Result<Skill88Visual>::failure(make_error("Scripted visual timeline too long")); }
     for (size_t i = 0; i < timeline; ++i)
@@ -114,70 +111,67 @@ auto Skill88Visual::create(const std::filesystem::path& root, bool healing1, boo
         return Result<Skill88Visual>::failure(loaded.error());
     }
     const auto& entry = loaded.value();
+    ResourceReader reader(entry);
+    std::array<unsigned, 8> header{};
+    for (unsigned i = 0; i < 8; ++i) { header[i] = reader.number(i * 2); }
+    if (!reader || !header[0] || header[0] > 4096 || !header[3] || header[3] > 640 || !header[4] || header[4] > 480 || header[5] > 256 || !header[7])
+    {
+        return Result<Skill88Visual>::failure(make_error("Invalid spell CEL header"));
+    }
     Skill88Visual result;
     result.amounts_.fill(-1);
     result.texture_visual_ = visual + 1;
-    if (entry.size() < 28)
-    {
-        return Result<Skill88Visual>::failure(make_error("Truncated88 header"));
-    }
-    std::array<unsigned int, 8> header;
-    if (blessing3) { header = std::array<unsigned, 8>{ 27, 81, 390, 161, 401, 6, 0, 5 }; }
-    else if (healing1) { header = std::array<unsigned, 8>{ 26, 0, 0, 132, 148, 0, 0, 5 }; }
-    else
-    {
-        header = std::array<unsigned, 8>{ 35, 89, 124, 175, 124, 6, 0, 5 };
-    }
-
-    result.anchor_x_ = 89;
-    result.anchor_y_ = 124;
-    if (blessing3)
-    {
-        result.anchor_x_ = 81;
-        result.anchor_y_ = 390;
-    }
-    else if (healing1)
-    {
-        result.anchor_x_ = 66;
-        result.anchor_y_ = 148;
-    }
+    result.anchor_x_ = int(header[3] / 2);
+    if (header[1] == 65535) { result.anchor_x_ = -1; }
+    else if (header[1]) { result.anchor_x_ = int(header[1]); }
+    result.anchor_y_ = int(header[4]);
+    if (header[2] == 65535) { result.anchor_y_ = -1; }
+    else if (header[2]) { result.anchor_y_ = int(header[2]); }
     result.tint_amount_ = tint;
-    for (unsigned i = 0; i < 8; ++i)
+    result.frame_delay_ = header[7] * 10;
+    const int order_count = int16_t(header[6]);
+    const size_t order_bytes = order_count > 0 ? size_t(order_count) : 0;
+    const size_t directory = 16 + header[5] * 2 + order_bytes;
+    const size_t data = directory + header[0] * 8;
+    if (!reader.extent(16, data - 16))
     {
-        if (word(entry, i * 2) != header[i])
-        {
-            return Result<Skill88Visual>::failure(make_error("Unsupported88 SPELLSP layout"));
-        }
+        return Result<Skill88Visual>::failure(make_error("Truncated spell directory"));
     }
-    // 463EA6 maps six source indices to their independent blend percentages.
     for (unsigned i = 0; i < header[5]; ++i)
     {
-        result.amounts_[entry.at(16 + i)] = entry.at(16 + header[5] + i);
+        result.amounts_[entry[16 + i]] = entry[16 + header[5] + i];
     }
-    const size_t directory = 16 + header[5] * 2;
-    size_t data = directory + header[0] * 8, previous = 0;
-    if (entry.size() < data)
-    {
-        return Result<Skill88Visual>::failure(make_error("Truncated88 directory"));
-    }
+    std::vector<Skill32Visual::Frame> frames;
     for (unsigned i = 0; i < header[0]; ++i)
     {
-        size_t off = dword(entry, directory + i * 8), size = dword(entry, directory + 4 + i * 8);
-        if (off != previous || off > entry.size() - data || size > entry.size() - data - off)
+        const size_t off = reader.number(directory + i * 8, 4), size = reader.number(directory + 4 + i * 8, 4);
+        if (!reader || off > entry.size() - data || size > entry.size() - data - off)
         {
-            return Result<Skill88Visual>::failure(make_error("Invalid88 frame extent"));
+            return Result<Skill88Visual>::failure(make_error("Invalid spell frame extent"));
         }
         auto frame = Skill32Visual::try_decode({ entry.begin() + data + off, entry.begin() + data + off + size }, header[3], header[4]);
         if (!frame)
         {
             return Result<Skill88Visual>::failure(frame.error());
         }
-        result.frames_.push_back(std::move(frame).value());
-        previous = off + size;
+        frames.push_back(std::move(frame).value());
     }
-    if (previous != entry.size() - data)
+    if (order_count <= 0)
     {
-        return Result<Skill88Visual>::failure(make_error("Unexpected88 trailing bytes"));
+        const unsigned passes = unsigned(-order_count) + 1;
+        for (unsigned pass = 0; pass < passes; ++pass)
+        {
+            for (const auto& frame : frames) { result.frames_.push_back(frame); }
+        }
+    }
+    else
+    {
+        for (size_t i = 0; i < order_bytes; ++i)
+        {
+            const unsigned index = entry[16 + header[5] * 2 + i];
+            if (!index || index > frames.size()) { return Result<Skill88Visual>::failure(make_error("Invalid spell frame order")); }
+            result.frames_.push_back(frames[index - 1]);
+        }
     }
     result.texture_frames_ = result.frames_.size();
     return Result<Skill88Visual>::success(std::move(result));
@@ -189,38 +183,49 @@ auto Skill88Visual::create_sleep2(const std::filesystem::path& root) -> Result<S
     if (!loaded) { return Result<Skill88Visual>::failure(loaded.error()); }
     const auto& entry = loaded.value();
     ResourceReader reader(entry);
-    constexpr std::array<unsigned, 8> header{ 16, 84, 100, 167, 167, 4, 40, 5 };
-    for (unsigned i = 0; i < 8; ++i)
+    std::array<unsigned, 8> header{};
+    for (unsigned i = 0; i < 8; ++i) { header[i] = reader.number(i * 2); }
+    const int order_count = int16_t(header[6]);
+    const size_t order_bytes = order_count > 0 ? size_t(order_count) : 0;
+    const size_t directory = 16 + header[5] * 2 + order_bytes, data = directory + header[0] * 8;
+    if (!reader || !header[0] || header[0] > 4096 || !header[3] || header[3] > 640 || !header[4] || header[4] > 480 || header[5] > 256 || !header[7] || !reader.extent(16, data - 16))
     {
-        if (reader.number(i * 2) != header[i]) { return Result<Skill88Visual>::failure(make_error("Sleep2 header")); }
+        return Result<Skill88Visual>::failure(make_error("Invalid sleep2 header"));
     }
-    if (!reader.extent(16, 48 + 16 * 8)) { return Result<Skill88Visual>::failure(reader.error()); }
     Skill88Visual result;
-    result.anchor_x_ = 84;
+    result.anchor_x_ = header[1] ? int(int16_t(header[1])) : int(header[3] / 2);
+    result.anchor_y_ = header[2] ? int(int16_t(header[2])) : int(header[4]);
     result.texture_visual_ = 3;
-    result.anchor_y_ = 100;
     result.tint_source_ = 59;
     result.tint_amount_ = 25;
+    result.frame_delay_ = header[7] * 10;
     result.amounts_.fill(-1);
-    for (unsigned i = 0; i < 4; ++i) { result.amounts_[entry[16 + i]] = entry[20 + i]; }
+    for (unsigned i = 0; i < header[5]; ++i) { result.amounts_[entry[16 + i]] = entry[16 + header[5] + i]; }
     std::vector<Skill32Visual::Frame> frames;
-    constexpr size_t directory = 64, data = 192;
-    size_t previous = 0;
-    for (unsigned i = 0; i < 16; ++i)
+    for (unsigned i = 0; i < header[0]; ++i)
     {
-        size_t off = reader.number(directory + i * 8, 4), size = reader.number(directory + i * 8 + 4, 4);
-        if (!reader || off != previous || off > entry.size() - data || size > entry.size() - data - off) { return Result<Skill88Visual>::failure(make_error("Sleep2 frame directory")); }
-        auto decoded = Skill32Visual::try_decode({ entry.begin() + data + off, entry.begin() + data + off + size }, 167, 167);
+        const size_t off = reader.number(directory + i * 8, 4), size = reader.number(directory + i * 8 + 4, 4);
+        if (!reader || off > entry.size() - data || size > entry.size() - data - off) { return Result<Skill88Visual>::failure(make_error("Sleep2 frame directory")); }
+        auto decoded = Skill32Visual::try_decode({ entry.begin() + data + off, entry.begin() + data + off + size }, header[3], header[4]);
         if (!decoded) { return Result<Skill88Visual>::failure(decoded.error()); }
         frames.push_back(std::move(decoded).value());
-        previous = off + size;
     }
-    if (previous != entry.size() - data) { return Result<Skill88Visual>::failure(make_error("Sleep2 trailing bytes")); }
-    for (unsigned i = 0; i < 40; ++i)
+    if (order_count <= 0)
     {
-        unsigned index = entry[24 + i];
-        if (!index || index > frames.size()) { return Result<Skill88Visual>::failure(make_error("Sleep2 frame order")); }
-        result.frames_.push_back(frames[index - 1]);
+        const unsigned passes = unsigned(-order_count) + 1;
+        for (unsigned pass = 0; pass < passes; ++pass)
+        {
+            for (const auto& frame : frames) { result.frames_.push_back(frame); }
+        }
+    }
+    else
+    {
+        for (size_t i = 0; i < order_bytes; ++i)
+        {
+            const unsigned index = entry[16 + header[5] * 2 + i];
+            if (!index || index > frames.size()) { return Result<Skill88Visual>::failure(make_error("Sleep2 frame order")); }
+            result.frames_.push_back(frames[index - 1]);
+        }
     }
     result.texture_frames_ = result.frames_.size();
     return Result<Skill88Visual>::success(std::move(result));
@@ -325,59 +330,10 @@ auto Skill88Visual::create_strengthening_status(const std::filesystem::path& roo
     const auto& entry = loaded.value();
     ResourceReader reader(entry);
     std::array<unsigned, 8> header{};
-    if (damage) { header = damage->header; }
-    else if (summon) { header = std::array<unsigned, 8>{ 46, 0, 0, 192, 290, 0, 55, 4 }; }
-    else if (skill == 51 && !cursor) { header = std::array<unsigned, 8>{ 7, 0, 0, 70, 123, 0, 0, 3 }; }
-    else if (skill == 51) { header = std::array<unsigned, 8>{ 6, 0, 0, 97, 391, 0, 0, 3 }; }
-    else if (skill == 29) { header = std::array<unsigned, 8>{ 14, 56, 31, 111, 65, 1, 22, 4 }; }
-    else if (skill == 18) { header = std::array<unsigned, 8>{ 22, 86, 345, 172, 361, 7, 27, 4 }; }
-    else if (skill == 40) { header = std::array<unsigned, 8>{ 14, 0, 0, 109, 344, 0, 26, 5 }; }
-    else if (skill == 45) { header = std::array<unsigned, 8>{ 14, 0, 0, 63, 241, 4, 22, 5 }; }
-    else if (skill == 50) { header = std::array<unsigned, 8>{ 1, 65535, 65535, 640, 480, 0, 65516, 5 }; }
-    else if (ability) { header = ability->header; }
-    else if (buff) { header = buff->header; }
-    else
+    for (unsigned i = 0; i < 8; ++i) { header[i] = reader.number(i * 2); }
+    if (!reader || !header[0] || header[0] > 4096 || !header[3] || header[3] > 640 || !header[4] || header[4] > 480 || header[5] > 256 || !header[7])
     {
-        if (skill == 8) { header = std::array<unsigned, 8>{ 37, 37, 351, 80, 366, 8, 0, 5 }; }
-        else if (skill == 12) { header = std::array<unsigned, 8>{ 32, 0, 0, 51, 104, 0, 0, 5 }; }
-        else if (skill == 35) { header = std::array<unsigned, 8>{ 14, 0, 0, 89, 170, 0, 22, 5 }; }
-        else if (skill == 39) { header = std::array<unsigned, 8>{ 30, 145, 158, 287, 206, 0, 0, 5 }; }
-        else if (skill == 48) { header = std::array<unsigned, 8>{ 34, 65535, 65535, 640, 480, 1, 36, 4 }; }
-        else if (skill == 56) { header = std::array<unsigned, 8>{ 32, 0, 0, 137, 138, 0, 34, 5 }; }
-        else if (skill == 60) { header = std::array<unsigned, 8>{ 20, 0, 0, 100, 140, 0, 33, 5 }; }
-        else if (skill == 17) { header = std::array<unsigned, 8>{ 31, 0, 0, 139, 221, 17, 0, 5 }; }
-        else if (skill == 25) { header = std::array<unsigned, 8>{ 12, 0, 0, 126, 158, 0, 28, 5 }; }
-        else if (skill == 52) { header = std::array<unsigned, 8>{ 63, 119, 265, 237, 463, 1, 0, 5 }; }
-        else if (skill == 61) { header = std::array<unsigned, 8>{ 32, 65535, 65535, 640, 480, 0, 0, 5 }; }
-        else if (skill == 96) { header = std::array<unsigned, 8>{ 30, 0, 0, 111, 249, 0, 0, 5 }; }
-        else if (skill == 34) { header = std::array<unsigned, 8>{ 27, 89, 70, 177, 99, 0, 36, 5 }; }
-        else if (skill == 38) { header = std::array<unsigned, 8>{ 30, 60, 250, 120, 289, 0, 0, 5 }; }
-        else if (skill == 54) { header = std::array<unsigned, 8>{ 26, 0, 0, 125, 125, 0, 0, 4 }; }
-        else if (skill == 13) { header = std::array<unsigned, 8>{ 25, 0, 0, 69, 354, 9, 0, 4 }; }
-        else if (skill == 15) { header = std::array<unsigned, 8>{ 38, 80, 261, 165, 384, 5, 0, 5 }; }
-        else if (skill == 53) { header = std::array<unsigned, 8>{ 27, 65535, 65535, 640, 480, 0, 0, 4 }; }
-        else if (skill == 4) { header = std::array<unsigned, 8>{ 24, 0, 0, 97, 242, 4, 0, 5 }; }
-        else if (skill == 5) { header = std::array<unsigned, 8>{ 11, 0, 0, 128, 213, 0, 22, 4 }; }
-        else if (skill == 6) { header = std::array<unsigned, 8>{ 9, 65535, 65535, 640, 480, 0, 38, 4 }; }
-        else if (skill == 9) { header = std::array<unsigned, 8>{ 33, 84, 208, 165, 263, 7, 0, 5 }; }
-        else
-        {
-            header = std::array<unsigned, 8>{ 59, 65535, 65535, 640, 480, 1, 0, 5 };
-        }
-    }
-
-    if (directed)
-    {
-        constexpr std::array<std::array<unsigned, 8>, 4> headers{ { { 12, 257, 45, 258, 135, 10, 13, 5 },
-            { 12, 1, 45, 258, 135, 10, 13, 5 },
-            { 12, 1, 153, 258, 184, 10, 13, 5 },
-            { 13, 257, 153, 258, 184, 10, 13, 5 } } };
-        header = headers[cursor];
-    }
-    else if (cursor && skill != 51) { header = { 16, 155, 280, 312, 398, 0, 0, 4 }; }
-    for (unsigned i = 0; i < 8; ++i)
-    {
-        if (reader.number(i * 2) != header[i]) { return Result<Skill88Visual>::failure(make_error("004/005 CEL header")); }
+        return Result<Skill88Visual>::failure(make_error("Invalid spell CEL header"));
     }
     Skill88Visual result;
     result.anchor_x_ = int(header[3] / 2);
@@ -405,17 +361,14 @@ auto Skill88Visual::create_strengthening_status(const std::filesystem::path& roo
     if (!reader.extent(16, data - 16)) { return Result<Skill88Visual>::failure(reader.error()); }
     for (unsigned i = 0; i < header[5]; ++i) { result.amounts_[entry[16 + i]] = entry[16 + header[5] + i]; }
     std::vector<Skill32Visual::Frame> frames;
-    size_t previous = 0;
     for (unsigned i = 0; i < header[0]; ++i)
     {
         size_t off = reader.number(directory + i * 8, 4), size = reader.number(directory + i * 8 + 4, 4);
-        if (!reader || off != previous || off > entry.size() - data || size > entry.size() - data - off) { return Result<Skill88Visual>::failure(make_error("004/005 CEL extent")); }
+        if (!reader || off > entry.size() - data || size > entry.size() - data - off) { return Result<Skill88Visual>::failure(make_error("004/005 CEL extent")); }
         auto frame = Skill32Visual::try_decode({ entry.begin() + data + off, entry.begin() + data + off + size }, header[3], header[4]);
         if (!frame) { return Result<Skill88Visual>::failure(frame.error()); }
         frames.push_back(std::move(frame).value());
-        previous = off + size;
     }
-    if (previous != entry.size() - data) { return Result<Skill88Visual>::failure(make_error("004/005 CEL trailing bytes")); }
     if (order_count <= 0)
     {
         // 46B9A9/46BD98 repeat the whole directory abs(count)+1 times.

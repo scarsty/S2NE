@@ -1,4 +1,4 @@
-﻿#include "xmi.h"
+#include "xmi.h"
 
 namespace s2ne
 {
@@ -129,8 +129,9 @@ auto original_xmi_resources(const std::filesystem::path& root) -> Result<std::ve
     if (offset < 28 || length < 28 || !b.extent(offset - 28, length - 28)) { return Result<Resources>::failure(make_error("Invalid midisp index")); }
     Resources resources;
     size_t base = offset - 28;
-    if (b.number(base) != 37 || !b.extent(base + 2, 37 * 8)) { return Result<Resources>::failure(make_error("Invalid midisp count")); }
-    for (unsigned id = 1; id <= 37; ++id)
+    const unsigned count = b.number(base);
+    if (!count || !b.extent(base + 2, size_t(count) * 8)) { return Result<Resources>::failure(make_error("Invalid midisp count")); }
+    for (unsigned id = 1; id <= count; ++id)
     {
         size_t entry = base + 2 + (id - 1) * 8;
         auto start = b.number(entry, 4), size = b.number(entry + 4, 4);

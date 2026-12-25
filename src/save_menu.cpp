@@ -398,13 +398,7 @@ auto SaveMenu::try_draw_validated(std::vector<uint8_t>& image, const Menu& font)
 
 auto SaveMenu::try_draw(std::vector<uint8_t>& image, const Menu& font) const -> s2ne::Result<bool>
 {
-    auto output = image;
-    auto result = try_draw_validated(output, font);
-    if (result)
-    {
-        image.swap(output);
-    }
-    return result;
+    return try_draw_validated(image, font);
 }
 
 auto SaveMenu::draw(std::vector<uint8_t>& image, const Menu& font) const -> void

@@ -8,29 +8,24 @@ auto Skill94Visual::try_parse(const std::vector<uint8_t>& entry) -> Result<std::
     {
         return Result<std::vector<Skill32Visual::Frame>>::failure(make_error("Truncated sword94 header"));
     }
-    constexpr std::array<unsigned, 8> header{ 15, 0, 0, 107, 132, 0, 0, 5 };
-    for (unsigned i = 0; i < 8; ++i)
+    const unsigned count = word(entry, 0), width = word(entry, 6), height = word(entry, 8), blends = word(entry, 10);
+    const int order_count = int16_t(word(entry, 12));
+    const size_t order_bytes = order_count > 0 ? size_t(order_count) : 0;
+    const size_t directory = 16 + size_t(blends) * 2 + order_bytes;
+    const size_t data = directory + size_t(count) * 8;
+    if (!count || count > 4096 || !width || width > 640 || !height || height > 480 || blends > 256 || entry.size() < data)
     {
-        if (word(entry, i * 2) != header[i])
-        {
-            return Result<std::vector<Skill32Visual::Frame>>::failure(make_error("Unsupported sword94 SPELLSP header"));
-        }
-    }
-    constexpr size_t data = 16 + 15 * 8;
-    size_t previous = 0;
-    if (entry.size() < data)
-    {
-        return Result<std::vector<Skill32Visual::Frame>>::failure(make_error("Truncated sword94 directory"));
+        return Result<std::vector<Skill32Visual::Frame>>::failure(make_error("Invalid sword94 directory"));
     }
     std::vector<Skill32Visual::Frame> result;
-    for (unsigned i = 0; i < 15; ++i)
+    for (unsigned i = 0; i < count; ++i)
     {
-        size_t off = dword(entry, 16 + i * 8), length = dword(entry, 20 + i * 8);
-        if (off != previous || off > entry.size() - data || length > entry.size() - data - off)
+        size_t off = dword(entry, directory + i * 8), length = dword(entry, directory + i * 8 + 4);
+        if (off > entry.size() - data || length > entry.size() - data - off)
         {
             return Result<std::vector<Skill32Visual::Frame>>::failure(make_error("Invalid sword94 frame extent"));
         }
-        auto frame = Skill32Visual::try_decode({ entry.begin() + data + off, entry.begin() + data + off + length }, 107, 132);
+        auto frame = Skill32Visual::try_decode({ entry.begin() + data + off, entry.begin() + data + off + length }, width, height);
         if (!frame)
         {
             return Result<std::vector<Skill32Visual::Frame>>::failure(frame.error());
@@ -38,11 +33,6 @@ auto Skill94Visual::try_parse(const std::vector<uint8_t>& entry) -> Result<std::
         frame.value().texture_visual = 85;
         frame.value().texture_frame = i;
         result.push_back(std::move(frame).value());
-        previous = off + length;
-    }
-    if (previous != entry.size() - data)
-    {
-        return Result<std::vector<Skill32Visual::Frame>>::failure(make_error("Unexpected sword94 trailing data"));
     }
     return Result<std::vector<Skill32Visual::Frame>>::success(std::move(result));
 }

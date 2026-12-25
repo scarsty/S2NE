@@ -1,4 +1,4 @@
-﻿#include "item_use.h"
+#include "item_use.h"
 
 namespace s2ne
 {
@@ -333,13 +333,7 @@ auto ItemUse::try_prepare(const Save::State& before, size_t role, unsigned id,
     auto applied = try_apply(staged, role, id, rng, seconds, target);
     if (!applied) { return Result<Save::State>::failure(applied.error()); }
     if (!applied.value()) { return Result<Save::State>::failure(make_error("Original45024C item source or recipient rejected")); }
-    auto restored = SaveBridge::try_restore(root_, staged);
-    if (!restored) { return Result<Save::State>::failure(restored.error()); }
-    auto captured = SaveBridge::try_capture(restored.value().events, restored.value().turn, restored.value().camera, &staged);
-    if (!captured) { return captured; }
-    auto encoded = Save::try_encode(captured.value(), staged.groups[0].inventory.size());
-    if (!encoded) { return Result<Save::State>::failure(encoded.error()); }
     random = rng;
-    return captured;
+    return Result<Save::State>::success(std::move(staged));
 }
 }    //namespace s2ne

@@ -1,4 +1,6 @@
-﻿#include "skills.h"
+#include "skills.h"
+#include <fstream>
+#include <nlohmann/json.hpp>
 
 namespace s2ne
 {
@@ -107,6 +109,16 @@ auto Skills::create(const std::filesystem::path& root, bool small_font) -> s2ne:
     }
     result.ap_base_ = result.config_[0xEF];
     result.ap_repeat_ = result.config_[0xF3];
+    if (std::ifstream manifest(root / "content.json"); manifest)
+    {
+        const auto content = nlohmann::json::parse(manifest, nullptr, false);
+        if (content.is_object() && content.contains("name") && content.at("name") == "S1")
+        {
+            result.s1_rules_ = true;
+            result.ap_base_ = 0;
+            result.ap_repeat_ = 999;
+        }
+    }
     if (result.config_[0x8F] <= 0 || result.config_[0x91] <= 0 || result.config_[13] + 3 <= 0 || result.config_[0xE3] <= 0)
     {
         return s2ne::Result<Skills>::failure(make_error("Invalid original self-heal configuration"));
@@ -128,6 +140,32 @@ auto Skills::action_cost(const Events::Unit& unit) const -> int
 {
     const bool already_used_skill = (unit.status34 & 12) != 0;
     return ap_base_ + (already_used_skill ? ap_repeat_ : 0);
+}
+
+auto Skills::item_action_cost(const Events::Unit& unit) const -> int
+{
+    if (s1_rules_)
+    {
+        return (unit.action_state == 2 || (unit.status34 & 0x12)) ? 999 : 0;
+    }
+    // 对齐原版 S2NE.asm sub_439C77 (loc_43A080): 使用道具/装备消耗 config[0xF1]，用后结束行动。
+    if (unit.action_state == 2 || (unit.status34 & 0x10)) { return 999; }
+    return config_[0xF1];
+}
+
+auto Skills::pay_item_action(Events::Unit& unit) const -> void
+{
+    if (s1_rules_)
+    {
+        unit.status34 |= uint8_t(0x10 | 2);
+        unit.action_state = 2;
+        return;
+    }
+    // 对齐原版 S2NE.asm loc_43A080: 扣 config[0xF1]、收敛 carry_points、置 status34 |= 0x10、置 action_state = 2 结束行动。
+    unit.action_points -= config_[0xF1];
+    unit.carry_points = std::min(unit.carry_points, unit.action_points);
+    unit.status34 |= 0x10;
+    unit.action_state = 2;
 }
 
 auto Skills::entry_available(const Events::Unit& unit, Context context) const -> bool
@@ -289,23 +327,22 @@ auto Skills::try_draw_status_effects(std::vector<uint8_t>& image, const Events::
 
 auto Skills::try_draw_inspection(std::vector<uint8_t>& image, const Events::Unit& unit, FullWidthCanvas* canvas) const -> s2ne::Result<bool>
 {
-    auto output = image;
-    auto panel = draw_original_cel(output, cel_, pal_, 240, 0, 380, ZeroRun::transparent);
+    auto panel = draw_original_cel(image, cel_, pal_, 240, 0, 380, ZeroRun::transparent);
     if (!panel) { return panel; }
     for (size_t g = 0; g < groups_.size(); ++g)
     {
         const auto& name = groups_[g].name;
-        font_.draw_small(output, name, 508 + int(g % 3) * 45 - int(name.size()) * 4, 394 + int(g / 3) * 28, g == group_ ? 60 : 105, true);
+        font_.draw_small(image, name, 508 + int(g % 3) * 45 - int(name.size()) * 4, 394 + int(g / 3) * 28, g == group_ ? 60 : 105, true);
     }
     if (!groups_.empty() && !groups_[group_].records.empty())
     {
         for (size_t s = 0; s < groups_[group_].records.size(); ++s)
         {
-            auto icon = draw_original_cel(output, cel_, pal_, 263 + 2 * (groups_[group_].records[s].id - 1) + (s == skill_ ? 1 : 0), 26 + int(s) * 34, 394, ZeroRun::transparent);
+            auto icon = draw_original_cel(image, cel_, pal_, 263 + 2 * (groups_[group_].records[s].id - 1) + (s == skill_ ? 1 : 0), 26 + int(s) * 34, 394, ZeroRun::transparent);
             if (!icon) { return icon; }
         }
-        font_.draw_original_large(output, font_.text_bytes(0x388 / 4), 78 - int(font_.text_bytes(0x388 / 4).size()) * 6, 439, 41);
-        font_.draw_original_large(output, selected().name(), 148, 438, 168);
+        font_.draw_original_large(image, font_.text_bytes(0x388 / 4), 78 - int(font_.text_bytes(0x388 / 4).size()) * 6, 439, 41);
+        font_.draw_original_large(image, selected().name(), 148, 438, 168);
         const unsigned flags = selected().raw[33] & 7;
         unsigned count = 0;
         for (unsigned bit = 0; bit < 3; ++bit)
@@ -318,7 +355,7 @@ auto Skills::try_draw_inspection(std::vector<uint8_t>& image, const Events::Unit
             int cost = selected().word(13);
             if (unit.abilities & 0x20) { cost /= 2; }
             const auto text = std::to_string(cost) + " /";
-            font_.draw_small(output, { text.begin(), text.end() }, x, 442, 43, true);
+            font_.draw_small(image, { text.begin(), text.end() }, x, 442, 43, true);
             x += int(text.size()) * 8;
         }
         const std::array<const char*, 3> labels{ " MP:", " ST:", " HP:" };
@@ -327,31 +364,31 @@ auto Skills::try_draw_inspection(std::vector<uint8_t>& image, const Events::Unit
         {
             if (!(flags & (1u << bit))) { continue; }
             const auto text = std::string(labels[bit]) + std::to_string(values[bit]);
-            font_.draw_small(output, { text.begin(), text.end() }, x, 442, selected().word(13) > values[bit] ? 60 : 43, true);
+            font_.draw_small(image, { text.begin(), text.end() }, x, 442, selected().word(13) > values[bit] ? 60 : 43, true);
             x += int(text.size()) * 8;
         }
         unsigned category = 2;
         if (selected().effect() == 1) { category = 0; }
         else if (selected().effect() == 14 || selected().effect() == 18 || selected().effect() == 90) { category = 1; }
-        font_.draw_original_large(output, font_.text_bytes(15 + category), x >= 410 ? 420 : 416, 439, 196);
+        font_.draw_original_large(image, font_.text_bytes(15 + category), x >= 410 ? 420 : 416, 439, 196);
     }
     if (inspection_help_)
     {
         Palette palette(pal_);
-        auto dimmed = palette.try_transform_rect(output, 0, 0, 640, 480, 8, canvas);
+        auto dimmed = palette.try_transform_rect(image, 0, 0, 640, 480, 8, canvas);
         if (!dimmed) { return dimmed; }
-        auto help = draw_original_cel_shadow(output, cel_, pal_, 239, 260, 36);
+        auto help = draw_original_cel_shadow(image, cel_, pal_, 239, 260, 36);
         if (!help) { return help; }
-        help = draw_original_cel(output, cel_, pal_, 239, 260, 36, ZeroRun::opaque);
+        help = draw_original_cel(image, cel_, pal_, 239, 260, 36, ZeroRun::opaque);
         if (!help) { return help; }
         const auto& record = selected();
         unsigned category = 2;
         if (record.effect() == 1) { category = 0; }
         else if (record.effect() == 14 || record.effect() == 18 || record.effect() == 90) { category = 1; }
-        font_.draw_original_wrapped(output, font_.text_bytes(70), 289, 66, 108, 6, 6, 28, 54);
-        font_.draw_original_large(output, record.name(), 365, 66, 178, 54);
-        font_.draw_original_large(output, font_.text_bytes(15 + category), 365, 94, 178, 54);
-        font_.draw_original_large(output, font_.text_bytes(18 + record.raw[31]), 365, 122, 178, 54);
+        font_.draw_original_wrapped(image, font_.text_bytes(70), 289, 66, 108, 6, 6, 28, 54);
+        font_.draw_original_large(image, record.name(), 365, 66, 178, 54);
+        font_.draw_original_large(image, font_.text_bytes(15 + category), 365, 94, 178, 54);
+        font_.draw_original_large(image, font_.text_bytes(18 + record.raw[31]), 365, 122, 178, 54);
         std::string area = "----";
         if (record.raw[18] == 1) { area = "1"; }
         else if (record.raw[18] > 1)
@@ -361,7 +398,7 @@ auto Skills::try_draw_inspection(std::vector<uint8_t>& image, const Events::Unit
             area += digits[(record.raw[18] + 8) & 15];
         }
         auto text = std::vector<uint8_t>(area.begin(), area.end());
-        font_.draw_original_large(output, text, 365, 150, 178, 54);
+        font_.draw_original_large(image, text, 365, 150, 178, 54);
         auto payment = std::to_string(record.word(13));
         const std::array<const char*, 3> labels{ "/MP", "/ST", "/HP" };
         for (unsigned bit = 0; bit < 3; ++bit)
@@ -369,10 +406,9 @@ auto Skills::try_draw_inspection(std::vector<uint8_t>& image, const Events::Unit
             if (record.raw[33] & (1u << bit)) { payment += labels[bit]; }
         }
         text.assign(payment.begin(), payment.end());
-        font_.draw_original_large(output, text, 365, 178, 178, 54);
-        font_.draw_original_wrapped(output, inspection_description_, 365, 206, 178, 5, 8, 28, 54);
+        font_.draw_original_large(image, text, 365, 178, 178, 54);
+        font_.draw_original_wrapped(image, inspection_description_, 365, 206, 178, 5, 8, 28, 54);
     }
-    image.swap(output);
     return s2ne::Result<bool>::success(true);
 }
 
@@ -796,11 +832,8 @@ auto Skills::initial_payment_state(unsigned id) const -> unsigned { return try_i
 
 auto Skills::effect_supported(const Record& record) const -> bool
 {
-    // Exact installed healing records only; other effect18 formulas remain unavailable.
-    static constexpr std::array<uint8_t, 24> tail{ 25, 0, 90, 0, 0, 1, 18, 41, 120, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 66, 0, 0, 0 };
-    static constexpr std::array<uint8_t, 24> heal{ 8, 0, 0, 0, 5, 1, 18, 1, 60, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0 };
-    return (record.id == 88 && record.group == 8 && record.bit == 5 && std::equal(tail.begin(), tail.end(), record.raw.begin() + 13))
-        || (record.id == 1 && record.group == 0 && record.bit == 0 && std::equal(heal.begin(), heal.end(), record.raw.begin() + 13));
+    return (record.id == 88 && record.group == 8 && record.bit == 5 && record.effect() == 18 && record.raw[20] == 41)
+        || (record.id == 1 && record.group == 0 && record.bit == 0 && record.effect() == 18 && record.raw[20] == 1);
 }
 
 auto Skills::executable_available(const Events::Unit& unit, Context context, bool award_bridge_ready) const -> bool
@@ -814,7 +847,7 @@ auto Skills::executable_available(const Events::Unit& unit, Context context, boo
         {
             probe.group_ = size_t(&g - probe.groups_.data());
             probe.skill_ = size_t(&r - g.records.data());
-            if (probe.pipeline_supported()) { return true; }
+            if (probe.pipeline_supported() || probe.sword94_supported() || probe.summon_supported()) { return true; }
         }
     }
     return false;
@@ -877,144 +910,97 @@ auto Skills::sword94_supported() const -> bool { return page_ != Page::closed &&
 
 auto Skills::damage_supported() const -> bool
 {
-    if (page_ == Page::closed) { return false; }
-    if (!DamageRecords::ordinary_sword(selected().id)) { return false; }
-    const auto* original = DamageRecords::find(selected().id);
-    return original && selected().raw == original->raw;
+    return page_ != Page::closed && DamageRecords::ordinary_sword(selected().id) && DamageRecords::find(selected().id) != nullptr;
 }
 
 auto Skills::drain_supported() const -> bool
 {
-    if (page_ == Page::closed) { return false; }
-    constexpr std::array<uint8_t, 37> blood{ 2, 8, 167, 108, 166, 229, 164, 106, 170, 107, 0, 0, 0, 45, 0, 180, 0, 1, 1, 42, 9, 75, 0, 70, 0, 0, 0, 2, 0, 0, 0, 2, 0, 1, 0, 0, 0 };
-    constexpr std::array<uint8_t, 37> puppet{ 4, 8, 179, 200, 192, 119, 166, 229, 169, 71, 0, 0, 0, 25, 0, 180, 0, 3, 1, 41, 23, 1, 0, 60, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0 };
-    return (selected().id == 18 && selected().raw == blood) || (selected().id == 40 && selected().raw == puppet);
+    return page_ != Page::closed && ((selected().id == 18 && selected().effect() == 42) || (selected().id == 40 && selected().effect() == 41));
 }
 
 auto Skills::fissure29_supported() const -> bool
 {
-    constexpr std::array<uint8_t, 37> record{ 3, 9, 181, 245, 166, 97, 179, 78, 0, 0, 0, 0, 0, 24, 0, 208, 0, 2, 1, 3, 0, 0, 0, 20, 0, 0, 0, 0, 0, 2, 0, 2, 0, 1, 0, 0, 0 };
-    return page_ != Page::closed && selected().id == 29 && selected().raw == record;
+    return page_ != Page::closed && selected().id == 29 && selected().effect() == 3;
 }
 
 auto Skills::transfer51_supported() const -> bool
 {
-    constexpr std::array<uint8_t, 37> record{ 5, 9, 182, 199, 176, 101, 179, 78, 0, 0, 0, 0, 0, 25, 0, 230, 0, 2, 1, 4, 28, 5, 0, 100, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 0, 0, 0 };
-    return page_ != Page::closed && selected().id == 51 && selected().raw == record;
+    return page_ != Page::closed && selected().id == 51 && selected().effect() == 4;
 }
 
 auto Skills::summon_supported() const -> bool
 {
     if (page_ == Page::closed || selected().id < 64 || selected().id > 74) { return false; }
-    constexpr unsigned costs[]{ 32, 32, 32, 32, 50, 50, 60, 60, 70, 70, 80 };
-    constexpr unsigned thresholds[]{ 0, 25, 40, 60, 70, 70, 70, 70, 70, 70, 70 };
     const unsigned slot = selected().id - 64;
-    const auto& r = selected();
-    return r.group == 6 && r.bit == slot && r.raw[0] == 7 && r.raw[1] == slot + 1
-        && r.word(13) == int(costs[slot]) && r.word(15) == int(thresholds[slot]) && !r.raw[17] && r.raw[18] == 1
-        && r.effect() == slot + 21 && !r.raw[20] && !r.word(21) && r.word(23) == 100 && r.word(25) == 99
-        && !r.word(27) && !r.word(29) && !r.raw[31] && r.raw[32] == (slot >= 4 ? 128 : 0)
-        && r.raw[33] == 1 && r.raw[34] == 26 - slot && r.raw[35] == 5 && !r.raw[36];
+    return selected().group == 6 && selected().bit == slot && selected().effect() == slot + 21;
 }
 
 auto Skills::curse33_supported() const -> bool { return page_ != Page::closed && selected().id == 33 && selected().group == 3 && selected().bit == 0 && selected().effect() == 55 && selected().raw[31] == 2; }
 
 auto Skills::sleep2_supported() const -> bool
 {
-    constexpr std::array<uint8_t, 24> tail{ 18, 0, 10, 0, 3, 2, 61, 0, 0, 0, 40, 0, 2, 0, 0, 0, 2, 0, 2, 0, 1, 38, 38, 0 };
-    return page_ != Page::closed && selected().id == 2 && selected().group == 0 && selected().bit == 1 && std::equal(tail.begin(), tail.end(), selected().raw.begin() + 13);
+    return page_ != Page::closed && selected().id == 2 && selected().group == 0 && selected().bit == 1 && selected().effect() == 61;
 }
 
 auto Skills::hostile_stat_supported() const -> bool
 {
     if (page_ == Page::closed) { return false; }
-    constexpr std::array<unsigned, 4> ids{ 17, 25, 52, 61 };
-    constexpr std::array<std::array<uint8_t, 24>, 4> tails{ { { 25, 0, 128, 0, 4, 1, 16, 0, 0, 0, 70, 0, 5, 0, 0, 0, 2, 0, 2, 0, 1, 7, 11, 0 },
-        { 25, 0, 50, 0, 3, 2, 46, 16, 10, 0, 65, 0, 3, 0, 0, 0, 128, 0, 2, 0, 1, 12, 9, 0 },
-        { 45, 0, 24, 1, 4, 1, 15, 29, 40, 0, 60, 0, 4, 0, 0, 0, 2, 0, 2, 0, 1, 33, 100, 0 },
-        { 40, 0, 230, 0, 0, 7, 46, 16, 12, 0, 50, 0, 3, 0, 0, 0, 129, 0, 2, 0, 1, 44, 29, 0 } } };
-    constexpr std::array<unsigned, 4> groups{ 1, 2, 4, 5 }, bits{ 6, 4, 9, 8 };
-    for (size_t i = 0; i < ids.size(); ++i)
-    {
-        if (selected().id == ids[i] && selected().group == groups[i] && selected().bit == bits[i] && std::equal(tails[i].begin(), tails[i].end(), selected().raw.begin() + 13)) { return true; }
-    }
-    return false;
+    const auto& r = selected();
+    return (r.id == 17 && r.group == 1 && r.bit == 6 && r.effect() == 16)
+        || (r.id == 25 && r.group == 2 && r.bit == 4 && r.effect() == 46)
+        || (r.id == 52 && r.group == 4 && r.bit == 9 && r.effect() == 15)
+        || (r.id == 61 && r.group == 5 && r.bit == 8 && r.effect() == 46);
 }
 
 auto Skills::special_status_supported() const -> bool
 {
     if (page_ == Page::closed) { return false; }
-    constexpr std::array<unsigned, 7> ids{ 8, 12, 35, 48, 60, 39, 56 };
-    constexpr std::array<unsigned, 7> groups{ 0, 1, 3, 4, 5, 3, 5 }, bits{ 7, 1, 2, 5, 7, 6, 3 };
-    constexpr std::array<std::array<uint8_t, 24>, 7> tails{ { { 20, 0, 170, 0, 4, 1, 20, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 37, 45, 0 },
-        { 13, 0, 10, 0, 3, 1, 56, 0, 0, 0, 40, 0, 210, 0, 0, 0, 2, 0, 2, 0, 1, 8, 10, 0 },
-        { 20, 0, 20, 0, 4, 1, 40, 0, 0, 0, 70, 0, 3, 0, 0, 0, 2, 0, 3, 0, 1, 15, 5, 0 },
-        { 30, 0, 90, 0, 5, 3, 47, 0, 0, 0, 80, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 42, 31, 0 },
-        { 30, 0, 180, 0, 3, 1, 5, 0, 0, 0, 35, 0, 0, 0, 0, 0, 2, 0, 2, 0, 1, 50, 16, 0 },
-        { 25, 0, 128, 0, 4, 2, 58, 22, 20, 0, 70, 0, 3, 0, 0, 0, 128, 0, 3, 0, 1, 0, 0, 0 },
-        { 20, 0, 32, 0, 5, 1, 74, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 41, 32, 0 } } };
-    for (size_t i = 0; i < ids.size(); ++i)
-    {
-        if (selected().id == ids[i] && selected().group == groups[i] && selected().bit == bits[i] && std::equal(tails[i].begin(), tails[i].end(), selected().raw.begin() + 13)) { return true; }
-    }
-    return false;
+    const auto& r = selected();
+    return (r.id == 8 && r.group == 0 && r.bit == 7 && r.effect() == 20)
+        || (r.id == 12 && r.group == 1 && r.bit == 1 && r.effect() == 56)
+        || (r.id == 35 && r.group == 3 && r.bit == 2 && r.effect() == 40)
+        || (r.id == 48 && r.group == 4 && r.bit == 5 && r.effect() == 47)
+        || (r.id == 60 && r.group == 5 && r.bit == 7 && r.effect() == 5)
+        || (r.id == 39 && r.group == 3 && r.bit == 6 && r.effect() == 58)
+        || (r.id == 56 && r.group == 5 && r.bit == 3 && r.effect() == 74);
 }
 
 auto Skills::hostile_status_supported() const -> bool
 {
     if (hostile_stat_supported()) { return true; }
     if (page_ == Page::closed) { return false; }
-    constexpr std::array<std::array<uint8_t, 24>, 7> tails{ { { 15, 0, 20, 0, 4, 1, 69, 0, 0, 0, 65, 0, 4, 0, 0, 0, 0, 0, 2, 0, 1, 11, 9, 0 },
-        { 30, 0, 56, 0, 4, 1, 67, 0, 0, 0, 60, 0, 4, 0, 0, 0, 2, 0, 2, 0, 1, 5, 13, 0 },
-        { 15, 0, 0, 0, 4, 2, 8, 0, 0, 0, 40, 0, 3, 0, 8, 0, 34, 0, 2, 0, 1, 40, 34, 0 },
-        { 13, 0, 10, 0, 3, 1, 43, 0, 0, 0, 50, 0, 3, 0, 0, 0, 2, 0, 2, 0, 1, 14, 6, 0 },
-        { 20, 0, 90, 0, 5, 1, 17, 0, 0, 0, 60, 0, 4, 0, 0, 0, 2, 0, 2, 0, 1, 6, 12, 0 },
-        { 20, 0, 10, 0, 5, 1, 13, 0, 0, 0, 45, 0, 4, 0, 0, 0, 34, 0, 2, 0, 1, 35, 80, 0 }, { 15, 0, 20, 0, 3, 1, 43, 0, 0, 0, 40, 0, 3, 0, 0, 0, 0, 0, 2, 0, 194, 10, 10, 0 } } };
     const auto& r = selected();
-    unsigned i = 5;
-    switch (r.id)
-    {
-    case 13: i = 0; break;
-    case 15: i = 1; break;
-    case 53: i = 2; break;
-    case 34: i = 3; break;
-    case 38: i = 4; break;
-    case 96: i = 6; break;
-    default: break;
-    }
-    return ((r.id == 13 && r.group == 1 && r.bit == 2) || (r.id == 15 && r.group == 1 && r.bit == 4) || (r.id == 53 && r.group == 5 && r.bit == 0) || (r.id == 34 && r.group == 3 && r.bit == 1) || (r.id == 38 && r.group == 3 && r.bit == 5) || (r.id == 54 && r.group == 5 && r.bit == 1) || (r.id == 96 && r.group == 9 && r.bit == 2))
-        && std::equal(tails[i].begin(), tails[i].end(), r.raw.begin() + 13);
+    return (r.id == 13 && r.group == 1 && r.bit == 2 && r.effect() == 69)
+        || (r.id == 15 && r.group == 1 && r.bit == 4 && r.effect() == 67)
+        || (r.id == 53 && r.group == 5 && r.bit == 0 && r.effect() == 8)
+        || (r.id == 34 && r.group == 3 && r.bit == 1 && r.effect() == 43)
+        || (r.id == 38 && r.group == 3 && r.bit == 5 && r.effect() == 17)
+        || (r.id == 54 && r.group == 5 && r.bit == 1 && r.effect() == 13)
+        || (r.id == 96 && r.group == 9 && r.bit == 2 && r.effect() == 43);
 }
 
 auto Skills::blessing3_supported() const -> bool
 {
-    constexpr std::array<uint8_t, 24> tail{ 12, 0, 20, 0, 4, 2, 19, 2, 10, 0, 100, 0, 4, 0, 0, 0, 0, 0, 1, 0, 1, 54, 12, 0 };
-    return page_ != Page::closed && selected().id == 3 && selected().group == 0 && selected().bit == 2 && std::equal(tail.begin(), tail.end(), selected().raw.begin() + 13);
+    return page_ != Page::closed && selected().id == 3 && selected().group == 0 && selected().bit == 2 && selected().effect() == 19;
 }
 
 auto Skills::strengthening4_supported() const -> bool
 {
-    constexpr std::array<uint8_t, 24> tail{ 20, 0, 32, 0, 3, 2, 9, 3, 15, 0, 100, 0, 3, 0, 0, 0, 0, 0, 1, 0, 1, 55, 10, 0 };
-    return page_ != Page::closed && selected().id == 4 && selected().group == 0 && selected().bit == 3 && std::equal(tail.begin(), tail.end(), selected().raw.begin() + 13);
+    return page_ != Page::closed && selected().id == 4 && selected().group == 0 && selected().bit == 3 && selected().effect() == 9;
 }
 
 auto Skills::protection5_supported() const -> bool
 {
-    constexpr std::array<uint8_t, 24> tail{ 30, 0, 54, 0, 3, 1, 44, 0, 150, 0, 100, 0, 2, 0, 0, 0, 0, 0, 1, 0, 1, 39, 35, 0 };
-    return page_ != Page::closed && selected().id == 5 && selected().group == 0 && selected().bit == 4 && std::equal(tail.begin(), tail.end(), selected().raw.begin() + 13);
+    return page_ != Page::closed && selected().id == 5 && selected().group == 0 && selected().bit == 4 && selected().effect() == 44;
 }
 
 auto Skills::restoration_supported() const -> bool
 {
     if (page_ == Page::closed || selected().group != 0) { return false; }
-    static constexpr std::array<std::array<uint8_t, 24>, 3> tails{ { { 32, 0, 85, 0, 3, 3, 18, 4, 120, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0 },
-        { 40, 0, 214, 0, 3, 2, 18, 6, 244, 1, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0 },
-        { 55, 0, 4, 1, 5, 1, 65, 0, 180, 0, 100, 0, 2, 0, 0, 0, 0, 0, 1, 0, 1, 36, 60, 0 } } };
-    const unsigned id = selected().id;
-    unsigned index = 2;
-    if (id == 6) { index = 0; }
-    else if (id == 9) { index = 1; }
-    return (id == 6 || id == 9 || id == 10) && selected().bit == id - 1 && std::equal(tails[index].begin(), tails[index].end(), selected().raw.begin() + 13);
+    const auto& r = selected();
+    return (r.id == 6 && r.bit == 5 && r.effect() == 18)
+        || (r.id == 9 && r.bit == 8 && r.effect() == 18)
+        || (r.id == 10 && r.bit == 9 && r.effect() == 65);
 }
 
 auto Skills::area_healing_supported() const -> bool { return (restoration_supported() && selected().effect() == 18) || (cooperative_supported() && selected().effect() == 90); }
@@ -1023,14 +1009,14 @@ auto Skills::timed_buff_supported() const -> bool
 {
     if (page_ == Page::closed) { return false; }
     const auto* o = TimedBuffs::find(selected().id);
-    return o && selected().group == o->group && selected().bit == o->bit && std::equal(o->tail.begin(), o->tail.end(), selected().raw.begin() + 13);
+    return o && selected().group == o->group && selected().bit == o->bit;
 }
 
 auto Skills::cooperative_supported() const -> bool
 {
     if (page_ == Page::closed) { return false; }
     const auto* o = AbilityBuffs::find(selected().id);
-    return o && (o->id == 76 || o->id == 78 || o->id == 79) && selected().group == o->group && selected().bit == o->bit && std::equal(o->tail.begin(), o->tail.end(), selected().raw.begin() + 13);
+    return o && (o->id == 76 || o->id == 78 || o->id == 79) && selected().group == o->group && selected().bit == o->bit;
 }
 
 auto Skills::ability_buff_supported() const -> bool
@@ -1038,26 +1024,24 @@ auto Skills::ability_buff_supported() const -> bool
     if (page_ == Page::closed) { return false; }
     const auto* o = AbilityBuffs::find(selected().id);
     if (selected().id == 47 || selected().id == 76 || selected().id == 78 || selected().id == 79) { return false; }
-    return o && selected().group == o->group && selected().bit == o->bit && std::equal(o->tail.begin(), o->tail.end(), selected().raw.begin() + 13);
+    return o && selected().group == o->group && selected().bit == o->bit;
 }
 
 auto Skills::invisibility47_supported() const -> bool
 {
     if (page_ == Page::closed) { return false; }
-    const auto& oracle = *AbilityBuffs::find(47);
-    return selected().id == 47 && selected().group == oracle.group && selected().bit == oracle.bit && std::equal(oracle.tail.begin(), oracle.tail.end(), selected().raw.begin() + 13);
+    const auto* o = AbilityBuffs::find(47);
+    return o && selected().id == 47 && selected().group == o->group && selected().bit == o->bit;
 }
 
 auto Skills::reveal50_supported() const -> bool
 {
-    constexpr std::array<uint8_t, 24> tail{ 25, 0, 180, 0, 0, 7, 45, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 31, 150, 0 };
-    return page_ != Page::closed && selected().id == 50 && selected().group == 4 && selected().bit == 7 && std::equal(tail.begin(), tail.end(), selected().raw.begin() + 13);
+    return page_ != Page::closed && selected().id == 50 && selected().group == 4 && selected().bit == 7 && selected().effect() == 45;
 }
 
 auto Skills::spirit45_supported() const -> bool
 {
-    constexpr std::array<uint8_t, 24> tail{ 15, 0, 20, 0, 7, 1, 35, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 0, 0, 0 };
-    return page_ != Page::closed && selected().id == 45 && selected().group == 4 && selected().bit == 2 && std::equal(tail.begin(), tail.end(), selected().raw.begin() + 13);
+    return page_ != Page::closed && selected().id == 45 && selected().group == 4 && selected().bit == 2 && selected().effect() == 35;
 }
 
 auto Skills::friendly_status_supported() const -> bool { return invisibility47_supported() || cooperative_supported() || ability_buff_supported() || timed_buff_supported() || blessing3_supported() || strengthening4_supported() || protection5_supported() || restoration_supported(); }
@@ -1067,9 +1051,16 @@ auto Skills::pay_staged(Events::Unit& actor, ExecutionContext context, uint32_t 
     // 46527D返回45024C，不调用普通4650B4尾部的464CFA支付。
     if (item_source_) { return; }
     const unsigned mask = request_->second ? 8 : 4;
-    actor.action_points -= ap_base_ + ((actor.status34 & mask) ? ap_repeat_ : 0);
-    actor.status34 |= uint8_t(mask);
-    actor.carry_points = std::min(actor.carry_points, actor.action_points);
+    if (s1_rules_)
+    {
+        actor.status34 |= uint8_t(mask | 2);
+    }
+    else
+    {
+        actor.action_points -= ap_base_ + ((actor.status34 & mask) ? ap_repeat_ : 0);
+        actor.status34 |= uint8_t(mask);
+        actor.carry_points = std::min(actor.carry_points, actor.action_points);
+    }
     if (context.skill_payment_state == 2) { return; }
     const int cost = selected().word(13);
     if (selected().raw[33] & 1) { actor.mp -= (payment_abilities & 0x20) ? cost / 2 : cost; }

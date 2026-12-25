@@ -1,4 +1,4 @@
-﻿#include "deployment.h"
+#include "deployment.h"
 
 namespace s2ne
 {
@@ -661,13 +661,7 @@ auto Deployment::mouse(int x, int y, bool left, bool right) -> void
 auto Deployment::prepare_commit() const -> Result<Save::State>
 {
     if (!done_) { return Result<Save::State>::failure(make_error("Original deployment has not been confirmed")); }
-    auto captured = SaveBridge::try_capture(events_, 1, { map_.camera_x, map_.camera_y }, &raw_);
-    if (!captured) { return captured; }
-    auto restored = SaveBridge::try_restore(root_, captured.value());
-    if (!restored) { return Result<Save::State>::failure(restored.error()); }
-    auto encoded = Save::try_encode(captured.value(), captured.value().groups[0].inventory.size());
-    if (!encoded) { return Result<Save::State>::failure(encoded.error()); }
-    return captured;
+    return SaveBridge::try_capture(events_, 1, { map_.camera_x, map_.camera_y }, &raw_);
 }
 
 auto Deployment::wide_frame(const std::vector<uint8_t>& center) -> std::vector<uint8_t>

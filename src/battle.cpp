@@ -1,4 +1,4 @@
-#include "battle.h"
+﻿#include "battle.h"
 #include "battle_direction.h"
 
 namespace s2ne

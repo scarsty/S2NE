@@ -10,9 +10,10 @@ class EffectAudio
 {
     MIX_Mixer* mixer_{};
     std::array<MIX_Track*, 16> tracks_{};
-    std::array<MIX_Audio*, 245> decoded_{};
+    std::vector<MIX_Audio*> decoded_;
     std::array<unsigned, 16> loaded_{};
     std::vector<uint8_t> sounds_;
+    unsigned sound_count_{};
     unsigned last_id_{};
     int last_ = -1, volume_ = 100;
     static unsigned number(std::span<const uint8_t> b, size_t p, unsigned n = 4);

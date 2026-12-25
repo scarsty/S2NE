@@ -358,7 +358,16 @@ def rebuild_growth(bin_bytes: bytes, pal: bytearray) -> bytes:
         formulas.extend(bin_bytes[f_start + (base_slot - 1) * 108:f_start + base_slot * 108])
         baselines.extend(bin_bytes[b_start + (base_slot - 1) * 50:b_start + base_slot * 50])
 
+    # S1 originally has no ST stat (stat index 2 is 0); grant NE-compatible ST baseline & growth for all 196 classes.
     new_count = old_count + len(NEW_SLOTS)
+    st_formula = struct.pack("<6h", 0, 1, 36, 9, 0, 0)  # +4 ST per level
+    for i in range(new_count):
+        f_off = i * 108 + 2 * 12
+        b_off = i * 50 + 2 * 2
+        if struct.unpack_from("<h", baselines, b_off)[0] == 0:
+            struct.pack_into("<h", baselines, b_off, 40)
+            formulas[f_off:f_off + 12] = st_formula
+
     growth = struct.pack("<H", new_count) + bytes(formulas) + bytes(baselines)
     new_bin = bin_bytes[:g_off] + growth
     struct.pack_into("<II", pal, 904, g_off + 18, len(growth) + 18)
@@ -491,8 +500,14 @@ def rebuild_stages(baseline_stage_dir: Path, out_stage_dir: Path, kindsp_bytes: 
                 rec[17] = (new_cls >> 8) & 0xFF
                 cls_id = new_cls
                 changed_units += 1
-            # Grant innate bit-0 starter NE skill (thr=0) for each enabled training group on playable roles (1..20).
+            # Grant innate bit-0 starter NE skill (thr=0) and NE-compatible initial ST for playable roles (1..20).
             if 1 <= role_id <= 20:
+                cur_st = rec[31] | (rec[32] << 8)
+                if cur_st == 0:
+                    lv = rec[18] | (rec[19] << 8)
+                    init_st = max(40, min(200, 30 + lv * 5))
+                    rec[31] = init_st & 0xFF
+                    rec[32] = (init_st >> 8) & 0xFF
                 mask = class_training_mask(cls_id)
                 granted = False
                 for g in range(11):

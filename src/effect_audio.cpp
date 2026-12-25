@@ -42,12 +42,16 @@ auto EffectAudio::start(MIX_Mixer* mixer, const std::filesystem::path& root) -> 
     const size_t offset = encodedOffset - bias, size = encodedSize - bias;
     if (offset > bin.value().size() || size > bin.value().size() - offset) { return Result<bool>::failure(make_error("Truncated soundsp")); }
     sounds_.assign(bin.value().begin() + offset, bin.value().begin() + offset + size);
-    if (sounds_.size() < 1962 || number(sounds_, 0, 2) != 245) { return Result<bool>::failure(make_error("Invalid soundsp directory")); }
-    for (unsigned id = 1; id <= 245; ++id)
+    if (sounds_.size() < 2) { return Result<bool>::failure(make_error("Invalid soundsp directory")); }
+    sound_count_ = number(sounds_, 0, 2);
+    if (!sound_count_ || sounds_.size() < 2 + size_t(sound_count_) * 8) { return Result<bool>::failure(make_error("Invalid soundsp directory")); }
+    for (unsigned id = 1; id <= sound_count_; ++id)
     {
         const auto a = number(sounds_, 2 + (id - 1) * 8), n = number(sounds_, 6 + (id - 1) * 8);
-        if (a > sounds_.size() || n > sounds_.size() - a || n < 12) { return Result<bool>::failure(make_error("Invalid original WAV extent")); }
+        if (a > sounds_.size() || n > sounds_.size() - a || n < 12) { return Result<bool>::failure(make_error("Invalid WAV extent")); }
     }
+    for (auto* audio : decoded_) { MIX_DestroyAudio(audio); }
+    decoded_.assign(sound_count_, nullptr);
     mixer_ = mixer;
     for (auto& track : tracks_)
     {
@@ -71,7 +75,7 @@ auto EffectAudio::volume(int value) -> Result<bool>
 auto EffectAudio::play(unsigned id, unsigned channel) -> Result<unsigned>
 {
     if (!mixer_) { return Result<unsigned>::failure(make_error("Effects audio unavailable")); }
-    if (!id || id > 245) { return Result<unsigned>::failure(make_error("Original sound id error")); }
+    if (!id || id > sound_count_) { return Result<unsigned>::failure(make_error("Sound id out of range")); }
     if (!volume_) { return Result<unsigned>::success(0); }
     std::array<bool, 16> loaded{}, playing{};
     for (unsigned i = 0; i < 16; ++i)

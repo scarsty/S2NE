@@ -1,4 +1,4 @@
-﻿#include "map.h"
+#include "map.h"
 #include "battle_direction.h"
 
 namespace s2ne
@@ -671,10 +671,7 @@ auto Map::try_draw_terrain(const Menu& font, std::vector<uint8_t>& image, int x,
     }
     if (texture_resources.active() || extended_ground)
     {
-        auto output = image;
-        auto result = draw_terrain_validated(font, output, x, y, panel_y);
-        if (result) { image.swap(output); }
-        return result;
+        return draw_terrain_validated(font, image, x, y, panel_y);
     }
     const size_t first = size_t(std::max(0, panel_y - 56)) * 640 * 4;
     const size_t last = size_t(std::min(480, panel_y + 117)) * 640 * 4;
@@ -2516,9 +2513,7 @@ auto Map::try_draw_units(std::vector<uint8_t>& image, const std::vector<Events::
     auto last_target = last_reaction_target_;
     auto last_left = last_reaction_left_;
     auto draws = reaction_draws_;
-    auto output = image;
-    auto indices = indexed ? *indexed : std::vector<uint8_t>{};
-    auto result = draw_units_validated(output, units, turn, elapsed_ms, silhouette, reaction, background_mode, only_instance, indexed ? &indices : nullptr);
+    auto result = draw_units_validated(image, units, turn, elapsed_ms, silhouette, reaction, background_mode, only_instance, indexed);
     if (!result)
     {
         pending_effect_presentations_ = std::move(pending_effects);
@@ -2529,12 +2524,6 @@ auto Map::try_draw_units(std::vector<uint8_t>& image, const std::vector<Events::
         last_reaction_target_ = last_target;
         last_reaction_left_ = last_left;
         reaction_draws_ = draws;
-        return result;
-    }
-    image.swap(output);
-    if (indexed)
-    {
-        indexed->swap(indices);
     }
     return result;
 }
@@ -2670,11 +2659,10 @@ auto Map::try_draw_world(std::vector<uint8_t>& image, const std::vector<Events::
     }
     auto cropped = prepared.world_viewport();
     if (!cropped) { return Result<bool>::failure(cropped.error()); }
-    auto output = image;
     for (size_t p = 0; p < cropped.value().size(); ++p)
     {
-        for (unsigned c = 0; c < 3; ++c) { output[p * 4 + c] = uint8_t(unsigned(pal_.at(cropped.value()[p] * 3 + c)) * 255 / 63); }
-        output[p * 4 + 3] = 255;
+        for (unsigned c = 0; c < 3; ++c) { image[p * 4 + c] = uint8_t(unsigned(pal_.at(cropped.value()[p] * 3 + c)) * 255 / 63); }
+        image[p * 4 + 3] = 255;
     }
     // 447FC3 restores B1 without its viewport-only signed AD displacement.
     // The caller then applies4462B6 after selection overlays.
@@ -2691,13 +2679,12 @@ auto Map::try_draw_world(std::vector<uint8_t>& image, const std::vector<Events::
                 if (dx < 0 || dx >= 640 || dy < 0 || dy >= 480) { continue; }
                 const auto ink = bitmap.b1.at(size_t(y) * bitmap.w + x);
                 const size_t p = (size_t(dy) * 640 + dx) * 4;
-                for (unsigned c = 0; c < 3; ++c) { output[p + c] = uint8_t(unsigned(pal_.at(ink * 3 + c)) * 255 / 63); }
+                for (unsigned c = 0; c < 3; ++c) { image[p + c] = uint8_t(unsigned(pal_.at(ink * 3 + c)) * 255 / 63); }
             }
         }
     }
     invisibility_world_ = std::move(prepared.invisibility_world_);
     unit_bitmaps_ = std::move(prepared.unit_bitmaps_);
-    image.swap(output);
     return Result<bool>::success(true);
 }
 

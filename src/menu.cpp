@@ -318,16 +318,7 @@ auto Menu::try_draw_small_validated(std::vector<uint8_t>& image, const std::vect
 
 auto Menu::try_draw_small(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned color, bool original_padding, std::vector<uint8_t>* indexed) const -> s2ne::Result<bool>
 {
-    auto output = image;
-    std::vector<uint8_t> indices;
-    if (indexed) { indices = *indexed; }
-    auto result = try_draw_small_validated(output, text, x, y, color, original_padding, indexed ? &indices : nullptr);
-    if (result)
-    {
-        image.swap(output);
-        if (indexed) { indexed->swap(indices); }
-    }
-    return result;
+    return try_draw_small_validated(image, text, x, y, color, original_padding, indexed);
 }
 
 auto Menu::draw_small(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned color, bool original_padding) const -> void
@@ -509,16 +500,7 @@ auto Menu::try_draw_big5_validated(std::vector<uint8_t>& image, const std::vecto
 auto Menu::try_draw_big5(std::vector<uint8_t>& image, const std::vector<uint8_t>& text,
     int x, int y, unsigned color, std::vector<uint8_t>* indexed) const -> s2ne::Result<bool>
 {
-    auto output = image;
-    std::vector<uint8_t> indices;
-    if (indexed) { indices = *indexed; }
-    auto result = try_draw_big5_validated(output, text, x, y, color, indexed ? &indices : nullptr);
-    if (result)
-    {
-        image.swap(output);
-        if (indexed) { indexed->swap(indices); }
-    }
-    return result;
+    return try_draw_big5_validated(image, text, x, y, color, indexed);
 }
 
 auto Menu::draw_big5(std::vector<uint8_t>& image, const std::vector<uint8_t>& text,
@@ -562,9 +544,6 @@ auto Menu::try_draw_original_large(std::vector<uint8_t>& image, const std::vecto
             }
         }
     }
-    auto output = image;
-    std::vector<uint8_t> indices;
-    if (indexed) { indices = *indexed; }
     for (size_t p = 0; p < text.size();)
     {
         unsigned lead = text.at(p++);
@@ -587,46 +566,24 @@ auto Menu::try_draw_original_large(std::vector<uint8_t>& image, const std::vecto
             int gx = x + (lead > 128 ? 4 : 2), gy = y + 4;
             if (shadow)
             {
-                {
-                    auto rendered = try_draw_small_validated(output, glyph, gx + 1, gy + 1, *shadow, true, indexed ? &indices : nullptr);
-                    if (!rendered)
-                    {
-                        return rendered;
-                    }
-                }
+                auto rendered = try_draw_small_validated(image, glyph, gx + 1, gy + 1, *shadow, true, indexed);
+                if (!rendered) { return rendered; }
             }
-            {
-                auto rendered = try_draw_small_validated(output, glyph, gx, gy, color, true, indexed ? &indices : nullptr);
-                if (!rendered)
-                {
-                    return rendered;
-                }
-            }
+            auto rendered = try_draw_small_validated(image, glyph, gx, gy, color, true, indexed);
+            if (!rendered) { return rendered; }
         }
         else
         {
             if (shadow)
             {
-                {
-                    auto rendered = try_draw_big5_validated(output, glyph, ink_x + 1, ink_y + 1, *shadow, indexed ? &indices : nullptr);
-                    if (!rendered)
-                    {
-                        return rendered;
-                    }
-                }
+                auto rendered = try_draw_big5_validated(image, glyph, ink_x + 1, ink_y + 1, *shadow, indexed);
+                if (!rendered) { return rendered; }
             }
-            {
-                auto rendered = try_draw_big5_validated(output, glyph, ink_x, ink_y, color, indexed ? &indices : nullptr);
-                if (!rendered)
-                {
-                    return rendered;
-                }
-            }
+            auto rendered = try_draw_big5_validated(image, glyph, ink_x, ink_y, color, indexed);
+            if (!rendered) { return rendered; }
         }
         x += lead > 128 ? 24 : 16;
     }
-    image.swap(output);
-    if (indexed) { indexed->swap(indices); }
     return s2ne::Result<bool>::success(true);
 }
 

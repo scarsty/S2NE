@@ -113,34 +113,34 @@ auto DamageFormula::create(const std::filesystem::path& root) -> Result<DamageFo
     auto resources = read_combat_resources(root);
     if (!resources) { return Result<DamageFormula>::failure(resources.error()); }
     ResourceReader pal(resources.value().pal), bin(resources.value().bin);
-    const auto header = pal.number(856, 4) - 12;
-    const auto first = header + 9 + 2 * bin.number(header + 1, 1);
-    unsigned count = 0;
-    for (unsigned id = 1; id <= 115; ++id)
+    const auto address = pal.number(856, 4);
+    if (!pal || address < 12) { return Result<DamageFormula>::failure(make_error("Invalid skill header address")); }
+    const auto header = address - 12;
+    const auto groups = bin.number(header + 1, 1);
+    const auto count = bin.number(header + 7, 1);
+    const auto first = header + 9 + 2 * groups;
+    if (!bin || !bin.extent(first, size_t(count) * 37))
     {
-        const auto offset = first + (id - 1) * 37;
-        if (bin.number(offset + 19, 1) != 1) { continue; }
-        const auto* record = DamageRecords::find(id);
-        if (!record || !bin.extent(offset, 37) || !std::equal(record->raw.begin(), record->raw.end(), resources.value().bin.begin() + offset))
-        {
-            return Result<DamageFormula>::failure(make_error("Original effect1 inventory mismatch"));
-        }
-        ++count;
-    }
-    if (!pal || !bin || count != DamageRecords::records.size())
-    {
-        return Result<DamageFormula>::failure(make_error("Incomplete original effect1 inventory"));
+        return Result<DamageFormula>::failure(make_error("Invalid skill record table"));
     }
     DamageFormula result;
+    result.skills_.resize(count);
+    for (unsigned id = 1; id <= count; ++id)
+    {
+        const auto offset = first + (id - 1) * 37;
+        result.skills_[id - 1] = {
+            bin.number(offset + 20, 1),
+            int(int16_t(bin.number(offset + 21, 2)))
+        };
+    }
     for (unsigned i = 0; i < 256; ++i) { result.config_[i] = int(int8_t(resources.value().bin[resources.value().config + i])); }
-    return Result<DamageFormula>::success(result);
+    return Result<DamageFormula>::success(std::move(result));
 }
 
 auto DamageFormula::raw(unsigned id, const Input& in) const -> Result<int>
 {
-    const auto* record = DamageRecords::find(id);
-    if (!record) { return Result<int>::failure(make_error("Not an original effect1 record")); }
-    const int power = int(int16_t(unsigned(record->raw[21]) | unsigned(record->raw[22]) << 8));
-    return evaluate(record->raw[20], power, in, config_);
+    if (!id || id > skills_.size()) { return Result<int>::failure(make_error("Skill ID out of range")); }
+    const auto& spec = skills_[id - 1];
+    return evaluate(spec.formula, spec.power, in, config_);
 }
 }    //namespace s2ne

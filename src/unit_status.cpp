@@ -367,14 +367,20 @@ auto UnitStatus::draw(const Menu& font, std::vector<uint8_t>& image, const Event
         report_error(make_error("Invalid status framebuffer or panel position"));
         return;
     }
+    if (texture_resources.active())
+    {
+        auto result = try_draw(font, image, u, panel_y, alternate_context);
+        if (!result) { report_error(result.error()); }
+        return;
+    }
     const std::array<int64_t, 26> fields{ u.portrait, u.status_flags, u.level, u.experience,
         u.hp, u.mp, u.st, u.action_points, u.max_hp, u.max_mp, u.max_st, u.base_action_points,
         u.carry_points, u.attack, u.defense, u.strikeback, u.sp, u.tactics, u.fencing,
         panel_y, alternate_context, font.small_font, font.simplified_chinese,
-        texture_resources.active(), texture_resources.font_ready(), texture_resources.small_font_ready() };
+        false, texture_resources.font_ready(), texture_resources.small_font_ready() };
     const size_t offset = size_t(panel_y) * 640 * 4, extent = 117u * 640 * 4;
     const auto first = image.begin() + offset;
-    if (!texture_resources.active() && cached_font_ == &font && !cached_output_.empty() && fields == cached_fields_ && u.name == cached_name_ && u.profession == cached_profession_
+    if (cached_font_ == &font && !cached_output_.empty() && fields == cached_fields_ && u.name == cached_name_ && u.profession == cached_profession_
         && std::equal(cached_input_.begin(), cached_input_.end(), first))
     {
         std::copy(cached_output_.begin(), cached_output_.end(), first);

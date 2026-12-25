@@ -1,4 +1,4 @@
-﻿#include "campaign.h"
+#include "campaign.h"
 #include "battle.h"
 #include "battle_direction.h"
 #include "path_encoding.h"
@@ -1037,13 +1037,7 @@ auto Campaign::try_render_rewards_validated(std::vector<uint8_t>& image, const S
 auto Campaign::try_render_rewards(std::vector<uint8_t>& image, const Stage& s,
     std::span<const Events::Unit> roster) const -> s2ne::Result<bool>
 {
-    auto output = image;
-    auto result = try_render_rewards_validated(output, s, roster);
-    if (result)
-    {
-        image.swap(output);
-    }
-    return result;
+    return try_render_rewards_validated(image, s, roster);
 }
 
 auto Campaign::render_rewards(std::vector<uint8_t>& image, const Stage& s,

@@ -65,7 +65,6 @@ auto OpeningAudio::music_is_midi() const -> bool { return music_midi_; }
 auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, ResourceDomain domain, bool force_midi, bool s1) -> Result<bool>
 {
     if (!id) { return stop_music(); }
-    if (id > 37) { return Result<bool>::failure(make_error("Invalid original music id")); }
     std::filesystem::path identity;
     bool midi = true;
     bool standard_midi = false;
@@ -116,6 +115,7 @@ auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, Re
                 if (!resources) { return Result<bool>::failure(resources.error()); }
                 xmi_resources_ = std::move(resources).value();
             }
+            if (id > xmi_resources_.size()) { return Result<bool>::failure(make_error("Music id out of range")); }
             auto converted = original_xmi_midi(xmi_resources_[id - 1]);
             if (!converted) { return Result<bool>::failure(converted.error()); }
             midi_bytes = std::move(converted).value();

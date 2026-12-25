@@ -54,7 +54,6 @@ enum class ResourceDomain : unsigned
     two = secondary
 };
 using Disc = ResourceDomain;
-uint64_t resource_hash(std::span<const uint8_t> bytes);
 Result<std::vector<uint8_t>> read_bundle(const std::filesystem::path& root, unsigned kind, ResourceDomain domain, unsigned id = 0);
 class ResourceBundle
 {

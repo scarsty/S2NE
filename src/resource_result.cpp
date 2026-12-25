@@ -59,29 +59,42 @@ auto read_resource(const std::filesystem::path& path) -> Result<std::vector<uint
 {
     StartupTrace trace("Resource");
     const auto resolved = path;
-
-    if (resolved.filename() == "SUPERSP.PRG")
+    auto ext = path_utf8(resolved.extension());
+    for (char& ch : ext)
     {
-        return ResourceBundle(resolved.parent_path()).try_prg_image();
+        if (ch >= 'A' && ch <= 'Z') { ch = char(ch - 'A' + 'a'); }
     }
-    std::ifstream file(resolved, std::ios::binary | std::ios::ate);
-    if (!file)
+    const bool cacheable = ext == ".bin" || ext == ".cel" || ext == ".dat" || ext == ".pal" || ext == ".prg";
+    auto load = [&]() -> Result<std::vector<uint8_t>>
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Cannot open resource: " + path_utf8(path)));
-    }
-    const auto length = file.tellg();
-    if (length < 0 || uint64_t(length) > std::vector<uint8_t>().max_size())
-    {
-        return Result<std::vector<uint8_t>>::failure(make_error("Invalid resource length: " + path_utf8(path)));
-    }
-    std::vector<uint8_t> bytes(size_t(length), uint8_t{});
-    file.seekg(0);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size())))
-    {
-        return Result<std::vector<uint8_t>>::failure(make_error("Cannot read resource: " + path_utf8(path)));
-    }
-    trace.mark(path_utf8(resolved.filename()) + " bytes=" + std::to_string(bytes.size()));
-    return Result<std::vector<uint8_t>>::success(std::move(bytes));
+        if (resolved.filename() == "SUPERSP.PRG")
+        {
+            return ResourceBundle(resolved.parent_path()).try_prg_image();
+        }
+        std::ifstream file(resolved, std::ios::binary | std::ios::ate);
+        if (!file)
+        {
+            return Result<std::vector<uint8_t>>::failure(make_error("Cannot open resource: " + path_utf8(path)));
+        }
+        const auto length = file.tellg();
+        if (length < 0 || uint64_t(length) > std::vector<uint8_t>().max_size())
+        {
+            return Result<std::vector<uint8_t>>::failure(make_error("Invalid resource length: " + path_utf8(path)));
+        }
+        std::vector<uint8_t> bytes(size_t(length), uint8_t{});
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size())))
+        {
+            return Result<std::vector<uint8_t>>::failure(make_error("Cannot read resource: " + path_utf8(path)));
+        }
+        trace.mark(path_utf8(resolved.filename()) + " bytes=" + std::to_string(bytes.size()));
+        return Result<std::vector<uint8_t>>::success(std::move(bytes));
+    };
+    if (!cacheable) { return load(); }
+    auto cached = load_shared_resource(resolved, "read_resource", load);
+    if (!cached) { return Result<std::vector<uint8_t>>::failure(cached.error()); }
+    const auto& vec = static_cast<const std::vector<uint8_t>&>(cached.value());
+    return Result<std::vector<uint8_t>>::success(vec);
 }
 
 namespace

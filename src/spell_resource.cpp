@@ -31,20 +31,16 @@ auto read_spell_entry(const std::filesystem::path& root, unsigned skill, unsigne
     }
     size_t table = raw_table - 20, base = raw_base - 56;
     unsigned count = b.number(table);
-    if (count != 115 || skill < 1 || skill > count || !b.extent(table + 2, size_t(count) * 4))
+    if (!count || skill < 1 || skill > count || !b.extent(table + 2, size_t(count) * 4))
     {
         return Result<std::vector<uint8_t>>::failure(make_error("Invalid spell dispatch extent"));
     }
-    if (b.number(table + 2 + skill - 1, 1) != visual || b.number(table + 2 + count + skill - 1, 1) != dispatch || b.number(table + 2 + count * 2 + skill - 1, 1) != color || b.number(table + 2 + count * 3 + skill - 1, 1) != amount)
+    const unsigned resolved = b.number(table + 2 + skill - 1, 1) + cursor;
+    if (c.number(base) < resolved + 1)
     {
-        return Result<std::vector<uint8_t>>::failure(make_error("Unsupported original spell dispatch"));
+        return Result<std::vector<uint8_t>>::failure(make_error("Missing spell entry"));
     }
-    visual += cursor;
-    if (c.number(base) < visual + 1)
-    {
-        return Result<std::vector<uint8_t>>::failure(make_error("Missing original spell entry"));
-    }
-    size_t offset = c.number(base + 2 + visual * 8, 4), length = c.number(base + 6 + visual * 8, 4);
+    size_t offset = c.number(base + 2 + resolved * 8, 4), length = c.number(base + 6 + resolved * 8, 4);
     if (!c)
     {
         return Result<std::vector<uint8_t>>::failure(c.error());

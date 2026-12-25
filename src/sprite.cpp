@@ -21,11 +21,7 @@ auto draw_original_sprite(std::vector<uint8_t>& image, std::span<const uint8_t> 
             for (unsigned id = 0; id < count; ++id)
             {
                 if (group + archive.number(group + 2 + size_t(id) * 8, 4) != position) { continue; }
-                auto output = image;
-                auto result = texture_resources.draw_group(output, "portraits", id, left, top, palette, nullptr);
-                if (!result) { return result; }
-                image.swap(output);
-                return result;
+                return texture_resources.draw_group(image, "portraits", id, left, top, palette, nullptr);
             }
         }
     }
@@ -42,9 +38,6 @@ auto draw_original_sprite(std::vector<uint8_t>& image, std::span<const uint8_t> 
     {
         return Result<bool>::failure(make_error("Truncated original sprite rows"));
     }
-    auto output = image;
-    std::vector<uint8_t> indices;
-    if (indexed) { indices = *indexed; }
     for (unsigned y = 0; y < height; ++y)
     {
         for (unsigned x = 0; x < width;)
@@ -72,17 +65,15 @@ auto draw_original_sprite(std::vector<uint8_t>& image, std::span<const uint8_t> 
                     continue;
                 }
                 size_t dst = (size_t(dy) * stride + dx) * 4;
-                if (indexed) { indices[dst / 4] = uint8_t(ink); }
+                if (indexed) { (*indexed)[dst / 4] = uint8_t(ink); }
                 for (unsigned k = 0; k < 3; ++k)
                 {
-                    output[dst + k] = uint8_t(std::min(255u, unsigned(palette[ink * 3 + k]) * 255 / 63));
+                    image[dst + k] = uint8_t(std::min(255u, unsigned(palette[ink * 3 + k]) * 255 / 63));
                 }
-                output[dst + 3] = 255;
+                image[dst + 3] = 255;
             }
         }
     }
-    image.swap(output);
-    if (indexed) { indexed->swap(indices); }
     return Result<bool>::success(true);
 }
 
@@ -175,13 +166,6 @@ auto draw_original_cel(std::vector<uint8_t>& image, std::span<const uint8_t> cel
     auto available = texture_resources.has_ui(id);
     if (!available) { return Result<bool>::failure(available.error()); }
     if (!available.value()) { return draw_original_cel_legacy(image, cel, palette, id, left, top, zero, indexed); }
-    auto output = image;
-    std::vector<uint8_t> indices;
-    if (indexed) { indices = *indexed; }
-    auto result = texture_resources.draw_ui(output, id, left, top, palette, indexed ? &indices : nullptr);
-    if (!result) { return result; }
-    image.swap(output);
-    if (indexed) { indexed->swap(indices); }
-    return result;
+    return texture_resources.draw_ui(image, id, left, top, palette, indexed);
 }
 }    //namespace s2ne

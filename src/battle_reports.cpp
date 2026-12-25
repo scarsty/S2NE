@@ -186,13 +186,7 @@ s2ne::Result<bool> BattleReports::try_roster_row_validated(std::vector<uint8_t>&
 
 s2ne::Result<bool> BattleReports::try_roster_row(std::vector<uint8_t>& image, int row, const Entry& entry) const
 {
-    auto output = image;
-    auto result = try_roster_row_validated(output, row, entry);
-    if (result)
-    {
-        image.swap(output);
-    }
-    return result;
+    return try_roster_row_validated(image, row, entry);
 }
 
 void BattleReports::roster_row(std::vector<uint8_t>& image, int row, const Entry& entry) const

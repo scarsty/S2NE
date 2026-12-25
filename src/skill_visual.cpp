@@ -9,10 +9,12 @@ auto Skill32Visual::try_decode(const std::vector<uint8_t>& bytes, unsigned expec
         return Result<Frame>::failure(make_error("Truncated original skill frame"));
     }
     int w = int(int16_t(word(bytes, 0))) + 1, h = int(int16_t(word(bytes, 2))) + 1;
-    if (w != int(expected_width) || h != int(expected_height))
+    if (w <= 0 || h <= 0 || w > 640 || h > 480)
     {
-        return Result<Frame>::failure(make_error("Unsupported original spell33 frame extent"));
+        return Result<Frame>::failure(make_error("Invalid skill frame dimensions"));
     }
+    (void)expected_width;
+    (void)expected_height;
     Frame result{ unsigned(w), unsigned(h), {} };
     size_t size = size_t(w) * h;
     result.pixels.reserve(size);
@@ -55,34 +57,28 @@ auto Skill32Visual::try_decode(const std::vector<uint8_t>& bytes, unsigned expec
 
 auto Skill32Visual::try_parse(const std::vector<uint8_t>& entry) -> Result<std::vector<Frame>>
 {
-    // No extrapolation to palette-bearing, ordered/repeating or other anchor modes.
-    const std::array<unsigned, 8> header{ 23, 0, 0, 63, 272, 0, 0, 5 };
     if (entry.size() < 16)
     {
-        return Result<std::vector<Frame>>::failure(make_error("Truncated original SPELLSP header"));
+        return Result<std::vector<Frame>>::failure(make_error("Truncated SPELLSP header"));
     }
-    for (unsigned i = 0; i < header.size(); ++i)
+    const unsigned count = word(entry, 0), width = word(entry, 6), height = word(entry, 8), blends = word(entry, 10);
+    const int order_count = int16_t(word(entry, 12));
+    const size_t order_bytes = order_count > 0 ? size_t(order_count) : 0;
+    const size_t directory = 16 + size_t(blends) * 2 + order_bytes;
+    const size_t data = directory + size_t(count) * 8;
+    if (!count || count > 4096 || !width || width > 640 || !height || height > 480 || blends > 256 || entry.size() < data)
     {
-        if (word(entry, i * 2) != header[i])
-        {
-            return Result<std::vector<Frame>>::failure(make_error("Unsupported original SPELLSP layout"));
-        }
-    }
-    const size_t data = 16 + 23 * 8;
-    if (entry.size() < data)
-    {
-        return Result<std::vector<Frame>>::failure(make_error("Truncated original SPELLSP directory"));
+        return Result<std::vector<Frame>>::failure(make_error("Invalid SPELLSP directory"));
     }
     std::vector<Frame> frames;
-    size_t previous = 0;
-    for (unsigned i = 0; i < 23; ++i)
+    for (unsigned i = 0; i < count; ++i)
     {
-        size_t offset = dword(entry, 16 + i * 8), length = dword(entry, 20 + i * 8);
-        if (offset != previous || offset > entry.size() - data || length > entry.size() - data - offset)
+        size_t offset = dword(entry, directory + i * 8), length = dword(entry, directory + i * 8 + 4);
+        if (offset > entry.size() - data || length > entry.size() - data - offset)
         {
-            return Result<std::vector<Frame>>::failure(make_error("Invalid original SPELLSP frame directory"));
+            return Result<std::vector<Frame>>::failure(make_error("Invalid SPELLSP frame directory"));
         }
-        auto decoded = try_decode({ entry.begin() + data + offset, entry.begin() + data + offset + length });
+        auto decoded = try_decode({ entry.begin() + data + offset, entry.begin() + data + offset + length }, width, height);
         if (!decoded)
         {
             return Result<std::vector<Frame>>::failure(decoded.error());
@@ -90,11 +86,6 @@ auto Skill32Visual::try_parse(const std::vector<uint8_t>& entry) -> Result<std::
         decoded.value().texture_visual = 33;
         decoded.value().texture_frame = i;
         frames.push_back(std::move(decoded).value());
-        previous = offset + length;
-    }
-    if (previous != entry.size() - data)
-    {
-        return Result<std::vector<Frame>>::failure(make_error("Unexpected original SPELLSP trailing data"));
     }
     return Result<std::vector<Frame>>::success(std::move(frames));
 }
@@ -143,33 +134,33 @@ auto Skill32Visual::create_curse33(const std::filesystem::path& root) -> Result<
     if (!loaded) { return Result<Skill32Visual>::failure(loaded.error()); }
     const auto& entry = loaded.value();
     ResourceReader reader(entry);
-    constexpr std::array<unsigned, 8> header{ 21, 0, 0, 71, 344, 7, 0, 5 };
-    for (unsigned i = 0; i < 8; ++i)
+    std::array<unsigned, 8> header{};
+    for (unsigned i = 0; i < 8; ++i) { header[i] = reader.number(i * 2); }
+    const int order_count = int16_t(header[6]);
+    const size_t order_bytes = order_count > 0 ? size_t(order_count) : 0;
+    const size_t directory = 16 + header[5] * 2 + order_bytes, data = directory + header[0] * 8;
+    if (!reader || !header[0] || header[0] > 4096 || !header[3] || header[3] > 640 || !header[4] || header[4] > 480 || header[5] > 256 || !header[7] || !reader.extent(16, data - 16))
     {
-        if (reader.number(i * 2) != header[i]) { return Result<Skill32Visual>::failure(make_error("Invalid curse33 header")); }
+        return Result<Skill32Visual>::failure(make_error("Invalid curse33 header"));
     }
-    if (!reader.extent(16, 14 + 21 * 8)) { return Result<Skill32Visual>::failure(reader.error()); }
     Skill32Visual out;
     out.curse_ = true;
-    out.duration_ = 50;
+    out.duration_ = header[7] * 10;
     out.amounts_.fill(-1);
-    for (unsigned i = 0; i < 7; ++i) { out.amounts_[entry[16 + i]] = entry[23 + i]; }
-    size_t data = 30 + 21 * 8, previous = 0;
-    for (unsigned i = 0; i < 21; ++i)
+    for (unsigned i = 0; i < header[5]; ++i) { out.amounts_[entry[16 + i]] = entry[16 + header[5] + i]; }
+    for (unsigned i = 0; i < header[0]; ++i)
     {
-        size_t offset = reader.number(30 + i * 8, 4), length = reader.number(34 + i * 8, 4);
-        if (!reader || offset != previous || data > entry.size() || offset > entry.size() - data || length > entry.size() - data - offset)
+        size_t offset = reader.number(directory + i * 8, 4), length = reader.number(directory + i * 8 + 4, 4);
+        if (!reader || data > entry.size() || offset > entry.size() - data || length > entry.size() - data - offset)
         {
             return Result<Skill32Visual>::failure(make_error("Invalid curse33 directory"));
         }
-        auto frame = try_decode({ entry.begin() + data + offset, entry.begin() + data + offset + length }, 71, 344);
+        auto frame = try_decode({ entry.begin() + data + offset, entry.begin() + data + offset + length }, header[3], header[4]);
         if (!frame) { return Result<Skill32Visual>::failure(frame.error()); }
         frame.value().texture_visual = 34;
         frame.value().texture_frame = i;
         out.frames_.push_back(std::move(frame).value());
-        previous = offset + length;
     }
-    if (previous != entry.size() - data) { return Result<Skill32Visual>::failure(make_error("Invalid curse33 trailing bytes")); }
     return Result<Skill32Visual>::success(std::move(out));
 }
 

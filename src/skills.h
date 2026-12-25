@@ -97,6 +97,7 @@ private:
     std::vector<Group> groups_;
     size_t header_{};
     int ap_base_{}, ap_repeat_{};
+    bool s1_rules_{};
     std::array<int, 256> config_{};
     unsigned ai_status_weight_{};
     unsigned owner_id_{}, owner_appearance_{};
@@ -115,6 +116,8 @@ public:
     static s2ne::Result<Skills> create(const std::filesystem::path& root, bool small_font = false);
     explicit Skills(const std::filesystem::path& root, bool small_font = false);
     int action_cost(const Events::Unit& unit) const;
+    int item_action_cost(const Events::Unit& unit) const;
+    void pay_item_action(Events::Unit& unit) const;
     bool entry_available(const Events::Unit& unit, Context context) const;
     void open(const Events::Unit& unit, Context context, bool inspection = false);
     const std::vector<Group>& groups() const;

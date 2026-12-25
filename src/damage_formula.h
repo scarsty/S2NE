@@ -6,7 +6,13 @@ namespace s2ne
 // 46E858 arithmetic only. This does not authorize targeting, settle HP, or pay costs.
 class DamageFormula
 {
+    struct SkillSpec
+    {
+        unsigned formula{};
+        int power{};
+    };
     std::array<int, 256> config_{};
+    std::vector<SkillSpec> skills_;
     static int multiply(int a, int b);
     static Result<int> divide(int value, int divisor);
 

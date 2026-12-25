@@ -1,4 +1,4 @@
-#include "events.h"
+﻿#include "events.h"
 #include "battle_direction.h"
 #include "path_encoding.h"
 

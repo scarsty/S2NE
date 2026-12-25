@@ -1,4 +1,4 @@
-﻿#include "church.h"
+#include "church.h"
 
 namespace s2ne
 {
@@ -210,10 +210,6 @@ auto Church::try_promote(const std::filesystem::path& root, const Save::State& b
     auto captured = SaveBridge::try_capture_promotion(staged.events, staged.turn, staged.camera,
         before, index, request.source_kind, next->inventory, metadata);
     if (!captured) { return captured; }
-    auto validated = SaveBridge::try_restore(root, captured.value());
-    if (!validated) { return s2ne::Result<Save::State>::failure(validated.error()); }
-    auto encoded = Save::try_encode(captured.value(), before.groups[0].inventory.size());
-    if (!encoded) { return s2ne::Result<Save::State>::failure(encoded.error()); }
     random = next->random;
     return captured;
 }

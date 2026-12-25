@@ -520,7 +520,24 @@ auto TextureResources::draw_group(std::vector<uint8_t>& image, const std::string
             {
                 uint32_t rgb = pixel[0] | uint32_t(pixel[1]) << 8 | uint32_t(pixel[2]) << 16;
                 auto found = palette_indices_.find(rgb);
-                if (found == palette_indices_.end()) { return Result<bool>::failure(make_error("PNG UI color cannot enter legacy indexed effect")); }
+                if (found == palette_indices_.end())
+                {
+                    uint8_t nearest = 0;
+                    unsigned best = UINT_MAX;
+                    for (unsigned c = 0; c < 256; ++c)
+                    {
+                        const int dr = int(pixel[0]) - int(palette[c * 3]) * 255 / 63;
+                        const int dg = int(pixel[1]) - int(palette[c * 3 + 1]) * 255 / 63;
+                        const int db = int(pixel[2]) - int(palette[c * 3 + 2]) * 255 / 63;
+                        const unsigned dist = unsigned(dr * dr + dg * dg + db * db);
+                        if (dist < best)
+                        {
+                            best = dist;
+                            nearest = uint8_t(c);
+                        }
+                    }
+                    found = palette_indices_.emplace(rgb, nearest).first;
+                }
                 indexed->at(position) = found->second;
             }
         }
