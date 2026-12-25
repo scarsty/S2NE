@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "FakeJson.h"
 #include "combat.h"
 #include "resource_result.h"
 #include "stage_route.h"
@@ -8,7 +9,6 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
-#include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
 #include <stdexcept>

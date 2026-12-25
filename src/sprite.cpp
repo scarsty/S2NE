@@ -111,7 +111,30 @@ auto draw_original_panel_shadow(std::vector<uint8_t>& image, const std::vector<u
     const int side_height = height - 10;
     if (side_height <= 0 || side_height > 468 || width <= 0 || width > 630) { return Result<bool>::success(false); }
     if (x < 8 && y + side_height + 18 >= 479) { return Result<bool>::success(false); }
-    Palette shades(palette);
+    const auto& shades = Palette::cached(palette);
+    thread_local std::array<uint8_t, 768> shadow_key{};
+    thread_local std::unordered_map<uint32_t, uint32_t> shadow_lut;
+    if (shadow_lut.empty() || !std::equal(shadow_key.begin(), shadow_key.end(), palette.begin()))
+    {
+        std::copy_n(palette.begin(), 768, shadow_key.begin());
+        shadow_lut.clear();
+        for (unsigned ink = 0; ink < 256; ++ink)
+        {
+            const uint32_t src = (unsigned(palette[ink * 3]) * 255 / 63)
+                | ((unsigned(palette[ink * 3 + 1]) * 255 / 63) << 8)
+                | ((unsigned(palette[ink * 3 + 2]) * 255 / 63) << 16);
+            const unsigned mapped = shades.map(6, ink);
+            const uint32_t dst = (unsigned(palette[mapped * 3]) * 255 / 63)
+                | ((unsigned(palette[mapped * 3 + 1]) * 255 / 63) << 8)
+                | ((unsigned(palette[mapped * 3 + 2]) * 255 / 63) << 16);
+            shadow_lut.emplace(src, dst);
+        }
+    }
+    const std::array<unsigned, 3> fallback{
+        unsigned(palette[32 * 3]) * 255 / 63,
+        unsigned(palette[32 * 3 + 1]) * 255 / 63,
+        unsigned(palette[32 * 3 + 2]) * 255 / 63
+    };
     for (int row = y + 8; row < y + side_height + 16; ++row)
     {
         const int left = x < 8 ? 0 : x - 8;
@@ -129,19 +152,16 @@ auto draw_original_panel_shadow(std::vector<uint8_t>& image, const std::vector<u
                 for (unsigned k = 0; k < 3; ++k) { image[p + k] = uint8_t(unsigned(palette[mapped * 3 + k]) * 255 / 63); }
                 continue;
             }
-            bool matched = false;
-            for (unsigned ink = 0; ink < 256; ++ink)
+            const uint32_t rgb = image[p] | (uint32_t(image[p + 1]) << 8) | (uint32_t(image[p + 2]) << 16);
+            if (auto found = shadow_lut.find(rgb); found != shadow_lut.end())
             {
-                if (image[p] != unsigned(palette[ink * 3]) * 255 / 63 || image[p + 1] != unsigned(palette[ink * 3 + 1]) * 255 / 63
-                    || image[p + 2] != unsigned(palette[ink * 3 + 2]) * 255 / 63) { continue; }
-                const unsigned mapped = shades.map(6, ink);
-                for (unsigned k = 0; k < 3; ++k) { image[p + k] = uint8_t(unsigned(palette[mapped * 3 + k]) * 255 / 63); }
-                matched = true;
-                break;
+                image[p] = uint8_t(found->second);
+                image[p + 1] = uint8_t(found->second >> 8);
+                image[p + 2] = uint8_t(found->second >> 16);
             }
-            if (!matched)
+            else
             {
-                for (unsigned k = 0; k < 3; ++k) { image[p + k] = uint8_t((unsigned(image[p + k]) + unsigned(palette[32 * 3 + k]) * 255 / 63) / 2); }
+                for (unsigned k = 0; k < 3; ++k) { image[p + k] = uint8_t((unsigned(image[p + k]) + fallback[k]) / 2); }
             }
         }
     }

@@ -1,9 +1,9 @@
 ﻿#include "settings.h"
+#include "FakeJson.h"
 #include "save_store.h"
 #include "sprite.h"
 #include <cstdio>
 #include <map>
-#include <nlohmann/json.hpp>
 #include <set>
 #include <sstream>
 
@@ -17,7 +17,7 @@ Result<std::filesystem::path> config_path(const std::filesystem::path& root)
     if (std::filesystem::exists(manifest))
     {
         std::ifstream input(manifest);
-        const auto content = nlohmann::json::parse(input, nullptr, false);
+        const auto content = FakeJson::parse(input, nullptr, false);
         if (!content.is_object() || (content.contains("name") && !content["name"].is_string()))
         {
             return Result<std::filesystem::path>::failure(make_error("Invalid settings content manifest"));

@@ -1,8 +1,8 @@
-﻿#include "skill94_transaction.h"
+﻿#include "skill_damage_transaction.h"
 
 namespace s2ne
 {
-auto Skill94Transaction::kill_experience(const Events& resources, const Events::Unit& actor, const Events::Unit& target, int hp_snapshot) const -> s2ne::Result<int>
+auto SkillDamageTransaction::kill_experience(const Events& resources, const Events::Unit& actor, const Events::Unit& target, int hp_snapshot) const -> s2ne::Result<int>
 {
     auto snapshot = target;
     snapshot.ending_combat_value = hp_snapshot;
@@ -14,7 +14,7 @@ auto Skill94Transaction::kill_experience(const Events& resources, const Events::
     return s2ne::Result<int>::success(std::max(1, config_[0xE2] * tv / av + 3));
 }
 
-auto Skill94Transaction::target_supported(const Events& events, const Events::Unit& target) -> bool
+auto SkillDamageTransaction::target_supported(const Events& events, const Events::Unit& target) -> bool
 {
     (void)events;
     // 46618D needs target runtime for hit/status resolution. 41C02A is
@@ -23,27 +23,27 @@ auto Skill94Transaction::target_supported(const Events& events, const Events::Un
     return target.action_status_runtime.has_value() || target.status39.has_value();
 }
 
-auto Skill94Transaction::create(const std::filesystem::path& root) -> s2ne::Result<Skill94Transaction>
+auto SkillDamageTransaction::create(const std::filesystem::path& root) -> s2ne::Result<SkillDamageTransaction>
 {
-    Skill94Transaction result;
-    auto formula = Skill94Formula::create(root);
+    SkillDamageTransaction result;
+    auto formula = SkillDamageFormula::create(root);
     if (!formula)
     {
-        return s2ne::Result<Skill94Transaction>::failure(formula.error());
+        return s2ne::Result<SkillDamageTransaction>::failure(formula.error());
     }
-    auto resolution = Skill94Resolution::create(root);
+    auto resolution = SkillDamageResolution::create(root);
     if (!resolution)
     {
-        return s2ne::Result<Skill94Transaction>::failure(resolution.error());
+        return s2ne::Result<SkillDamageTransaction>::failure(resolution.error());
     }
     auto resources = read_combat_resources(root);
     if (!resources)
     {
-        return s2ne::Result<Skill94Transaction>::failure(resources.error());
+        return s2ne::Result<SkillDamageTransaction>::failure(resources.error());
     }
     result.formula_ = std::move(formula).value();
     auto damage_formula = DamageFormula::create(root);
-    if (!damage_formula) { return s2ne::Result<Skill94Transaction>::failure(damage_formula.error()); }
+    if (!damage_formula) { return s2ne::Result<SkillDamageTransaction>::failure(damage_formula.error()); }
     result.damage_formula_ = std::move(damage_formula).value();
     result.resolution_ = std::move(resolution).value();
     auto& data = resources.value();
@@ -53,12 +53,12 @@ auto Skill94Transaction::create(const std::filesystem::path& root) -> s2ne::Resu
     }
     if (result.config_[0xE1] <= 0)
     {
-        return s2ne::Result<Skill94Transaction>::failure(make_error("Invalid94 reward divisor"));
+        return s2ne::Result<SkillDamageTransaction>::failure(make_error("Invalid94 reward divisor"));
     }
-    return s2ne::Result<Skill94Transaction>::success(std::move(result));
+    return s2ne::Result<SkillDamageTransaction>::success(std::move(result));
 }
 
-Skill94Transaction::Skill94Transaction(const std::filesystem::path& root)
+SkillDamageTransaction::SkillDamageTransaction(const std::filesystem::path& root)
 {
     auto result = create(root);
     if (!result)
@@ -68,8 +68,8 @@ Skill94Transaction::Skill94Transaction(const std::filesystem::path& root)
     *this = std::move(result).value();
 }
 
-auto Skill94Transaction::preview(const Skills::Record& record,
-    const Events::Unit& actor, const Events::Unit& target, const Events& resources, Context ctx) const -> s2ne::Result<Skill94Resolution::Resolution>
+auto SkillDamageTransaction::preview(const Skills::Record& record,
+    const Events::Unit& actor, const Events::Unit& target, const Events& resources, Context ctx) const -> s2ne::Result<SkillDamageResolution::Resolution>
 {
     if (record.effect() == 3)
     {
@@ -108,7 +108,7 @@ auto Skill94Transaction::preview(const Skills::Record& record,
             ++actorCount;
         }
     }
-    if (!count || !actorCount) { return s2ne::Result<Skill94Resolution::Resolution>::failure(make_error("46E858 AI damage source unavailable")); }
+    if (!count || !actorCount) { return s2ne::Result<SkillDamageResolution::Resolution>::failure(make_error("46E858 AI damage source unavailable")); }
     input.actor_value = std::max(1, attack / actorCount);
     input.target_value = std::max(1, defense / count);
     input.proficiency = actor.learned_proficiency[record.group];
@@ -125,7 +125,7 @@ auto Skill94Transaction::preview(const Skills::Record& record,
         input.target_value = std::max(1, target.st + (resources.equipment_special(target, 18) ? target.st / 5 : 0));
         raw = DamageFormula::evaluate(record.raw[20], record.word(21), input, config_);
     }
-    if (!raw) { return s2ne::Result<Skill94Resolution::Resolution>::failure(raw.error()); }
+    if (!raw) { return s2ne::Result<SkillDamageResolution::Resolution>::failure(raw.error()); }
     auto& modifiers = ctx.damage;
     modifiers.target_direction_guard = target.abilities & 0x2000;
     modifiers.damage_mask = record.word(27);
@@ -154,7 +154,7 @@ auto Skill94Transaction::preview(const Skills::Record& record,
         record.raw[33] & 128, hit_source, false);
 }
 
-auto Skill94Transaction::execute_area(Skills& menu, Events::Unit& actor,
+auto SkillDamageTransaction::execute_area(Skills& menu, Events::Unit& actor,
     std::vector<Events::Unit>& targets, const Events::Unit& center, const Events& resources,
     s2ne::Random& random, const std::vector<Context>& contexts, const Award& award,
     std::vector<uint8_t>& army_inventory, const PromotionTransaction& equipment, Events::Unit* partner) const -> s2ne::Result<AreaResult>
@@ -227,7 +227,7 @@ auto Skill94Transaction::execute_area(Skills& menu, Events::Unit& actor,
     return s2ne::Result<AreaResult>::success(std::move(out));
 }
 
-auto Skill94Transaction::execute(Skills& menu, Events::Unit& actor, Events::Unit& target, const Events& resources,
+auto SkillDamageTransaction::execute(Skills& menu, Events::Unit& actor, Events::Unit& target, const Events& resources,
     s2ne::Random& random, const Context& ctx, const Award& award,
     std::vector<uint8_t>* army_inventory, const PromotionTransaction* equipment, bool area_target) const -> Result
 {
@@ -241,7 +241,7 @@ auto Skill94Transaction::execute(Skills& menu, Events::Unit& actor, Events::Unit
     const auto record = menu.selected();
     const bool family = area_target && menu.damage_supported();
     const bool led_ally = ctx.player_controlled && actor.behavior == 1 && !actor.hostile();
-    if ((!family && !menu.sword94_supported()) || ((record.raw[32] & 7) && !ctx.partner) || request.unit_id != actor.id || request.appearance != actor.appearance || request.group != record.group || request.bit != record.bit || request.second != ctx.original_second_partition || !award || !menu.source_authorized(actor, record.group, record.bit) || (!actor.controllable() && !ctx.computer && !led_ally) || !(actor.status_flags & 0x80) || (actor.status_flags & 0x20) || actor.hp <= 0 || target.hp <= 0 || (record.raw[31] == 2 && actor.hostile() == target.hostile()) || (actor.id == target.id && actor.appearance == target.appearance) || !(target.status_flags & 0x80) || (target.status_flags & 0x20) || ctx.damage.difficulty < 1 || ctx.damage.difficulty > 5 || (!ctx.damage.friendly_army && !ctx.computer) || ctx.damage.conditions_mode || menu.resource_failure(actor, record) != Skills::Failure::none)
+    if (!family || ((record.raw[32] & 7) && !ctx.partner) || request.unit_id != actor.id || request.appearance != actor.appearance || request.group != record.group || request.bit != record.bit || request.second != ctx.original_second_partition || !award || !menu.source_authorized(actor, record.group, record.bit) || (!actor.controllable() && !ctx.computer && !led_ally) || !(actor.status_flags & 0x80) || (actor.status_flags & 0x20) || actor.hp <= 0 || target.hp <= 0 || (record.raw[31] == 2 && actor.hostile() == target.hostile()) || (actor.id == target.id && actor.appearance == target.appearance) || !(target.status_flags & 0x80) || (target.status_flags & 0x20) || ctx.damage.difficulty < 1 || ctx.damage.difficulty > 5 || (!ctx.damage.friendly_army && !ctx.computer) || ctx.damage.conditions_mode || menu.resource_failure(actor, record) != Skills::Failure::none)
     {
         return out;
     }
@@ -492,7 +492,7 @@ auto Skill94Transaction::execute(Skills& menu, Events::Unit& actor, Events::Unit
     return out;
 }
 
-auto Skill94Transaction::settle(const Skills::Record& record, Events::Unit& actor, const Events::Unit& target,
+auto SkillDamageTransaction::settle(const Skills::Record& record, Events::Unit& actor, const Events::Unit& target,
     const Events& resources, s2ne::Random& random, const Context& context, const Result& outcome,
     const Award& award, std::vector<uint8_t>& inventory) const -> s2ne::Result<bool>
 {

@@ -1,11 +1,11 @@
-#pragma once
+﻿#pragma once
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "FakeJson.h"
 #include "simple_cc.h"
 #include <deque>
 #include <iostream>
-#include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,7 +33,7 @@ class StdioProtocol
     bool eof_{};
 
 public:
-    using Json = nlohmann::json;
+    using Json = FakeJson;
     static std::string original_text(const Json& bytes);
     static void describe(Json& value);
     static std::optional<std::string> mismatch(const Json& state, const Json& expected);

@@ -1,11 +1,11 @@
-#pragma once
+﻿#pragma once
 #include "ability_buffs.h"
 #include "damage_records.h"
 #include "skill_visual.h"
 #include "timed_buffs.h"
 namespace s2ne
 {
-class Skill88Visual
+class SpellVisual
 {
     std::vector<Skill32Visual::Frame> frames_;
     std::array<int, 256> amounts_{};
@@ -21,15 +21,15 @@ class Skill88Visual
 
 public:
     static std::vector<uint8_t> shake_frame(const std::vector<uint8_t>& source, const std::vector<uint8_t>& previous, unsigned remaining);
-    Skill88Visual() = default;
-    static Result<Skill88Visual> create(const std::filesystem::path& root, bool healing1 = false, bool blessing3 = false);
-    static Result<Skill88Visual> create_sleep2(const std::filesystem::path& root);
-    static Result<Skill88Visual> create_scripted(const std::filesystem::path& root, unsigned id);
-    static Result<Skill88Visual> create_strengthening_status(const std::filesystem::path& root, unsigned skill, unsigned cursor = 0);
+    SpellVisual() = default;
+    static Result<SpellVisual> create(const std::filesystem::path& root, bool healing1 = false, bool blessing3 = false);
+    static Result<SpellVisual> create_sleep2(const std::filesystem::path& root);
+    static Result<SpellVisual> create_scripted(const std::filesystem::path& root, unsigned id);
+    static Result<SpellVisual> create_strengthening_status(const std::filesystem::path& root, unsigned skill, unsigned cursor = 0);
     unsigned tint_source() const;
     unsigned texture_visual() const;
     size_t texture_frame(size_t timeline) const;
-    explicit Skill88Visual(const std::filesystem::path& root);
+    explicit SpellVisual(const std::filesystem::path& root);
     int anchor_x() const;
     int anchor_y() const;
     unsigned tint_amount() const;

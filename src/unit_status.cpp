@@ -1,4 +1,4 @@
-#include "unit_status.h"
+﻿#include "unit_status.h"
 
 namespace s2ne
 {
@@ -55,7 +55,7 @@ auto UnitStatus::try_portrait(std::vector<uint8_t>& image, unsigned id, int x, i
 auto UnitStatus::try_import_png_portraits(const std::filesystem::path& directory) -> Result<bool>
 {
     std::ifstream input(directory / "manifest.json");
-    const auto manifest = nlohmann::json::parse(input, nullptr, false);
+    const auto manifest = FakeJson::parse(input, nullptr, false);
     if (!manifest.is_object() || !manifest.contains("count") || !manifest.at("count").is_number_unsigned()
         || manifest.at("count").get<uint64_t>() == 0 || manifest.at("count").get<uint64_t>() > 65535)
     {

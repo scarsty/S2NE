@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "FakeJson.h"
 #include "confirmation.h"
 #include "equipment.h"
 #include "interbattle.h"
@@ -9,7 +10,6 @@
 #include <ctime>
 #include <fstream>
 #include <memory>
-#include <nlohmann/json.hpp>
 namespace s2ne
 {
 class ShopMenu

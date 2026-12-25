@@ -1,11 +1,11 @@
-#pragma once
+﻿#pragma once
+#include "FakeJson.h"
 #include "menu.h"
 #include "title_image.h"
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <optional>
 
 namespace s2ne

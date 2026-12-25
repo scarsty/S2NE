@@ -612,7 +612,7 @@ auto Initialization::try_sources(unsigned stage) const -> Result<std::vector<Sou
     {
         const auto path = stage_content_file(root_, "stage-" + std::to_string(stage) + ".json");
         std::ifstream input(path, std::ios::binary);
-        const auto json = nlohmann::json::parse(input, nullptr, false);
+        const auto json = FakeJson::parse(input, nullptr, false);
         if (json.is_discarded() || !json.is_object() || !json.contains("units") || !json.at("units").is_array())
         {
             return Result<std::vector<Source>>::failure(make_error("Invalid third-route initialization units: " + path_utf8(path)));
@@ -1079,7 +1079,7 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
     if (std::filesystem::exists(root / "content.json"))
     {
         std::ifstream file(root / "content.json");
-        const auto content = nlohmann::json::parse(file);
+        const auto content = FakeJson::parse(file);
         if (content.contains("script_statistics"))
         {
             const auto& values = content.at("script_statistics");
@@ -1087,7 +1087,7 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
             script_statistics = values.get<std::array<int32_t, 6>>();
         }
         content_entry = stage == content.at("entry_stage").get<unsigned>();
-        for (const auto& entry : content.value("fresh_stages", nlohmann::json::array()))
+        for (const auto& entry : content.value("fresh_stages", FakeJson::array()))
         {
             content_entry |= stage == entry.get<unsigned>();
         }

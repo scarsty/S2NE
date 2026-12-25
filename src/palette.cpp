@@ -159,7 +159,29 @@ Palette::Palette(const std::vector<uint8_t>& palette) : borrowed_palette_(&palet
             maps_[table][c] = uint8_t(mapped);
         }
     };
+    for (unsigned c = 0; c < 256; ++c)
+    {
+        uint32_t packed = 0;
+        for (unsigned k = 0; k < 3; ++k)
+        {
+            packed |= uint32_t(unsigned(palette[c * 3 + k]) * 255 / 63) << (k * 8);
+        }
+        rgb_[c] = packed;
+    }
     for (unsigned i = 0; i < maps_.size(); ++i) { generate(i, targets_[i], int(amounts_[i])); }
+}
+
+auto Palette::cached(const std::vector<uint8_t>& palette) -> const Palette&
+{
+    thread_local std::array<uint8_t, 768> key{};
+    thread_local std::unique_ptr<Palette> instance;
+    if (palette.size() < 768) { fatal("Missing original palette"); }
+    if (!instance || !std::equal(key.begin(), key.end(), palette.begin()))
+    {
+        std::copy_n(palette.begin(), 768, key.begin());
+        instance = std::make_unique<Palette>(std::vector<uint8_t>(palette.begin(), palette.begin() + 768));
+    }
+    return *instance;
 }
 
 auto Palette::cycle_due(uint64_t elapsed_ms) const -> bool
@@ -191,14 +213,6 @@ auto Palette::cycle_rect(std::vector<uint8_t>& image, int left, int top, int wid
             cycle_offsets_[i] = (cycle_offsets_[i] + 1) % counts[i];
         }
     }
-    std::array<uint32_t, 256> source{};
-    for (unsigned c = 0; c < 256; ++c)
-    {
-        for (unsigned k = 0; k < 3; ++k)
-        {
-            source[c] |= uint32_t(unsigned(palette_bytes()[c * 3 + k]) * 255 / 63) << (k * 8);
-        }
-    }
     std::array<uint32_t, 128> keys;
     keys.fill(0xFFFFFFFFu);
     std::array<unsigned, 128> rotations{};
@@ -212,10 +226,10 @@ auto Palette::cycle_rect(std::vector<uint8_t>& image, int left, int top, int wid
     {
         for (unsigned c = starts[i]; c < starts[i] + counts[i]; ++c)
         {
-            size_t slot = bucket(source[c]);
-            while (keys[slot] != 0xFFFFFFFFu && keys[slot] != source[c]) { slot = (slot + 1) & 127; }
+            size_t slot = bucket(rgb_[c]);
+            while (keys[slot] != 0xFFFFFFFFu && keys[slot] != rgb_[c]) { slot = (slot + 1) & 127; }
             if (keys[slot] != 0xFFFFFFFFu) { continue; }
-            keys[slot] = source[c];
+            keys[slot] = rgb_[c];
             rotations[slot] = starts[i] + (c - starts[i] + counts[i] - cycle_offsets_[i]) % counts[i];
         }
     }
@@ -231,11 +245,10 @@ auto Palette::cycle_rect(std::vector<uint8_t>& image, int left, int top, int wid
             size_t slot = bucket(rgb);
             while (keys[slot] != 0xFFFFFFFFu && keys[slot] != rgb) { slot = (slot + 1) & 127; }
             if (keys[slot] == 0xFFFFFFFFu) { continue; }
-            unsigned color = rotations[slot];
-            for (unsigned k = 0; k < 3; ++k)
-            {
-                image[p + k] = uint8_t(unsigned(palette_bytes()[color * 3 + k]) * 255 / 63);
-            }
+            const uint32_t mapped = rgb_[rotations[slot]];
+            image[p] = uint8_t(mapped);
+            image[p + 1] = uint8_t(mapped >> 8);
+            image[p + 2] = uint8_t(mapped >> 16);
         }
     }
 }

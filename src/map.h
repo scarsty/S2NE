@@ -6,8 +6,8 @@
 #include "menu.h"
 #include "movement_bitmap.h"
 #include "palette.h"
-#include "skill88_visual.h"
 #include "skill_visual.h"
+#include "spell_visual.h"
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -224,7 +224,7 @@ public:
     Result<std::vector<uint8_t>> skill32_background(const std::vector<Events::Unit>& units, unsigned turn, unsigned caster, unsigned target, unsigned tint_source = 140, unsigned tint_amount = 45) const;
     std::vector<uint8_t> skill32_frame(const std::vector<uint8_t>& background, const Skill32Visual::Frame& frame, const std::vector<Events::Unit>& units, unsigned turn, unsigned target, const Skill32Visual* visual = nullptr) const;
     Result<std::vector<uint8_t>> skill88_background(const std::vector<Events::Unit>& units, unsigned turn, unsigned caster, unsigned tint_amount = 50, unsigned tint_source = 233, std::optional<unsigned> partner = std::nullopt) const;
-    std::vector<uint8_t> skill88_frame(const std::vector<uint8_t>& background, const Skill88Visual& visual, const Events::Unit& actor, std::optional<size_t> frame_index = std::nullopt, const std::vector<Events::Unit>* occluders = nullptr, unsigned turn = 1) const;
+    std::vector<uint8_t> skill88_frame(const std::vector<uint8_t>& background, const SpellVisual& visual, const Events::Unit& actor, std::optional<size_t> frame_index = std::nullopt, const std::vector<Events::Unit>* occluders = nullptr, unsigned turn = 1) const;
     std::pair<int, int> constrained_camera(int x, int y) const;
     void constrain_camera();
     void set_viewport_extension(int extension, int vertical = 0);

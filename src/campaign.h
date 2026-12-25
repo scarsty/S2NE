@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "FakeJson.h"
 #include "events.h"
 #include "menu.h"
 #include "script_predicates.h"
@@ -6,7 +7,6 @@
 #include "stage_route.h"
 #include <fstream>
 #include <functional>
-#include <nlohmann/json.hpp>
 #include <optional>
 
 namespace s2ne

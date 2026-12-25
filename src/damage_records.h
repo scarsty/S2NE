@@ -32,6 +32,7 @@ struct DamageRecords
         case 75:
         case 82:
         case 90:
+        case 94:
         case 95:
         case 97:
         case 108:

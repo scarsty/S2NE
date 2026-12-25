@@ -1,4 +1,4 @@
-#include "drain.h"
+﻿#include "drain.h"
 
 namespace s2ne
 {
@@ -13,7 +13,7 @@ auto Drain::prepare_target(Events::Unit& target) -> void
 
 auto Drain::create(const std::filesystem::path& root) -> Result<Drain>
 {
-    auto resolution = Skill94Resolution::create(root);
+    auto resolution = SkillDamageResolution::create(root);
     if (!resolution) { return Result<Drain>::failure(resolution.error()); }
     auto resources = read_combat_resources(root);
     if (!resources) { return Result<Drain>::failure(resources.error()); }
@@ -25,7 +25,7 @@ auto Drain::create(const std::filesystem::path& root) -> Result<Drain>
 
 auto Drain::resolve(Events::Unit& actor, Events::Unit& target,
     const Events& resources, const PromotionTransaction& equipment, std::vector<uint8_t>& inventory,
-    s2ne::Random& random, Skill94Resolution::DamageContext context,
+    s2ne::Random& random, SkillDamageResolution::DamageContext context,
     unsigned skill, uint32_t seconds, bool synchronous_death_ready, bool defer_settlement, bool departure_ready) const -> Result<Packet>
 {
     if ((skill != 18 && skill != 40) || !actor.action_status_runtime || !target.action_status_runtime

@@ -1,4 +1,4 @@
-#include "ending.h"
+﻿#include "ending.h"
 #include "text_encoding.h"
 
 namespace s2ne
@@ -463,7 +463,7 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
     if (events.dr_rules)
     {
         std::ifstream input(role_manifest);
-        const auto records = nlohmann::json::parse(input, nullptr, false);
+        const auto records = FakeJson::parse(input, nullptr, false);
         if (!records.is_array() || records.empty()) { return Result<bool>::failure(make_error("Invalid ending role illustration directory")); }
         order.clear();
         for (const auto& record : records)

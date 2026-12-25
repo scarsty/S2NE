@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "FakeJson.h"
 #include "army_equipment_menu.h"
 #include "battle_reports.h"
 #include "combat.h"
@@ -9,7 +10,6 @@
 #include "town_data.h"
 #include "worldmap.h"
 #include <ctime>
-#include <nlohmann/json.hpp>
 namespace s2ne
 {
 class Inn

@@ -1,33 +1,33 @@
-﻿#include "skill94_resolution.h"
+﻿#include "skill_damage_resolution.h"
 
 namespace s2ne
 {
-auto Skill94Resolution::create(const std::filesystem::path& root) -> Result<Skill94Resolution>
+auto SkillDamageResolution::create(const std::filesystem::path& root) -> Result<SkillDamageResolution>
 {
-    auto formula = Skill94Formula::create(root);
+    auto formula = SkillDamageFormula::create(root);
     if (!formula)
     {
-        return Result<Skill94Resolution>::failure(formula.error());
+        return Result<SkillDamageResolution>::failure(formula.error());
     }
     auto resources = read_combat_resources(root);
     if (!resources)
     {
-        return Result<Skill94Resolution>::failure(resources.error());
+        return Result<SkillDamageResolution>::failure(resources.error());
     }
     auto& data = resources.value();
-    Skill94Resolution result;
+    SkillDamageResolution result;
     for (unsigned i = 0; i < 256; ++i)
     {
         result.config_[i] = int(int8_t(data.bin[data.config + i]));
     }
     if (result.config_[5] + 3 <= 0 || result.config_[7] + 3 <= 0)
     {
-        return Result<Skill94Resolution>::failure(make_error("Invalid sword94 random bound"));
+        return Result<SkillDamageResolution>::failure(make_error("Invalid sword94 random bound"));
     }
-    return Result<Skill94Resolution>::success(std::move(result));
+    return Result<SkillDamageResolution>::success(std::move(result));
 }
 
-Skill94Resolution::Skill94Resolution(const std::filesystem::path& root)
+SkillDamageResolution::SkillDamageResolution(const std::filesystem::path& root)
 {
     auto result = create(root);
     if (!result)
@@ -37,7 +37,7 @@ Skill94Resolution::Skill94Resolution(const std::filesystem::path& root)
     *this = std::move(result).value();
 }
 
-auto Skill94Resolution::try_modified_damage(int raw, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> Result<int>
+auto SkillDamageResolution::try_modified_damage(int raw, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> Result<int>
 {
     if (ctx.difficulty < 1 || ctx.difficulty > 5 || ctx.profession_resistance > 65535 || ctx.profession_weakness > 65535 || ctx.target_movement_class > 5 || ctx.target_immunity2f > 255)
     {
@@ -112,7 +112,7 @@ auto Skill94Resolution::try_modified_damage(int raw, const DamageContext& ctx, s
     return Result<int>::success(damage);
 }
 
-auto Skill94Resolution::modified_damage(int raw, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> int
+auto SkillDamageResolution::modified_damage(int raw, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> int
 {
     auto result = try_modified_damage(raw, ctx, rng, seconds, randomized);
     if (!result)
@@ -122,7 +122,7 @@ auto Skill94Resolution::modified_damage(int raw, const DamageContext& ctx, s2ne:
     return result.value();
 }
 
-auto Skill94Resolution::try_dd11(const HitInput& in, int power) -> Result<int>
+auto SkillDamageResolution::try_dd11(const HitInput& in, int power) -> Result<int>
 {
     if (in.actor_fencing < -32768 || in.actor_fencing > 32767 || in.target_fencing < -32768 || in.target_fencing > 32767 || in.target_tactics < -32768 || in.target_tactics > 32767 || in.actor_proficiency > 65535 || in.target_proficiency > 65535 || in.actor_terrain_hit < -128 || in.actor_terrain_hit > 127 || in.target_terrain_defense < -128 || in.target_terrain_defense > 127)
     {
@@ -135,10 +135,10 @@ auto Skill94Resolution::try_dd11(const HitInput& in, int power) -> Result<int>
         return int32_t(uint32_t(value));
     };
     int difference = native(int64_t(native(attack)) - native(defense)) / 1000 / 100;
-    return Result<int>::success(Skill94Formula::hit_curve(difference) * power / 100);
+    return Result<int>::success(SkillDamageFormula::hit_curve(difference) * power / 100);
 }
 
-auto Skill94Resolution::dd11(const HitInput& in) -> int
+auto SkillDamageResolution::dd11(const HitInput& in) -> int
 {
     auto result = try_dd11(in);
     if (!result)
@@ -148,7 +148,7 @@ auto Skill94Resolution::dd11(const HitInput& in) -> int
     return result.value();
 }
 
-auto Skill94Resolution::try_resolve_drain(int actor_st, int target_st, int raw, int target_hp,
+auto SkillDamageResolution::try_resolve_drain(int actor_st, int target_st, int raw, int target_hp,
     const DamageContext& ctx, s2ne::Random& random, uint32_t seconds, int hit_power, bool randomized) const -> Result<Resolution>
 {
     if ((ctx.effect != 41 && ctx.effect != 42) || target_hp <= 0 || target_hp > 32767
@@ -164,7 +164,7 @@ auto Skill94Resolution::try_resolve_drain(int actor_st, int target_st, int raw, 
     int chance = 0, damage = 0;
     if (!excluded)
     {
-        chance = Skill94Formula::hit_curve(actor_st - target_st + hit_power - 100);
+        chance = SkillDamageFormula::hit_curve(actor_st - target_st + hit_power - 100);
         chance = chance * (config_[10] + (randomized ? staged.bounded(config_[11] + 3, seconds) : (config_[11] + 3) / 2)) / 10;
         if (ctx.friendly_army && !ctx.conditions_mode) { chance = chance * (100 + config_[0xF3 + ctx.difficulty]) / 100; }
         chance = std::clamp(chance, 1, 99);
@@ -177,7 +177,7 @@ auto Skill94Resolution::try_resolve_drain(int actor_st, int target_st, int raw, 
     return Result<Resolution>::success({ chance, damage, roll, roll <= chance });
 }
 
-auto Skill94Resolution::try_resolve(const HitInput& in, int raw, int target_hp, int elevation, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, int hit_power, bool guaranteed_hit, bool elevation_enabled, unsigned hit_flags, bool randomized) const -> Result<Resolution>
+auto SkillDamageResolution::try_resolve(const HitInput& in, int raw, int target_hp, int elevation, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, int hit_power, bool guaranteed_hit, bool elevation_enabled, unsigned hit_flags, bool randomized) const -> Result<Resolution>
 {
     if (target_hp < 0 || target_hp > 32767 || ctx.difficulty < 1 || ctx.difficulty > 5 || ctx.profession_resistance > 65535 || ctx.profession_weakness > 65535 || ctx.target_movement_class > 5 || ctx.target_immunity2f > 255)
     {
@@ -275,7 +275,7 @@ auto Skill94Resolution::try_resolve(const HitInput& in, int raw, int target_hp, 
     return Result<Resolution>::success({ chance, damage, roll, roll <= chance });
 }
 
-auto Skill94Resolution::resolve(const HitInput& in, int raw, int target_hp, int elevation, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds) const -> Resolution
+auto SkillDamageResolution::resolve(const HitInput& in, int raw, int target_hp, int elevation, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds) const -> Resolution
 {
     auto result = try_resolve(in, raw, target_hp, elevation, ctx, rng, seconds);
     if (!result)
@@ -285,7 +285,7 @@ auto Skill94Resolution::resolve(const HitInput& in, int raw, int target_hp, int 
     return result.value();
 }
 
-auto Skill94Resolution::try_final_hit_from_dd11(int dd11, int elevation_difference, unsigned difficulty, bool friendly, bool conditions, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> Result<int>
+auto SkillDamageResolution::try_final_hit_from_dd11(int dd11, int elevation_difference, unsigned difficulty, bool friendly, bool conditions, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> Result<int>
 {
     if (difficulty < 1 || difficulty > 5 || config_[7] + 3 <= 0)
     {
@@ -305,7 +305,7 @@ auto Skill94Resolution::try_final_hit_from_dd11(int dd11, int elevation_differen
     return Result<int>::success(std::clamp(chance, 1, 99));
 }
 
-auto Skill94Resolution::final_hit_from_dd11(int dd11, int elevation_difference, unsigned difficulty, bool friendly, bool conditions, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> int
+auto SkillDamageResolution::final_hit_from_dd11(int dd11, int elevation_difference, unsigned difficulty, bool friendly, bool conditions, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> int
 {
     auto result = try_final_hit_from_dd11(dd11, elevation_difference, difficulty, friendly, conditions, rng, seconds, randomized);
     if (!result)

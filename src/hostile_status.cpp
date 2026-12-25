@@ -2,6 +2,41 @@
 
 namespace s2ne
 {
+auto ensure_original_status_runtime(Events::Unit& target) -> std::array<unsigned char, 314>&
+{
+    if (!target.action_status_runtime)
+    {
+        target.action_status_runtime.emplace();
+        auto& status = *target.action_status_runtime;
+        status[0x39] = target.status39.value_or(0);
+        status[0x3C] = target.status3c;
+        status[0x3D] = target.status3d;
+        status[0x3E] = target.status3e;
+        status[0x3F] = target.status3f;
+    }
+    return *target.action_status_runtime;
+}
+
+auto original_status_hit_chance(int d, s2ne::Random& random,
+    std::span<const int, 256> config, unsigned difficulty, uint32_t seconds, bool conditions_mode) -> int
+{
+    int hit;
+    if (d > 42) { hit = 99; }
+    else if (d >= 10) { hit = (d - 10) / 4 + 90; }
+    else if (d > 0) { hit = d + 80; }
+    else if (d == 0) { hit = 80; }
+    else if (d > -40) { hit = d / 2 + 80; }
+    else if (d > -80) { hit = d + 100; }
+    else if (d > -120) { hit = (d + 80) / 2 + 21; }
+    else
+    {
+        hit = 1;
+    }
+    hit = hit * (config[10] + random.bounded(config[11] + 3, seconds)) / 10;
+    if (!conditions_mode) { hit = hit * (100 + config[0xF3 + difficulty]) / 100; }
+    return std::clamp(hit, 1, 99);
+}
+
 auto HostileStatus::resolve(Events::Unit& target, const Events::Unit& actor,
     s2ne::Random& random, std::span<const int, 256> config, unsigned difficulty,
     uint32_t seconds, bool conditions_mode, unsigned effect, unsigned exclusions, int duration, int power, int hit_base, bool movement_excluded, bool bypass_immunity, bool preserve_sleep) -> Result<Packet>

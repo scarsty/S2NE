@@ -1,4 +1,4 @@
-#include "prologue.h"
+﻿#include "prologue.h"
 #include "initialization.h"
 
 namespace s2ne
@@ -1533,7 +1533,7 @@ auto Prologue::rollback_synchronous_death() -> void
     if (script_visual_event_)
     {
         script_visual_event_.reset();
-        skill88_visual_.reset();
+        spell_visual_.reset();
         skill32_background_.clear();
         visual_slices_.clear();
         skill_audio_cues_.cancel();
@@ -2539,7 +2539,7 @@ auto Prologue::dispatch_campaign(bool verify_victory) -> bool
     campaign_decision_ = decision;
     if (decision.outcome == Campaign::Outcome::defeat)
     {
-        auto pal = read_resource(root_ / "SUPERSP.PAL");
+        auto pal = read_shared_resource(root_ / "SUPERSP.PAL");
         auto bin = read_shared_resource(root_ / "SUPERSP.BIN");
         auto cel = read_shared_resource(root_ / "SUPERSP.CEL");
         if (!pal || !bin || !cel)
@@ -4017,7 +4017,7 @@ auto Prologue::begin_death_presentation(Events& source, size_t event, bool dryRu
                 return int(unit.id) == source.event_word(event, 7) && (unit.status_flags & 0xA0) == 0x80;
             });
         if (role == source.units.end()) { return Result<bool>::success(false); }
-        auto loaded = Skill88Visual::create_scripted(root_, unsigned(source.event_word(event, 5)));
+        auto loaded = SpellVisual::create_scripted(root_, unsigned(source.event_word(event, 5)));
         if (!loaded) { return Result<bool>::failure(loaded.error()); }
         if (dryRun) { return Result<bool>::success(true); }
         if (skill_visual_active()) { return Result<bool>::failure(make_error("Scripted visual already active")); }
@@ -4047,7 +4047,7 @@ auto Prologue::begin_death_presentation(Events& source, size_t event, bool dryRu
         spell_followup_.reset();
         spell_dispatch_ = 0;
         skill_audio_cues_.cancel();
-        skill88_visual_ = std::move(visual);
+        spell_visual_ = std::move(visual);
         script_visual_event_ = event;
         death_presentation_presented_ = false;
         phase_ = Phase::battle;
@@ -4793,13 +4793,9 @@ auto Prologue::frame_presented() -> void
     {
         skill32_visual_->presented();
     }
-    if (skill88_visual_)
+    if (spell_visual_)
     {
-        skill88_visual_->presented();
-    }
-    if (skill94_visual_)
-    {
-        skill94_visual_->presented();
+        spell_visual_->presented();
     }
 }
 
@@ -4838,7 +4834,7 @@ auto Prologue::begin_item_presentation(size_t actor, size_t target, bool tint, s
     return Result<bool>::success(true);
 }
 
-auto Prologue::skill_visual_active() const -> bool { return item_presentation_ || skill32_visual_ || skill88_visual_ || skill94_visual_; }
+auto Prologue::skill_visual_active() const -> bool { return item_presentation_ || skill32_visual_ || spell_visual_; }
 
 auto Prologue::prepare_skill_camera(int x, int y) -> bool
 {
@@ -4892,7 +4888,7 @@ auto Prologue::prepare_army_reveal_world(bool caster_hostile, bool reject_bitmap
     return Result<Map>::success(std::move(prepared));
 }
 
-auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2, std::optional<Battle::Point> center, bool blessing3, unsigned statusSkill, std::optional<unsigned> performer, std::optional<unsigned> partner, std::vector<unsigned> targets, std::string* call_error) -> bool
+auto Prologue::begin_spell_visual(unsigned caster, bool healing1, bool sleep2, std::optional<Battle::Point> center, bool blessing3, unsigned statusSkill, std::optional<unsigned> performer, std::optional<unsigned> partner, std::vector<unsigned> targets, std::string* call_error) -> bool
 {
     if (call_error) { call_error->clear(); }
     auto reject = [&](const std::string& message)
@@ -4902,7 +4898,7 @@ auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2,
         return false;
     };
     if (statusSkill != 51) { spell_transfer_visual_source_.reset(); }
-    auto prepared = Result<Skill88Visual>::success(Skill88Visual{});
+    auto prepared = Result<SpellVisual>::success(SpellVisual{});
     unsigned resource_direction = 0;
     const auto* record = DamageRecords::find(statusSkill);
     if (record && record->dispatch == 4)
@@ -4913,11 +4909,11 @@ auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2,
         resource_direction = Battle::facing({ actor.x, actor.y }, { target.x, target.y }, actor.direction);
         if (battle_->ai_skill_request() && battle_->ai_skill_request()->direction) { resource_direction = *battle_->ai_skill_request()->direction; }
     }
-    if (statusSkill) { prepared = Skill88Visual::create_strengthening_status(root_, statusSkill, resource_direction); }
-    else if (sleep2) { prepared = Skill88Visual::create_sleep2(root_); }
+    if (statusSkill) { prepared = SpellVisual::create_strengthening_status(root_, statusSkill, resource_direction); }
+    else if (sleep2) { prepared = SpellVisual::create_sleep2(root_); }
     else
     {
-        prepared = Skill88Visual::create(root_, healing1, blessing3);
+        prepared = SpellVisual::create(root_, healing1, blessing3);
     }
 
     if (!prepared)
@@ -4936,7 +4932,7 @@ auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2,
         spell_primary_frames_ = visual.frames().size();
         if (statusSkill == 51)
         {
-            auto followup = Skill88Visual::create_strengthening_status(root_, statusSkill, 1);
+            auto followup = SpellVisual::create_strengthening_status(root_, statusSkill, 1);
             if (!followup)
             {
                 return reject(followup.error().message);
@@ -4985,7 +4981,7 @@ auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2,
             {
                 spell_cells_.push_back({ actor, 0 });
                 if (partner) { spell_cells_.push_back({ events.units.at(*partner), 0 }); }
-                auto followup = Skill88Visual::create_strengthening_status(root_, statusSkill, 1);
+                auto followup = SpellVisual::create_strengthening_status(root_, statusSkill, 1);
                 if (!followup)
                 {
                     return reject(followup.error().message);
@@ -5081,8 +5077,8 @@ auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2,
         spell_shake_frame_ = spell_shake_source_;
         spell_shake_cursor_ = -1;
         skill32_target_ = record && record->dispatch == 4 ? performer.value_or(caster) : caster;
-        skill_area_center_ = (sleep2 || blessing3 || statusSkill == 29 || statusSkill == 18 || statusSkill == 40 || DamageRecords::find(statusSkill) || AbilityBuffs::find(statusSkill) || TimedBuffs::find(statusSkill) || statusSkill == 8 || statusSkill == 12 || statusSkill == 35 || statusSkill == 39 || statusSkill == 48 || statusSkill == 56 || statusSkill == 60 || statusSkill == 4 || statusSkill == 6 || statusSkill == 9 || statusSkill == 13 || statusSkill == 15 || statusSkill == 53 || statusSkill == 34 || statusSkill == 38 || statusSkill == 54 || statusSkill == 96) ? center : std::nullopt;
-        skill88_visual_ = std::move(visual);
+        skill_area_center_ = center;
+        spell_visual_ = std::move(visual);
         if (record && record->dispatch == 4) { skill_area_center_.reset(); }
         std::vector<ActionAudioCues::Cue> cues;
         if (damage && statusSkill <= skill_effect_sounds_.size())
@@ -5159,42 +5155,13 @@ auto Prologue::begin_skill88_visual(unsigned caster, bool healing1, bool sleep2,
     }
 }
 
-auto Prologue::skill94_visual_frame() const -> int { return skill94_visual_ ? int(skill94_visual_->frame()) : -1; }
-
-auto Prologue::begin_skill94_visual(unsigned caster, unsigned target) -> bool
-{
-    auto prepared = Skill94Visual::create(root_);
-    if (!prepared)
-    {
-        report_error(prepared.error());
-        return false;
-    }
-    {
-        auto visual = std::move(prepared).value();
-        auto background = prepare_visual_background([&](Map& map)
-            {
-                return map.skill32_background(events.units, battle_->turn(), caster, target, 233, 35);
-            });
-        if (!background)
-        {
-            report_error(background.error());
-            return false;
-        }
-        skill32_background_ = std::move(background).value();
-        skill32_target_ = target;
-        skill94_visual_ = std::move(visual);
-        play_skill_effect(94);
-        return true;
-    }
-}
-
 auto Prologue::skill32_visual_active() const -> bool { return skill32_visual_.has_value(); }
 
 auto Prologue::skill32_visual_error() const -> const std::string& { return skill32_visual_error_; }
 
 auto Prologue::skill32_visual_frame() const -> int { return skill32_visual_ ? int(skill32_visual_->frame()) : -1; }
 
-auto Prologue::skill88_visual_frame() const -> int { return skill88_visual_ ? int(skill88_visual_->frame()) : -1; }
+auto Prologue::spell_visual_frame() const -> int { return spell_visual_ ? int(spell_visual_->frame()) : -1; }
 
 auto Prologue::begin_skill32_visual(unsigned caster, unsigned target, bool curse33, std::string* call_error) -> bool
 {
@@ -5778,29 +5745,18 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         }
         return Result<bool>::success(true);
     }
-    if (skill94_visual_)
+    if (spell_visual_)
     {
-        skill94_visual_->tick(milliseconds, true);
-        if (skill94_visual_->done())
+        spell_visual_->tick(milliseconds, true);
+        if (!spell_visual_->done() && script_effect_audio_)
         {
-            skill94_visual_.reset();
-            skill32_background_.clear();
-            visual_slices_.clear();
-        }
-        return Result<bool>::success(true);
-    }
-    if (skill88_visual_)
-    {
-        skill88_visual_->tick(milliseconds, true);
-        if (!skill88_visual_->done() && script_effect_audio_)
-        {
-            auto played = skill_audio_cues_.advance(skill88_visual_->frame(), script_effect_audio_);
+            auto played = skill_audio_cues_.advance(spell_visual_->frame(), script_effect_audio_);
             if (!played) { return played; }
         }
-        if (skill88_visual_->done())
+        if (spell_visual_->done())
         {
             skill_audio_cues_.cancel();
-            skill88_visual_.reset();
+            spell_visual_.reset();
             skill32_background_.clear();
             visual_slices_.clear();
             wide_shake_frame_.clear();
@@ -6631,7 +6587,7 @@ auto Prologue::restore_battle(Events restored, unsigned turn, bool resume_story,
     starting_nested_death_ = false;
     skill94_death_commit_ = {};
     script_visual_event_.reset();
-    skill88_visual_.reset();
+    spell_visual_.reset();
     skill32_background_.clear();
     visual_slices_.clear();
     travel_map_.reset();
@@ -7614,9 +7570,9 @@ auto Prologue::wide_frame(const Menu& font, const std::vector<uint8_t>& center, 
         paste_page_center(image, middle);
         return image;
     };
-    if (skill88_visual_ && !visual_slices_.empty())
+    if (spell_visual_ && !visual_slices_.empty())
     {
-        const auto frame = skill88_visual_->frame();
+        const auto frame = spell_visual_->frame();
         if (spell_dispatch_ == 7 && frame < 7)
         {
             const auto source = visual_background(spell_shake_source_, true);
@@ -7653,7 +7609,7 @@ auto Prologue::wide_frame(const Menu& font, const std::vector<uint8_t>& center, 
     size_t slice_index = 0;
     auto side = [&](int offset, int vertical)
     {
-        if ((skill32_visual_ || skill88_visual_ || skill94_visual_) && !visual_slices_.empty())
+        if ((skill32_visual_ || spell_visual_) && !visual_slices_.empty())
         {
             const auto& slice = visual_slices_.at(slice_index++);
             auto image = draw_visual(slice.map, slice.background, slice.shake_source, slice.shake_frame, slice.shake_cursor);
@@ -7707,11 +7663,7 @@ auto Prologue::wide_frame(const Menu& font, const std::vector<uint8_t>& center, 
 
 auto Prologue::draw_visual(const Map& map_, const std::vector<uint8_t>& skill32_background_, const std::vector<uint8_t>& spell_shake_source_, std::vector<uint8_t>& spell_shake_frame_, int& spell_shake_cursor_) const -> std::vector<uint8_t>
 {
-    if (skill94_visual_)
-    {
-        return map_.skill32_frame(skill32_background_, skill94_visual_->current(), events.units, battle_->turn(), skill32_target_);
-    }
-    if (skill88_visual_)
+    if (spell_visual_)
     {
         auto anchor = events.units.at(skill32_target_);
         if (skill_area_center_)
@@ -7719,14 +7671,14 @@ auto Prologue::draw_visual(const Map& map_, const std::vector<uint8_t>& skill32_
             anchor.x = skill_area_center_->x;
             anchor.y = skill_area_center_->y;
         }
-        if (spell_followup_ && spell_dispatch_ == 0 && skill88_visual_->frame() >= spell_primary_frames_)
+        if (spell_followup_ && spell_dispatch_ == 0 && spell_visual_->frame() >= spell_primary_frames_)
         {
             if (spell_transfer_visual_source_) { anchor = events.units.at(*spell_transfer_visual_source_); }
-            return map_.skill88_frame(skill32_background_, *spell_followup_, anchor, skill88_visual_->frame() - spell_primary_frames_);
+            return map_.skill88_frame(skill32_background_, *spell_followup_, anchor, spell_visual_->frame() - spell_primary_frames_);
         }
         if (!spell_cells_.empty())
         {
-            const size_t frame = skill88_visual_->frame();
+            const size_t frame = spell_visual_->frame();
             if (spell_followup_ && frame >= spell_primary_frames_)
             {
                 return map_.skill88_frame(skill32_background_, *spell_followup_, anchor, frame - spell_primary_frames_);
@@ -7735,24 +7687,24 @@ auto Prologue::draw_visual(const Map& map_, const std::vector<uint8_t>& skill32_
             for (const auto& cell : spell_cells_)
             {
                 if (frame < cell.start || frame - cell.start >= spell_primary_frames_) { continue; }
-                image = map_.skill88_frame(image, *skill88_visual_, cell.anchor, frame - cell.start, &events.units, battle_->turn());
+                image = map_.skill88_frame(image, *spell_visual_, cell.anchor, frame - cell.start, &events.units, battle_->turn());
             }
             return image;
         }
-        if (spell_dispatch_ == 7 && skill88_visual_->frame() < 7)
+        if (spell_dispatch_ == 7 && spell_visual_->frame() < 7)
         {
             // 46C34D moves 0x4AFFE indexed bytes, crossing scanline boundaries.
-            if (spell_shake_cursor_ != int(skill88_visual_->frame()))
+            if (spell_shake_cursor_ != int(spell_visual_->frame()))
             {
-                spell_shake_frame_ = Skill88Visual::shake_frame(spell_shake_source_, spell_shake_frame_, 7 - unsigned(skill88_visual_->frame()));
-                spell_shake_cursor_ = int(skill88_visual_->frame());
+                spell_shake_frame_ = SpellVisual::shake_frame(spell_shake_source_, spell_shake_frame_, 7 - unsigned(spell_visual_->frame()));
+                spell_shake_cursor_ = int(spell_visual_->frame());
             }
             return spell_shake_frame_;
         }
-        if (spell_dispatch_ == 8 && skill88_visual_->frame() >= spell_primary_frames_)
+        if (spell_dispatch_ == 8 && spell_visual_->frame() >= spell_primary_frames_)
         {
             auto image = skill32_background_;
-            const int shift = ((skill88_visual_->frame() - spell_primary_frames_) & 1) ? 2 : -2;
+            const int shift = ((spell_visual_->frame() - spell_primary_frames_) & 1) ? 2 : -2;
             for (int y = 0; y < 480; ++y)
             {
                 for (int x = 0; x < 640; ++x)
@@ -7769,18 +7721,18 @@ auto Prologue::draw_visual(const Map& map_, const std::vector<uint8_t>& skill32_
             auto image = skill32_background_;
             for (size_t n = 0; n < skill78_targets_.size(); ++n)
             {
-                const auto frame = skill88_visual_->frame();
+                const auto frame = spell_visual_->frame();
                 if (frame < n * 3 || frame - n * 3 >= skill78_frame_count_) { continue; }
-                image = map_.skill88_frame(image, *skill88_visual_, events.units.at(skill78_targets_[n]), frame - n * 3, &events.units, battle_->turn());
+                image = map_.skill88_frame(image, *spell_visual_, events.units.at(skill78_targets_[n]), frame - n * 3, &events.units, battle_->turn());
             }
             return image;
         }
-        if (spell_dispatch_ == 7) { return map_.skill88_frame(skill32_background_, *skill88_visual_, anchor, skill88_visual_->frame() - 7); }
-        if (script_visual_event_ && skill88_visual_->anchor_x() != -1 && skill88_visual_->anchor_y() != -1)
+        if (spell_dispatch_ == 7) { return map_.skill88_frame(skill32_background_, *spell_visual_, anchor, spell_visual_->frame() - 7); }
+        if (script_visual_event_ && spell_visual_->anchor_x() != -1 && spell_visual_->anchor_y() != -1)
         {
-            return map_.skill88_frame(skill32_background_, *skill88_visual_, anchor, std::nullopt, &events.units, battle_->turn());
+            return map_.skill88_frame(skill32_background_, *spell_visual_, anchor, std::nullopt, &events.units, battle_->turn());
         }
-        return map_.skill88_frame(skill32_background_, *skill88_visual_, anchor);
+        return map_.skill88_frame(skill32_background_, *spell_visual_, anchor);
     }
     if (skill32_visual_)
     {
@@ -7811,7 +7763,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
         return image;
     }
     if (!worldOnly && map_.invisibility_present_pending()) { return map_.present_invisibility_viewport(); }
-    if (!worldOnly && (skill32_visual_ || skill88_visual_ || skill94_visual_))
+    if (!worldOnly && (skill32_visual_ || spell_visual_))
     {
         return draw_visual(map_, skill32_background_, spell_shake_source_, spell_shake_frame_, spell_shake_cursor_);
     }

@@ -1,4 +1,4 @@
-#include "campaign.h"
+﻿#include "campaign.h"
 #include "battle.h"
 #include "battle_direction.h"
 #include "path_encoding.h"
@@ -65,7 +65,7 @@ auto Campaign::create(const std::filesystem::path& root) -> Result<Campaign>
     std::ifstream manifest(root / "content.json");
     if (manifest)
     {
-        const auto content = nlohmann::json::parse(manifest, nullptr, false);
+        const auto content = FakeJson::parse(manifest, nullptr, false);
         result.s1_directions_ = content.is_object() && content.contains("name") && content["name"] == "S1";
     }
     auto font = Menu::create(root);
@@ -127,7 +127,7 @@ auto Campaign::try_fourth_campaign_entry(const std::filesystem::path& root) -> R
     const auto path = legacy_dr_preview_root(root) / "manifest.json";
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<unsigned>::failure(make_error("Cannot open fourth-campaign manifest: " + path_utf8(path))); }
-    auto manifest = nlohmann::json::parse(input, nullptr, false);
+    auto manifest = FakeJson::parse(input, nullptr, false);
     if (manifest.is_discarded() || !manifest.is_object() || !manifest.contains("route") || manifest.at("route") != 4
         || !manifest.contains("schema_version") || manifest.at("schema_version") != 1
         || !manifest.contains("runtime_ready") || !manifest.at("runtime_ready").is_boolean())
@@ -153,7 +153,7 @@ auto Campaign::try_imported_stage(const std::filesystem::path& path, unsigned id
     if (!is_fourth_stage(id)) { return Result<Stage>::failure(make_error("Invalid imported campaign stage ID")); }
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<Stage>::failure(make_error("Cannot open fourth-campaign stage: " + path_utf8(path))); }
-    auto json = nlohmann::json::parse(input, nullptr, false);
+    auto json = FakeJson::parse(input, nullptr, false);
     if (json.is_discarded() || !json.is_object() || !json.contains("route") || !json.at("route").is_object())
     {
         return Result<Stage>::failure(make_error("Missing fourth-campaign stage route: " + path_utf8(path)));
@@ -175,7 +175,7 @@ auto Campaign::try_imported_stage(const std::filesystem::path& path, unsigned id
     }
     stage.next = unsigned(next);
     stage.mode = unsigned(mode);
-    const auto read_conditions = [](const nlohmann::json& source, std::vector<int>& output) -> bool
+    const auto read_conditions = [](const FakeJson& source, std::vector<int>& output) -> bool
     {
         if (!source.is_array()) { return false; }
         for (const auto& value : source)
@@ -228,7 +228,7 @@ auto Campaign::try_stage(unsigned id) const -> Result<Stage>
             return Result<Stage>::failure(make_error("Cannot open third-route stage JSON: " + path_utf8(json_path)));
         }
         std::string text(std::istreambuf_iterator<char>(input), {});
-        auto json = nlohmann::json::parse(text, nullptr, false);
+        auto json = FakeJson::parse(text, nullptr, false);
         if (json.is_discarded() || !json.is_object() || !json.contains("route") || !json.at("route").is_object())
         {
             return Result<Stage>::failure(make_error("Invalid third-route stage JSON: " + path_utf8(json_path)));
@@ -310,7 +310,7 @@ auto Campaign::try_stage(unsigned id) const -> Result<Stage>
             return Result<Stage>::failure(make_error("Cannot open stage JSON route: " + path_utf8(json_path)));
         }
         std::string text(std::istreambuf_iterator<char>(input), {});
-        auto json = nlohmann::json::parse(text, nullptr, false);
+        auto json = FakeJson::parse(text, nullptr, false);
         if (json.is_discarded() || !json.is_object() || !json.contains("route") || !json.at("route").is_object())
         {
             return Result<Stage>::failure(make_error("Invalid stage JSON route: " + path_utf8(json_path)));
@@ -599,7 +599,7 @@ auto Campaign::try_import_animation_sequences(const std::filesystem::path& path)
 {
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<bool>::failure(make_error("Cannot open imported animation sequences: " + path_utf8(path))); }
-    const auto json = nlohmann::json::parse(input, nullptr, false);
+    const auto json = FakeJson::parse(input, nullptr, false);
     ResourceReader palette(pal_), data(prg_);
     const unsigned raw = palette.number(808 + 8 * 64, 4);
     if (!palette || raw < 10) { return Result<bool>::failure(make_error("Invalid animation sequence table address")); }
@@ -700,7 +700,7 @@ auto Campaign::try_protagonist_at_exit(const Events& events) const -> s2ne::Resu
     if (std::filesystem::exists(manifest))
     {
         std::ifstream input(manifest);
-        const auto content = nlohmann::json::parse(input, nullptr, false);
+        const auto content = FakeJson::parse(input, nullptr, false);
         if (!content.is_object()) { return Result<bool>::failure(make_error("Invalid content manifest")); }
         if (content.contains("protagonist_id"))
         {

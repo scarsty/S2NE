@@ -7,7 +7,7 @@
 #include "events.h"
 #include "promotion_transaction.h"
 #include "random_stream.h"
-#include "skill94_transaction.h"
+#include "skill_damage_transaction.h"
 #include "skills.h"
 #include <algorithm>
 #include <cmath>
@@ -40,7 +40,7 @@ public:
 
 private:
     std::shared_ptr<Skills> ai_skills_;
-    std::shared_ptr<Skill94Transaction> ai_damage_;
+    std::shared_ptr<SkillDamageTransaction> ai_damage_;
     std::pair<int, int> ai_skill_camera_{};
     std::optional<AiSkill> ai_skill_;
     std::optional<size_t> ai_skill_actor_;
@@ -53,7 +53,7 @@ public:
     };
     std::vector<AiUnscoredSkill> ai_unscored_skills;
     void set_ai_skills(const Skills& rules);
-    void set_ai_damage(const Skill94Transaction& rules);
+    void set_ai_damage(const SkillDamageTransaction& rules);
     void set_ai_skill_camera(std::pair<int, int> camera);
     bool ai_skill_pending() const;
     const std::optional<AiSkill>& ai_skill_request() const;

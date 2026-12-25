@@ -1,6 +1,6 @@
-#include "skills.h"
+﻿#include "skills.h"
+#include "FakeJson.h"
 #include <fstream>
-#include <nlohmann/json.hpp>
 
 namespace s2ne
 {
@@ -111,7 +111,7 @@ auto Skills::create(const std::filesystem::path& root, bool small_font) -> s2ne:
     result.ap_repeat_ = result.config_[0xF3];
     if (std::ifstream manifest(root / "content.json"); manifest)
     {
-        const auto content = nlohmann::json::parse(manifest, nullptr, false);
+        const auto content = FakeJson::parse(manifest, nullptr, false);
         if (content.is_object() && content.contains("name") && content.at("name") == "S1")
         {
             result.s1_rules_ = true;
@@ -374,7 +374,7 @@ auto Skills::try_draw_inspection(std::vector<uint8_t>& image, const Events::Unit
     }
     if (inspection_help_)
     {
-        Palette palette(pal_);
+        const auto& palette = Palette::cached(pal_);
         auto dimmed = palette.try_transform_rect(image, 0, 0, 640, 480, 8, canvas);
         if (!dimmed) { return dimmed; }
         auto help = draw_original_cel_shadow(image, cel_, pal_, 239, 260, 36);
@@ -677,7 +677,7 @@ auto Skills::ai_status_value(const Events::Unit& actor, const Events::Unit& targ
     if (((exclusions & 1) && events.skill_target_class(target, byte(0x3C)))
         || ((exclusions & 2) && target.runtime_role_selector == 1)
         || ((exclusions & 32) && target.runtime_role_selector == 2)) { return {}; }
-    int chance = Skill94Formula::hit_curve(actor.st - target.st + selected().word(23) - 100);
+    int chance = SkillDamageFormula::hit_curve(actor.st - target.st + selected().word(23) - 100);
     chance = chance * s2ne::preview_multiplier(config_[10], config_[11]) / 10;
     if (!actor.hostile()) { chance = chance * (100 + config_[0xF3 + events.difficulty]) / 100; }
     chance = std::clamp(chance, 1, 99);
@@ -847,7 +847,7 @@ auto Skills::executable_available(const Events::Unit& unit, Context context, boo
         {
             probe.group_ = size_t(&g - probe.groups_.data());
             probe.skill_ = size_t(&r - g.records.data());
-            if (probe.pipeline_supported() || probe.sword94_supported() || probe.summon_supported()) { return true; }
+            if (probe.handler(true) != Handler::unavailable) { return true; }
         }
     }
     return false;
@@ -906,7 +906,7 @@ auto Skills::execute_healing1(Events::Unit& actor, Events::Unit& target, const E
     return execute_single_healing(actor, target, events, random, context, award);
 }
 
-auto Skills::sword94_supported() const -> bool { return page_ != Page::closed && selected().id == 94 && selected().group == 9 && selected().bit == 0 && selected().effect() == 1 && selected().raw[20] == 44 && selected().raw[33] == 194; }
+auto Skills::sword94_supported() const -> bool { return page_ != Page::closed && selected().id == 94 && selected().effect() == 1; }
 
 auto Skills::damage_supported() const -> bool
 {
@@ -1317,7 +1317,7 @@ auto Skills::hostile_in_range(const Events::Unit& actor, const Events::Unit& tar
     if (damage_supported() && selected().raw[17] == 0 && selected().raw[18] != 7) { return actor.id == target.id && actor.appearance == target.appearance; }
     if (hostile_stat_supported() && selected().raw[18] == 7) { return status_area_target(actor, target) && target.hp > 0 && (target.status_flags & 0x80) && !(target.status_flags & 0x20) && sleep2_area(actor, target); }
     if (fissure29_supported() || damage_supported() || drain_supported() || special_status_supported() || friendly_status_supported()) { return status_area_target(actor, target) && target.hp > 0 && (target.status_flags & 0x80) && !(target.status_flags & 0x20) && sleep2_center_in_range(actor, target); }
-    if ((!hostile_supported() && !sword94_supported() && !curse33_supported() && !sleep2_supported() && !hostile_status_supported()) || actor.hostile() == target.hostile() || target.hp <= 0 || !(target.status_flags & 0x80) || (target.status_flags & 0x20))
+    if ((!hostile_supported() && !curse33_supported() && !sleep2_supported() && !hostile_status_supported()) || actor.hostile() == target.hostile() || target.hp <= 0 || !(target.status_flags & 0x80) || (target.status_flags & 0x20))
     {
         return false;
     }
@@ -1476,7 +1476,7 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
             Drain::Packet packet;
             if (t.runtime_role_selector != 1)
             {
-                packet.chance = Skill94Formula::hit_curve(a.st - t.st + 20 - 100);
+                packet.chance = SkillDamageFormula::hit_curve(a.st - t.st + 20 - 100);
                 packet.chance = packet.chance * (config_[10] + stream.bounded(config_[11] + 3, context.seconds)) / 10;
                 if (context.friendly_army && !context.conditions_mode) { packet.chance = packet.chance * (100 + config_[0xF3 + context.difficulty]) / 100; }
                 packet.chance = std::clamp(packet.chance, 1, 99);
@@ -1518,7 +1518,7 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
         }
         else if (kind == Handler::drain467625)
         {
-            Skill94Resolution::DamageContext modifiers;
+            SkillDamageResolution::DamageContext modifiers;
             modifiers.difficulty = context.difficulty;
             modifiers.friendly_army = context.friendly_army;
             modifiers.conditions_mode = context.conditions_mode;

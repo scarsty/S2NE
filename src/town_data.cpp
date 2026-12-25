@@ -9,7 +9,7 @@ auto try_interbattle_town(const std::filesystem::path& root, unsigned stage) -> 
     const auto path = stage_content_file(root, "stage-" + std::to_string(stage) + ".json");
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<unsigned>::failure(make_error("Cannot open third-route interbattle JSON: " + path_utf8(path))); }
-    const auto source = nlohmann::json::parse(input, nullptr, false);
+    const auto source = FakeJson::parse(input, nullptr, false);
     if (!source.is_object()) { return Result<unsigned>::failure(make_error("Invalid third-route interbattle JSON: " + path_utf8(path))); }
     if (!source.contains("route") || !source.at("route").is_object()
         || !source.at("route").contains("interbattle_town_id")
@@ -35,7 +35,7 @@ auto try_load_towns_json(const std::filesystem::path& root) -> Result<std::vecto
         return Result<std::vector<uint8_t>>::failure(make_error("Cannot open town JSON: " + path_utf8(path)));
     }
     std::string text(std::istreambuf_iterator<char>(input), {});
-    auto json = nlohmann::json::parse(text, nullptr, false);
+    auto json = FakeJson::parse(text, nullptr, false);
     if (json.is_discarded() || !json.is_object() || !json.contains("records") || !json.at("records").is_array())
     {
         return Result<std::vector<uint8_t>>::failure(make_error("Invalid town JSON format: " + path_utf8(path)));

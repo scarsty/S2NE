@@ -1,8 +1,8 @@
-#include "resource_result.h"
+﻿#include "resource_result.h"
+#include "FakeJson.h"
 #include "path_encoding.h"
 #include "text_encoding.h"
 #include <limits>
-#include <nlohmann/json.hpp>
 
 namespace s2ne
 {
@@ -99,7 +99,7 @@ auto read_resource(const std::filesystem::path& path) -> Result<std::vector<uint
 
 namespace
 {
-using Json = nlohmann::json;
+using Json = FakeJson;
 using Bytes = std::vector<uint8_t>;
 
 struct InvalidStageField

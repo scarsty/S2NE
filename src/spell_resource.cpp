@@ -4,7 +4,7 @@ namespace s2ne
 {
 auto read_spell_entry(const std::filesystem::path& root, unsigned skill, unsigned visual, unsigned color, unsigned amount, unsigned dispatch, unsigned cursor) -> Result<std::vector<uint8_t>>
 {
-    auto pal = read_resource(root / "SUPERSP.PAL");
+    auto pal = read_shared_resource(root / "SUPERSP.PAL");
     if (!pal)
     {
         return Result<std::vector<uint8_t>>::failure(pal.error());

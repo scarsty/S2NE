@@ -1,22 +1,22 @@
 ﻿#pragma once
 #include "death_dispatch.h"
-#include "skill94_resolution.h"
+#include "skill_damage_resolution.h"
 #include "skills.h"
 namespace s2ne
 {
 // Single94 staging boundary, with optional post-continuation live settlement.
-class Skill94Transaction
+class SkillDamageTransaction
 {
-    Skill94Formula formula_;
-    Skill94Resolution resolution_;
+    SkillDamageFormula formula_;
+    SkillDamageResolution resolution_;
     DamageFormula damage_formula_;
     std::array<int, 256> config_{};
 
 public:
     struct Context
     {
-        Skill94Resolution::HitInput hit;
-        Skill94Resolution::DamageContext damage;
+        SkillDamageResolution::HitInput hit;
+        SkillDamageResolution::DamageContext damage;
         int elevation{};
         uint32_t seconds{};
         unsigned payment_state{};
@@ -45,9 +45,9 @@ public:
     };
     static bool target_supported(const Events& events, const Events::Unit& target);
     using Award = Skills::AwardAdapter;
-    Skill94Transaction() = default;
-    static s2ne::Result<Skill94Transaction> create(const std::filesystem::path& root);
-    explicit Skill94Transaction(const std::filesystem::path& root);
+    SkillDamageTransaction() = default;
+    static s2ne::Result<SkillDamageTransaction> create(const std::filesystem::path& root);
+    explicit SkillDamageTransaction(const std::filesystem::path& root);
     s2ne::Result<int> kill_experience(const Events& resources, const Events::Unit& actor, const Events::Unit& target, int hp_snapshot) const;
     struct AreaResult
     {
@@ -55,7 +55,7 @@ public:
         int raw_xp{}, proficiency{};
     };
     // 原46D431预估模式不抽签、不执行死亡／支付；复用实击公式与修正器。
-    s2ne::Result<Skill94Resolution::Resolution> preview(const Skills::Record& record,
+    s2ne::Result<SkillDamageResolution::Resolution> preview(const Skills::Record& record,
         const Events::Unit& actor, const Events::Unit& target, const Events& resources, Context ctx) const;
     s2ne::Result<AreaResult> execute_area(Skills& menu, Events::Unit& actor,
         std::vector<Events::Unit>& targets, const Events::Unit& center, const Events& resources,

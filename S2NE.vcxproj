@@ -65,10 +65,8 @@
     <ClCompile Include="src\flic.cpp" />
     <ClCompile Include="src\ability_buffs.cpp" />
     <ClCompile Include="src\damage_formula.cpp" />
-    <ClCompile Include="src\effect55.cpp" />
     <ClCompile Include="src\hostile_status.cpp" />
     <ClCompile Include="src\invisibility.cpp" />
-    <ClCompile Include="src\sleep2.cpp" />
     <ClCompile Include="src\special_status.cpp" />
     <ClCompile Include="src\new_game.cpp" />
     <ClCompile Include="src\opening_audio.cpp" />
@@ -117,11 +115,10 @@
     <ClCompile Include="src\scroll_text.cpp" />
     <ClCompile Include="src\shop.cpp" />
     <ClCompile Include="src\shop_menu.cpp" />
-    <ClCompile Include="src\skill88_visual.cpp" />
-    <ClCompile Include="src\skill94_formula.cpp" />
-    <ClCompile Include="src\skill94_resolution.cpp" />
-    <ClCompile Include="src\skill94_transaction.cpp" />
-    <ClCompile Include="src\skill94_visual.cpp" />
+    <ClCompile Include="src\spell_visual.cpp" />
+    <ClCompile Include="src\skill_damage_formula.cpp" />
+    <ClCompile Include="src\skill_damage_resolution.cpp" />
+    <ClCompile Include="src\skill_damage_transaction.cpp" />
     <ClCompile Include="src\skill_visual.cpp" />
     <ClCompile Include="src\skills.cpp" />
     <ClCompile Include="src\spirit_sight.cpp" />

@@ -1,4 +1,4 @@
-﻿#include "events.h"
+#include "events.h"
 #include "battle_direction.h"
 #include "path_encoding.h"
 
@@ -1001,7 +1001,7 @@ auto Events::create(const std::filesystem::path& root, unsigned level) -> Result
     if (std::filesystem::exists(manifest))
     {
         std::ifstream input(manifest);
-        const auto content = nlohmann::json::parse(input, nullptr, false);
+        const auto content = FakeJson::parse(input, nullptr, false);
         if (!content.is_object()) { return Result<Events>::failure(make_error("Invalid content manifest")); }
         if (content.contains("name") && !content["name"].is_string()) { return Result<Events>::failure(make_error("Invalid content manifest name")); }
         const auto name = content.value("name", std::string{});
@@ -1015,13 +1015,14 @@ auto Events::create(const std::filesystem::path& root, unsigned level) -> Result
                 return Result<Events>::failure(make_error("Invalid S1 entry stage"));
             }
             result.stage = content.at("entry_stage").get<unsigned>();
-            if (const auto last = content.find("preview_last_stage"); last != content.end())
+            if (content.contains("preview_last_stage"))
             {
-                if (!last->is_number_unsigned() || last->get<uint64_t>() < result.stage || last->get<uint64_t>() > 52)
+                const auto& last = content.at("preview_last_stage");
+                if (!last.is_number_unsigned() || last.get<uint64_t>() < result.stage || last.get<uint64_t>() > 52)
                 {
                     return Result<Events>::failure(make_error("Invalid S1 preview end stage"));
                 }
-                result.s1_preview_last_stage = last->get<unsigned>();
+                result.s1_preview_last_stage = last.get<unsigned>();
             }
         }
         if (content.contains("npc_classes"))
@@ -1102,7 +1103,7 @@ auto Events::try_load_stage(unsigned id) -> Result<bool>
     if (id != 140 && std::filesystem::exists(manifest))
     {
         std::ifstream input(manifest);
-        const auto content = nlohmann::json::parse(input, nullptr, false);
+        const auto content = FakeJson::parse(input, nullptr, false);
         if (!content.is_object()) { return Result<bool>::failure(make_error("Invalid content manifest")); }
         if (content.contains("victory_script_statistic_increment"))
         {
@@ -1290,7 +1291,7 @@ auto Events::try_load_stage(unsigned id) -> Result<bool>
     else if (std::filesystem::exists(inventory_path))
     {
         std::ifstream input(inventory_path);
-        const auto inventory = nlohmann::json::parse(input, nullptr, false);
+        const auto inventory = FakeJson::parse(input, nullptr, false);
         if (!inventory.is_array() || inventory.size() != candidate.units.size())
         {
             return Result<bool>::failure(make_error("Invalid stage carried inventory table"));
@@ -1968,7 +1969,7 @@ auto Events::try_import_items(const std::filesystem::path& path) -> Result<bool>
 {
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<bool>::failure(make_error("Cannot open imported items: " + path_utf8(path))); }
-    auto json = nlohmann::json::parse(input, nullptr, false);
+    auto json = FakeJson::parse(input, nullptr, false);
     ResourceReader original(items_);
     const unsigned count = original.number(0);
     if (!original || !json.is_object() || !json.contains("base_item_count") || !json.at("base_item_count").is_number_unsigned()
@@ -2001,17 +2002,17 @@ auto Events::try_import_items(const std::filesystem::path& path) -> Result<bool>
 
 auto Events::try_import_classes(const std::filesystem::path& directory) -> Result<bool>
 {
-    const auto read = [&](const char* name) -> Result<nlohmann::json>
+    const auto read = [&](const char* name) -> Result<FakeJson>
     {
         const auto path = directory / name;
         std::ifstream input(path, std::ios::binary);
-        if (!input) { return Result<nlohmann::json>::failure(make_error("Cannot open imported class data: " + path_utf8(path))); }
-        auto json = nlohmann::json::parse(input, nullptr, false);
+        if (!input) { return Result<FakeJson>::failure(make_error("Cannot open imported class data: " + path_utf8(path))); }
+        auto json = FakeJson::parse(input, nullptr, false);
         if (json.is_discarded() || !json.is_object() || !json.contains("records") || !json.at("records").is_array())
         {
-            return Result<nlohmann::json>::failure(make_error("Invalid imported class data: " + path_utf8(path)));
+            return Result<FakeJson>::failure(make_error("Invalid imported class data: " + path_utf8(path)));
         }
-        return Result<nlohmann::json>::success(std::move(json));
+        return Result<FakeJson>::success(std::move(json));
     };
     auto classes = read("classes.json"), actions = read("actions.json");
     if (!classes) { return Result<bool>::failure(classes.error()); }
@@ -2064,7 +2065,7 @@ auto Events::try_import_classes(const std::filesystem::path& directory) -> Resul
     {
         return Result<bool>::failure(make_error("Imported action table exceeds the supported range"));
     }
-    const auto appendRecord = [](const nlohmann::json& entry, size_t length, std::vector<uint8_t>& output) -> bool
+    const auto appendRecord = [](const FakeJson& entry, size_t length, std::vector<uint8_t>& output) -> bool
     {
         if (!entry.is_object() || !entry.contains("ne_record") || !entry.at("ne_record").is_array() || entry.at("ne_record").size() != length) { return false; }
         for (const auto& byte : entry.at("ne_record"))
@@ -2146,7 +2147,7 @@ auto Events::try_import_roster(const std::filesystem::path& path, bool runtime_i
 {
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<bool>::failure(make_error("Cannot open imported roster: " + path_utf8(path))); }
-    const auto json = nlohmann::json::parse(input, nullptr, false);
+    const auto json = FakeJson::parse(input, nullptr, false);
     if (json.is_discarded() || !json.is_object() || !json.contains("units") || !json.at("units").is_array() || !imported_class_base_)
     {
         return Result<bool>::failure(make_error("Imported roster requires registered classes and a unit array"));
@@ -2162,7 +2163,7 @@ auto Events::try_import_roster(const std::filesystem::path& path, bool runtime_i
     std::unordered_map<unsigned, unsigned> rolePortraits;
     std::unordered_map<unsigned, std::string> runtimeRoles;
     std::unordered_map<std::string, unsigned> runtimeKeys;
-    const auto number = [](const nlohmann::json& entry, const char* key, int minimum, int maximum, int& value) -> bool
+    const auto number = [](const FakeJson& entry, const char* key, int minimum, int maximum, int& value) -> bool
     {
         if (!entry.contains(key) || !entry.at(key).is_number_integer()) { return false; }
         const auto& field = entry.at(key);
@@ -2331,7 +2332,7 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
         return Result<bool>::success(false);
     }
     static std::mutex parsed_stage_json_mutex;
-    static std::unordered_map<std::string, nlohmann::json> parsed_stage_json;
+    static std::unordered_map<std::string, FakeJson> parsed_stage_json;
     const auto key = path_utf8(std::filesystem::weakly_canonical(path));
     std::lock_guard lock(parsed_stage_json_mutex);
     auto found = parsed_stage_json.find(key);
@@ -2343,7 +2344,7 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
             return Result<bool>::failure(make_error("Cannot open stage JSON: " + path_utf8(path)));
         }
         std::string text(std::istreambuf_iterator<char>(input), {});
-        auto parsed = nlohmann::json::parse(text, nullptr, false);
+        auto parsed = FakeJson::parse(text, nullptr, false);
         found = parsed_stage_json.emplace(key, std::move(parsed)).first;
         std::println(stderr, "JSON stage parsed: stage={} path={}", id, path_utf8(path));
     }
@@ -2524,7 +2525,7 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
         {
             return Result<bool>::failure(make_error("Third-route JSON non-player unit count does not match stage data: " + path_utf8(path)));
         }
-        const auto read_unit_number = [&](const nlohmann::json& item, const char* key, int& value) -> bool
+        const auto read_unit_number = [&](const FakeJson& item, const char* key, int& value) -> bool
         {
             if (!item.contains(key) || !item.at(key).is_number_integer()) { return false; }
             value = item.at(key).get<int>();
@@ -2577,7 +2578,7 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
     {
         return Result<bool>::failure(make_error("Stage JSON event count mismatch: " + path_utf8(path)));
     }
-    auto read_text = [&](const nlohmann::json& item, const char* key, std::vector<uint8_t>& output) -> bool
+    auto read_text = [&](const FakeJson& item, const char* key, std::vector<uint8_t>& output) -> bool
     {
         if (!item.contains(key))
         {
@@ -2585,7 +2586,7 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
         }
         return read_json_text(item.at(key), output);
     };
-    auto read_optional_text = [&](const nlohmann::json& item, const char* key, std::vector<uint8_t>& output) -> bool
+    auto read_optional_text = [&](const FakeJson& item, const char* key, std::vector<uint8_t>& output) -> bool
     {
         if (!item.contains(key))
         {
@@ -2853,12 +2854,12 @@ auto Events::try_load_opening_dialogue_override(const std::filesystem::path& pat
         return Result<bool>::failure(make_error("Cannot open opening dialogue override: " + path_utf8(path)));
     }
     std::string text(std::istreambuf_iterator<char>(input), {});
-    auto json = nlohmann::json::parse(text, nullptr, false);
+    auto json = FakeJson::parse(text, nullptr, false);
     if (json.is_discarded() || !json.is_object())
     {
         return Result<bool>::failure(make_error("Invalid opening dialogue override format: " + path_utf8(path)));
     }
-    auto load_lines = [&](const nlohmann::json& source, std::vector<Line>& destination) -> Result<bool>
+    auto load_lines = [&](const FakeJson& source, std::vector<Line>& destination) -> Result<bool>
     {
         if (!source.is_array())
         {

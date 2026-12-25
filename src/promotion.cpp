@@ -60,12 +60,12 @@ auto Promotion::create(const std::filesystem::path& root) -> s2ne::Result<Promot
     unsigned growth = pal.number(904, 4);
     result.branches_ = kinds.number(0, 4);
     result.count_ = kinds.number(4);
-    nlohmann::json cross_promotions = nlohmann::json::array();
-    nlohmann::json imported_promotions = nlohmann::json::array();
+    FakeJson cross_promotions = FakeJson::array();
+    FakeJson imported_promotions = FakeJson::array();
     if (std::filesystem::exists(root / "content.json"))
     {
         std::ifstream input(root / "content.json");
-        const auto content = nlohmann::json::parse(input, nullptr, false);
+        const auto content = FakeJson::parse(input, nullptr, false);
         if (!content.is_object()) { return s2ne::Result<Promotion>::failure(make_error("Invalid content manifest")); }
         if (content.contains("name") && !content["name"].is_string()) { return s2ne::Result<Promotion>::failure(make_error("Invalid content manifest name")); }
         result.dr_class_tree_ = content.value("name", std::string{}) == "DR";

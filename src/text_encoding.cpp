@@ -1,5 +1,5 @@
-#include "text_encoding.h"
-#include <nlohmann/json.hpp>
+﻿#include "text_encoding.h"
+#include "FakeJson.h"
 
 namespace s2ne
 {
@@ -88,7 +88,7 @@ auto utf8_to_big5(const std::string& input, std::vector<uint8_t>& output) -> boo
     return true;
 }
 
-auto read_json_text(const nlohmann::json& input, std::vector<uint8_t>& output) -> bool
+auto read_json_text(const FakeJson& input, std::vector<uint8_t>& output) -> bool
 {
     if (input.is_string()) { return utf8_to_big5(input.get<std::string>(), output); }
     if (!input.is_object() || !input.contains("encoding") || input.at("encoding") != "big5" || !input.contains("bytes") || !input.at("bytes").is_array()) { return false; }

@@ -1,4 +1,4 @@
-#include "map.h"
+﻿#include "map.h"
 #include "battle_direction.h"
 
 namespace s2ne
@@ -809,7 +809,7 @@ auto Map::try_import_resources(const std::filesystem::path& directory, const std
     if (!names) { return Result<Map>::failure(names.error()); }
     std::ifstream input(directory / "terrain.json");
     if (!input) { return Result<Map>::failure(make_error("Cannot open imported map terrain directory")); }
-    const auto terrain = nlohmann::json::parse(input, nullptr, false);
+    const auto terrain = FakeJson::parse(input, nullptr, false);
     if (terrain.is_discarded() || !terrain.is_object()) { return Result<Map>::failure(make_error("Invalid imported map terrain directory")); }
     std::array<unsigned, 2> columns{};
     for (size_t i = 0; i < columns.size(); ++i)
@@ -896,7 +896,7 @@ auto Map::create(const std::filesystem::path& root, Disc disc) -> Result<Map>
     result.disc_ = disc;
     if (std::ifstream manifest(root / "content.json"); manifest)
     {
-        const auto content = nlohmann::json::parse(manifest, nullptr, false);
+        const auto content = FakeJson::parse(manifest, nullptr, false);
         result.s1_rules_ = content.is_object() && content.contains("name") && content["name"] == "S1";
     }
     auto items = read_shared_resource(root / "ITEMSP.BIN");
@@ -998,7 +998,7 @@ auto Map::create(const std::filesystem::path& root, Disc disc) -> Result<Map>
     }
     // 427F25: DAT6 names follow appearance_count * terrain_stride movement triples.
     auto movement = DiscResources(root).try_dat_entry(disc, 6);
-    auto kinds = read_resource(root / "KINDSP.BIN");
+    auto kinds = read_shared_resource(root / "KINDSP.BIN");
     if (!movement || !kinds)
     {
         return Result<Map>::failure(!movement ? movement.error() : kinds.error());
@@ -1031,15 +1031,6 @@ auto Map::create(const std::filesystem::path& root, Disc disc) -> Result<Map>
     for (unsigned i = 0; i < word(result.prg_, attributes + 4); ++i)
     {
         result.scenery_attributes_.push_back(word(result.prg_, scenery + i * 2));
-    }
-    unsigned backgrounds = word(result.prg_, result.group(8));
-    for (unsigned id = 1; id <= backgrounds; ++id)
-    {
-        auto image = result.try_backdrop(id);
-        if (!image)
-        {
-            return Result<Map>::failure(image.error());
-        }
     }
     return Result<Map>::success(std::move(result));
 }
@@ -2898,7 +2889,7 @@ auto Map::skill88_background(const std::vector<Events::Unit>& units, unsigned tu
     return Result<std::vector<uint8_t>>::success(std::move(image));
 }
 
-auto Map::skill88_frame(const std::vector<uint8_t>& background, const Skill88Visual& visual, const Events::Unit& actor, std::optional<size_t> frame_index, const std::vector<Events::Unit>* occluders, unsigned turn) const -> std::vector<uint8_t>
+auto Map::skill88_frame(const std::vector<uint8_t>& background, const SpellVisual& visual, const Events::Unit& actor, std::optional<size_t> frame_index, const std::vector<Events::Unit>* occluders, unsigned turn) const -> std::vector<uint8_t>
 {
     auto image = background;
     const auto& frame = frame_index ? visual.frame_at(*frame_index) : visual.current();

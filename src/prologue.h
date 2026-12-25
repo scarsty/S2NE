@@ -18,7 +18,6 @@
 #include "script_predicates.h"
 #include "scripted_movement.h"
 #include "scroll_text.h"
-#include "skill94_visual.h"
 #include "skills.h"
 #include "sprite.h"
 #include "ui_timing.h"
@@ -46,7 +45,7 @@ class Prologue
     mutable std::vector<std::array<unsigned, 4>> battle_mini_chains_;
     std::optional<Skill32Visual> skill32_visual_;
     std::string skill32_visual_error_;
-    std::optional<Skill88Visual> skill88_visual_;
+    std::optional<SpellVisual> spell_visual_;
     std::vector<unsigned> skill78_targets_;
     size_t skill78_frame_count_{};
     struct SpellCell
@@ -55,10 +54,9 @@ class Prologue
         size_t start;
     };
     std::vector<SpellCell> spell_cells_;
-    std::optional<Skill88Visual> spell_followup_;
+    std::optional<SpellVisual> spell_followup_;
     size_t spell_primary_frames_{};
     unsigned spell_dispatch_{};
-    std::optional<Skill94Visual> skill94_visual_;
     std::vector<uint8_t> skill32_background_;
     mutable std::vector<uint8_t> spell_shake_frame_;
     std::vector<uint8_t> spell_shake_source_;
@@ -542,13 +540,11 @@ public:
     void commit_invisibility_scratch(Map prepared);
     Result<std::pair<std::vector<uint8_t>, std::vector<uint8_t>>> prepare_spirit_sight_background() const;
     Result<Map> prepare_army_reveal_world(bool caster_hostile, bool reject_bitmap_for_test = false);
-    bool begin_skill88_visual(unsigned caster, bool healing1 = false, bool sleep2 = false, std::optional<Battle::Point> center = std::nullopt, bool blessing3 = false, unsigned statusSkill = 0, std::optional<unsigned> performer = std::nullopt, std::optional<unsigned> partner = std::nullopt, std::vector<unsigned> targets = {}, std::string* call_error = nullptr);
-    int skill94_visual_frame() const;
-    bool begin_skill94_visual(unsigned caster, unsigned target);
+    bool begin_spell_visual(unsigned caster, bool healing1 = false, bool sleep2 = false, std::optional<Battle::Point> center = std::nullopt, bool blessing3 = false, unsigned statusSkill = 0, std::optional<unsigned> performer = std::nullopt, std::optional<unsigned> partner = std::nullopt, std::vector<unsigned> targets = {}, std::string* call_error = nullptr);
     bool skill32_visual_active() const;
     const std::string& skill32_visual_error() const;
     int skill32_visual_frame() const;
-    int skill88_visual_frame() const;
+    int spell_visual_frame() const;
     bool begin_skill32_visual(unsigned caster, unsigned target, bool curse33 = false, std::string* call_error = nullptr);
     bool showing_objectives() const;
     int diagnostic_phase() const;

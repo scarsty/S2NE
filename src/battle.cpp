@@ -8,9 +8,9 @@ auto Battle::set_ai_skills(const Skills& rules) -> void
     if (!ai_skills_) { ai_skills_ = std::make_shared<Skills>(rules); }
 }
 
-auto Battle::set_ai_damage(const Skill94Transaction& rules) -> void
+auto Battle::set_ai_damage(const SkillDamageTransaction& rules) -> void
 {
-    if (!ai_damage_) { ai_damage_ = std::make_shared<Skill94Transaction>(rules); }
+    if (!ai_damage_) { ai_damage_ = std::make_shared<SkillDamageTransaction>(rules); }
 }
 
 auto Battle::set_ai_skill_camera(std::pair<int, int> camera) -> void { ai_skill_camera_ = camera; }
@@ -334,7 +334,7 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
     if (std::filesystem::is_regular_file(manifest_path))
     {
         std::ifstream manifest(manifest_path);
-        const auto content = nlohmann::json::parse(manifest, nullptr, false);
+        const auto content = FakeJson::parse(manifest, nullptr, false);
         if (!content.is_object()) { return Result<Battle>::failure(make_error("Invalid battle content manifest")); }
         result.s1_terrain_ = content.contains("name") && content.at("name") == "S1";
         if (result.s1_terrain_)
@@ -1373,10 +1373,10 @@ auto Battle::try_import_terrain(const std::filesystem::path& directory) -> Resul
 {
     std::ifstream terrainFile(directory / "terrain.json"), classesFile(directory / "classes.json"), sequencesFile(directory / "sequences.json");
     if (!terrainFile || !classesFile || !sequencesFile) { return Result<bool>::failure(make_error("Cannot open imported terrain resources")); }
-    const auto terrain = nlohmann::json::parse(terrainFile, nullptr, false);
-    const auto classes = nlohmann::json::parse(classesFile, nullptr, false);
-    const auto sequences = nlohmann::json::parse(sequencesFile, nullptr, false);
-    const auto number = [](const nlohmann::json& object, const char* key, unsigned maximum, unsigned& value)
+    const auto terrain = FakeJson::parse(terrainFile, nullptr, false);
+    const auto classes = FakeJson::parse(classesFile, nullptr, false);
+    const auto sequences = FakeJson::parse(sequencesFile, nullptr, false);
+    const auto number = [](const FakeJson& object, const char* key, unsigned maximum, unsigned& value)
     {
         if (!object.is_object() || !object.contains(key) || !object.at(key).is_number_unsigned()
             || object.at(key).get<uint64_t>() > maximum) { return false; }
@@ -1394,7 +1394,7 @@ auto Battle::try_import_terrain(const std::filesystem::path& directory) -> Resul
     {
         return Result<bool>::failure(make_error("Invalid imported terrain directory"));
     }
-    const auto bytes = [](const nlohmann::json& array, std::vector<uint8_t>& output)
+    const auto bytes = [](const FakeJson& array, std::vector<uint8_t>& output)
     {
         if (!array.is_array()) { return false; }
         for (const auto& byte : array)
@@ -1516,12 +1516,12 @@ auto Battle::try_import_map(const std::filesystem::path& path, unsigned map) -> 
 {
     std::ifstream input(path, std::ios::binary);
     if (!input) { return Result<bool>::failure(make_error("Cannot open imported battle map")); }
-    const auto json = nlohmann::json::parse(input, nullptr, false);
+    const auto json = FakeJson::parse(input, nullptr, false);
     if (json.is_discarded() || !json.is_object() || !json.contains("records") || !json.at("records").is_array() || !map)
     {
         return Result<bool>::failure(make_error("Invalid imported battle map directory"));
     }
-    const nlohmann::json* selected = nullptr;
+    const FakeJson* selected = nullptr;
     for (const auto& entry : json.at("records"))
     {
         if (!entry.is_object() || !entry.contains("source_id") || !entry.at("source_id").is_number_unsigned())
@@ -4903,7 +4903,7 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
                         if (!probe.select_record(skill.id) || probe.resource_failure(caster, skill) != Skills::Failure::none) { continue; }
                         if (probe.ai_original_unselected()) { continue; }
                         // 原406695恢复族；合作方沿464679/46AC80复核，不借恢复评分放行其它族。
-                        const bool damageFamily = (probe.damage_supported() || probe.sword94_supported() || probe.drain_supported() || probe.fissure29_supported()) && ai_damage_;
+                        const bool damageFamily = (probe.damage_supported() || probe.drain_supported() || probe.fissure29_supported()) && ai_damage_;
                         const bool statusFamily = probe.ai_status_supported();
                         const bool summonFamily = probe.summon_supported();
                         if (summonFamily && !probe.ai_summon_available(caster, *hostile_resources_)) { continue; }
@@ -4970,7 +4970,7 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
                                     if (damageFamily)
                                     {
                                         const auto& victim = proposedUnits[target];
-                                        Skill94Transaction::Context preview;
+                                        SkillDamageTransaction::Context preview;
                                         preview.partner = partner;
                                         auto actorTerrain = original_42c88f_bytes(*hostile_resources_, caster);
                                         auto targetTerrain = original_42c88f_bytes(*hostile_resources_, victim);

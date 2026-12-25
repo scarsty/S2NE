@@ -20,6 +20,7 @@ class Palette
     };
     std::array<Node, 258> nodes_{};
     std::array<std::array<uint8_t, 256>, 13> maps_{};
+    std::array<uint32_t, 256> rgb_{};
     SharedBytes owned_palette_;
     const std::vector<uint8_t>* borrowed_palette_{};
     const std::vector<uint8_t>& palette_bytes() const;
@@ -28,6 +29,7 @@ class Palette
     int nearest(int red, int green, int blue) const;
 
 public:
+    static const Palette& cached(const std::vector<uint8_t>& palette);
     uint8_t blend_index(unsigned from, unsigned to, int amount) const;
     explicit Palette(const SharedBytes& palette);
     explicit Palette(std::vector<uint8_t>&& palette);

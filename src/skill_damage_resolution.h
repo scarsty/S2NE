@@ -1,9 +1,9 @@
 ﻿#pragma once
-#include "skill94_formula.h"
+#include "skill_damage_formula.h"
 namespace s2ne
 {
 // Sword94 arithmetic resolution only. Does not authorize targeting or mutate units.
-class Skill94Resolution
+class SkillDamageResolution
 {
     std::array<int, 256> config_{};
 
@@ -22,9 +22,9 @@ public:
         bool target_direction_guard{};
         unsigned effect{ 1 };
     };
-    Skill94Resolution() = default;
-    static Result<Skill94Resolution> create(const std::filesystem::path& root);
-    explicit Skill94Resolution(const std::filesystem::path& root);
+    SkillDamageResolution() = default;
+    static Result<SkillDamageResolution> create(const std::filesystem::path& root);
+    explicit SkillDamageResolution(const std::filesystem::path& root);
     // 94 raw[29]==0: 46E2D6 applies neither terrain nor 440F56 family bonuses.
     Result<int> try_modified_damage(int raw, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, bool randomized = true) const;
     int modified_damage(int raw, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, bool randomized = true) const;

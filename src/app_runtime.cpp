@@ -1,4 +1,4 @@
-#include "path_encoding.h"
+﻿#include "path_encoding.h"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -31,7 +31,7 @@
 #include "save_store.h"
 #include "settings.h"
 #include "shop_menu.h"
-#include "skill94_transaction.h"
+#include "skill_damage_transaction.h"
 #include "skills.h"
 
 #include "prologue.h"
@@ -86,11 +86,11 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
         s2ne::Progression::initialize_cheat(std::filesystem::current_path());
         const auto activeRoot = contentRoot.value_or(options.resource_root(argc, argv));
         const auto manifestPath = activeRoot / "content.json";
-        nlohmann::json activeContent = nlohmann::json::object();
+        FakeJson activeContent = FakeJson::object();
         if (std::filesystem::is_regular_file(manifestPath))
         {
             std::ifstream input(manifestPath);
-            activeContent = nlohmann::json::parse(input);
+            activeContent = FakeJson::parse(input);
         }
         const auto contentName = activeContent.value("name", std::string{});
         const bool alternateContent = contentName == "DR" || contentName == "S1";
@@ -414,7 +414,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             itemSpellSource.reset();
             battleItems.reset();
         };
-        s2ne::Skill94Transaction sword94(root);
+        s2ne::SkillDamageTransaction sword94(root);
         auto drain = s2ne::Drain::create(root);
         if (!drain) { s2ne::fatal(drain.error()); }
         startup.mark("sword94");
@@ -880,10 +880,10 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                     forecastContext.reset();
                 }
                 const auto panelSkillTarget = pendingSkillTarget ? pendingSkillTarget : skillTarget;
-                if (skillMenu && skillMenu->page() == s2ne::Skills::Page::requested && panelSkillTarget && (skillMenu->damage_supported() || skillMenu->sword94_supported() || skillMenu->drain_supported()))
+                if (skillMenu && skillMenu->page() == s2ne::Skills::Page::requested && panelSkillTarget && (skillMenu->damage_supported() || skillMenu->drain_supported()))
                 {
                     const auto& victim = prologue->events.units.at(*panelSkillTarget);
-                    s2ne::Skill94Transaction::Context ctx;
+                    s2ne::SkillDamageTransaction::Context ctx;
                     const auto a = prologue->battle().original_42c88f_bytes(prologue->events, actor);
                     const auto b = prologue->battle().original_42c88f_bytes(prologue->events, victim);
                     const auto group = skillMenu->selected().group;
@@ -949,7 +949,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                     auto drawn = prologue->draw_exchange_panel(menu, image, context->actor, context->target, values);
                     if (!drawn) { s2ne::report_error(drawn.error()); }
                 }
-                else if (pendingSkillTarget && !(skillMenu && (skillMenu->damage_supported() || skillMenu->sword94_supported() || skillMenu->drain_supported())))
+                else if (pendingSkillTarget && !(skillMenu && (skillMenu->damage_supported() || skillMenu->drain_supported())))
                 {
                     const auto actor = prologue->battle().ai_skill_actor().value_or(size_t(prologue->battle_selected()));
                     auto drawn = prologue->draw_exchange_panel(menu, image, actor, *pendingSkillTarget, {});
@@ -1404,9 +1404,9 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 state["stage"] = prologue->events.stage;
                 state["stage_name_bytes"] = prologue->events.stage_name;
                 state["turn"] = prologue->battle_turn();
-                state["exit_cells"] = nlohmann::json::array();
+                state["exit_cells"] = FakeJson::array();
                 for (const auto& [x, y] : prologue->visible_exit_cells()) { state["exit_cells"].push_back({ { "x", x }, { "y", y } }); }
-                state["capture_cells"] = nlohmann::json::array();
+                state["capture_cells"] = FakeJson::array();
                 if (prologue->has_battle())
                 {
                     for (const auto& cell : prologue->battle().object_cells(4))
@@ -1457,7 +1457,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 if (s1Content) { state["s1_side_prompt"] = prologue->s1_side_prompt() != nullptr; }
                 state["interbattle"] = prologue->interbattle_active();
                 state["interbattle_services_allowed"] = prologue->interbattle_services_allowed();
-                state["interbattle_available_options"] = nlohmann::json::array();
+                state["interbattle_available_options"] = FakeJson::array();
                 if (prologue->interbattle_services_allowed()) { state["interbattle_available_options"] = { 0, 1, 2, 3 }; }
                 if (prologue->campaign_modal()) { state["modal"] = "campaign"; }
                 if (innMenu)
@@ -2861,7 +2861,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                 throw std::runtime_error("target is not selectable by original skill rules");
                             }
                             if (skillMenu->transfer51_supported()) { throw std::runtime_error("transfer requires separate source and destination selection"); }
-                            if (skillMenu->selected().id == 94 && !s2ne::Skill94Transaction::target_supported(prologue->events, unit)) { throw std::runtime_error("original skill94 target runtime unsupported"); }
+                            if (skillMenu->selected().id == 94 && !s2ne::SkillDamageTransaction::target_supported(prologue->events, unit)) { throw std::runtime_error("original skill94 target runtime unsupported"); }
                             if (!prologue->battle().target_visible(unit, std::span(&caster, 1), 0)) { throw std::runtime_error("original skill target is hidden"); }
                             prologue->battle().set_hostile_resources(prologue->events);
                             if (!prologue->battle().present_skill32_preparation(prologue->events.units, size_t(actor), size_t(target), skillMenu->selected().id == 88 || skillMenu->selected().id == 94)) { throw std::runtime_error("original skill preparation rejected"); }
@@ -3266,8 +3266,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         bool visualStarted;
                         std::string visualError;
                         const char* visualDispatch = "skill32";
-                        if (skillMenu->selected().id == 94) { visualStarted = prologue->begin_skill94_visual(unsigned(visualActorIndex), unsigned(*pendingSkillTarget)); }
-                        else if (skillMenu->summon_supported() || skillMenu->transfer51_supported() || skillMenu->selected().id == 88 || skillMenu->selected().id == 1 || skillMenu->status_area_supported())
+                        if (skillMenu->summon_supported() || skillMenu->transfer51_supported() || skillMenu->selected().id == 88 || skillMenu->selected().id == 1 || skillMenu->status_area_supported())
                         {
                             visualDispatch = "skill88";
                             unsigned visual_target = unsigned(prologue->battle_selected());
@@ -3306,7 +3305,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                     targets.push_back(unsigned(i));
                                 }
                             }
-                            visualStarted = prologue->begin_skill88_visual(visual_target, skillMenu->selected().id == 1, skillMenu->selected().id == 2, sleepCenter, skillMenu->selected().id == 3, status_skill, (partner || skillMenu->fissure29_supported() || skillMenu->drain_supported() || DamageRecords::find(status_skill)) ? performer : visual_target, partnerVisual, std::move(targets), &visualError);
+                            visualStarted = prologue->begin_spell_visual(visual_target, skillMenu->selected().id == 1, skillMenu->selected().id == 2, sleepCenter, skillMenu->selected().id == 3, status_skill, (partner || skillMenu->fissure29_supported() || skillMenu->drain_supported() || DamageRecords::find(status_skill)) ? performer : visual_target, partnerVisual, std::move(targets), &visualError);
                         }
                         else
                         {
@@ -3435,11 +3434,11 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                 {
                                     auto& actor = prologue->events.units.at(size_t(selected));
                                     auto& victim = prologue->events.units.at(target);
-                                    if (!rawSave || !s2ne::Skill94Transaction::target_supported(prologue->events, victim))
+                                    if (!rawSave || !s2ne::SkillDamageTransaction::target_supported(prologue->events, victim))
                                     {
                                         return false;
                                     }
-                                    s2ne::Skill94Transaction::Context sword;
+                                    s2ne::SkillDamageTransaction::Context sword;
                                     sword.computer = aiSkillActive;
                                     sword.player_controlled = prologue->battle().player_controlled(actor, size_t(selected));
                                     sword.original_second_partition = true;
@@ -3574,7 +3573,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                     std::print("Original94 damage={} xp={} proficiency={} runtime39={} masks={},{} failure={}\n", outcome.damage, outcome.raw_xp, outcome.proficiency, sword.damage.target_status39, masks[0], masks[1], int(outcome.failure));
                                     return false;
                                 }
-                                if (!skillMenu->pipeline_supported() && !skillMenu->summon_supported()) { return false; }
+                                if (skillMenu->handler(true) == s2ne::Skills::Handler::unavailable) { return false; }
                                 auto a = prologue->events.units.at(size_t(selected));
                                 auto center = prologue->events.units.at(target);
                                 if (sleepCenter)
@@ -3614,10 +3613,10 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                 if (partnerIndex) { partner = prologue->events.units[*partnerIndex]; }
                                 if (menu.damage_supported())
                                 {
-                                    std::vector<s2ne::Skill94Transaction::Context> contexts;
+                                    std::vector<s2ne::SkillDamageTransaction::Context> contexts;
                                     for (const auto& victim : victims)
                                     {
-                                        s2ne::Skill94Transaction::Context damage;
+                                        s2ne::SkillDamageTransaction::Context damage;
                                         damage.computer = aiSkillActive;
                                         damage.player_controlled = prologue->battle().player_controlled(a, size_t(selected));
                                         damage.damage.friendly_army = !a.hostile();
@@ -3649,7 +3648,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                     const auto actorId = a.id, actorAppearance = a.appearance;
                                     const bool cooperative = menu.selected().raw[32] & 7;
                                     if (cooperative && !partnerIndex) { return false; }
-                                    auto rewards = std::make_shared<s2ne::Skill94Transaction::AreaResult>();
+                                    auto rewards = std::make_shared<s2ne::SkillDamageTransaction::AreaResult>();
                                     rewards->targets.resize(indices.size());
                                     const auto initialKills = a.ending_kills;
                                     const auto partnerId = partner ? partner->id : 0;
@@ -3702,11 +3701,11 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                             damageContext.damage.profession_resistance = masks[0];
                                             damageContext.damage.profession_weakness = masks[1];
                                             damageContext.synchronous_death_ready = prologue->synchronous_death_supported(liveTarget.id, true);
-                                            damageContext.target_runtime_known = s2ne::Skill94Transaction::target_supported(prologue->events, liveTarget);
+                                            damageContext.target_runtime_known = s2ne::SkillDamageTransaction::target_supported(prologue->events, liveTarget);
                                             auto stagedActor = liveActor, stagedTarget = liveTarget;
                                             auto stagedMenu = menu;
                                             auto stagedInventory = std::make_shared<std::vector<uint8_t>>(rawSave->groups[liveActor.hostile() ? 1 : 0].inventory);
-                                            s2ne::Skill94Transaction::Result outcome;
+                                            s2ne::SkillDamageTransaction::Result outcome;
                                             uint32_t seed = 0, calls = 0;
                                             prologue->battle().mutate_combat_random([&](auto& random, uint32_t)
                                                 {
@@ -5063,7 +5062,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                             {
                                 std::print(stderr, "Original spell selection rejected reason={}\n", int(failure));
                             }
-                            else if (!skillMenu->summon_supported() && !skillMenu->transfer51_supported() && !skillMenu->hostile_supported() && !skillMenu->sword94_supported() && !skillMenu->curse33_supported() && !skillMenu->status_area_supported() && !skillMenu->effect_supported(skillMenu->selected()))
+                            else if (skillMenu->handler(true) == s2ne::Skills::Handler::unavailable)
                             {
                                 std::print(stderr, "Original selected spell executor unavailable id={}\n", skillMenu->selected().id);
                                 skillMenu->resume();
@@ -5117,7 +5116,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                             }
                             const auto& caster = prologue->events.units.at(size_t(selected));
                             const auto& target = prologue->events.units.at(*skillTarget);
-                            if (skillMenu->selected().id == 94 && !s2ne::Skill94Transaction::target_supported(prologue->events, target))
+                            if (skillMenu->selected().id == 94 && !s2ne::SkillDamageTransaction::target_supported(prologue->events, target))
                             {
                                 std::print("Original94 unsupported death/runtime target rejected before preparation/payment\n");
                                 continue;
@@ -6049,8 +6048,8 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                     if (std::filesystem::exists(root / "content.json"))
                     {
                         std::ifstream file(root / "content.json");
-                        const auto content = nlohmann::json::parse(file);
-                        for (const auto& entry : content.value("fresh_stages", nlohmann::json::array()))
+                        const auto content = FakeJson::parse(file);
+                        for (const auto& entry : content.value("fresh_stages", FakeJson::array()))
                         {
                             if (entry.get<unsigned>() != next.stage) { continue; }
                             std::array<uint8_t, 80> flags{};
