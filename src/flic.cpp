@@ -1,4 +1,4 @@
-#include "flic.h"
+﻿#include "flic.h"
 
 namespace s2ne
 {
@@ -53,16 +53,13 @@ auto Flic::create(std::vector<uint8_t> bytes) -> Result<Flic>
     result.frames = reader.number(6);
     result.width = reader.number(8);
     result.height = reader.number(10);
-    if (reader.number(12) != 8 || result.width < 1 || result.width > 640 || result.height < 1 || result.height > 480 || !result.frames)
+    if (reader.number(12) != 8 || result.width < 1 || result.width > 4096 || result.height < 1 || result.height > 4096 || !result.frames)
     {
         return Result<Flic>::failure(make_error("Unsupported FLIC dimensions"));
     }
     result.delay = reader.number(16, 4);
     if (type == 0xAF11) { result.delay = (reader.number(16) * 1000 + 35) / 70; }
-    if (!result.delay || result.delay > 1000)
-    {
-        return Result<Flic>::failure(make_error("Invalid FLIC frame delay"));
-    }
+    result.delay = std::clamp(result.delay, 1u, 1000u);
     size_t first = reader.number(80, 4);
     if (first >= 128 && first < result.data.size())
     {

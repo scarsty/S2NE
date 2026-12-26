@@ -1,11 +1,11 @@
-﻿#include "promotion.h"
+#include "promotion.h"
 #include "skill_visual.h"
 
 namespace s2ne
 {
-auto Promotion::word(size_t p) const -> unsigned { return kinds_.at(p) | (unsigned(kinds_.at(p + 1)) << 8); }
+auto Promotion::word(size_t p) const -> unsigned { return s2ne::word(kinds_, p); }
 
-auto Promotion::dword(size_t p) const -> unsigned { return word(p) | (word(p + 2) << 16); }
+auto Promotion::dword(size_t p) const -> unsigned { return s2ne::dword(kinds_, p); }
 
 auto Promotion::try_record(unsigned kind) const -> s2ne::Result<size_t>
 {
@@ -62,12 +62,11 @@ auto Promotion::create(const std::filesystem::path& root) -> s2ne::Result<Promot
     result.count_ = kinds.number(4);
     FakeJson cross_promotions = FakeJson::array();
     FakeJson imported_promotions = FakeJson::array();
-    if (std::filesystem::exists(root / "content.json"))
+    auto manifest = read_content_manifest(root);
+    if (!manifest) { return s2ne::Result<Promotion>::failure(manifest.error()); }
+    if (manifest.value())
     {
-        std::ifstream input(root / "content.json");
-        const auto content = FakeJson::parse(input, nullptr, false);
-        if (!content.is_object()) { return s2ne::Result<Promotion>::failure(make_error("Invalid content manifest")); }
-        if (content.contains("name") && !content["name"].is_string()) { return s2ne::Result<Promotion>::failure(make_error("Invalid content manifest name")); }
+        const auto& content = *manifest.value();
         result.dr_class_tree_ = content.value("name", std::string{}) == "DR";
         if (result.dr_class_tree_ && content.contains("cross_class_promotions")) { cross_promotions = content.at("cross_class_promotions"); }
         if (result.dr_class_tree_ && content.contains("imported_ne_promotions")) { imported_promotions = content.at("imported_ne_promotions"); }
@@ -340,7 +339,7 @@ auto Promotion::innate_ability(unsigned kind) const -> unsigned
 auto Promotion::personal_base(const Events::Unit& unit) const -> unsigned
 {
     if (dr_class_tree_ && unit.id == 5) { return 232; }
-    if (count_ == 136 && protagonist_class_tree)
+    if (!dr_class_tree_ && count_ >= 87 && protagonist_class_tree)
     {
         if (unit.id == 11) { return 81; }
         if (unit.id == 1) { return 87; }
@@ -595,7 +594,7 @@ auto Promotion::try_draw(const std::vector<uint8_t>& background) const -> s2ne::
         size_t p = (size_t(y) * 640 + x) * 4;
         for (unsigned c = 0; c < 3; ++c)
         {
-            image[p + c] = uint8_t(unsigned(pal_.at(ink * 3 + c)) * 255 / 63);
+            image[p + c] = vga_to_u8(pal_.at(ink * 3 + c));
         }
         image[p + 3] = 255;
     };
@@ -731,7 +730,7 @@ auto Promotion::try_draw(const std::vector<uint8_t>& background) const -> s2ne::
                     const int dx = sprite_x + int(sx), dy = sprite_y + int(sy);
                     if (!ink || dx < 0 || dx >= 640 || dy < 0 || dy >= 480) { continue; }
                     const size_t dest = (size_t(dy) * 640 + dx) * 4;
-                    for (unsigned c = 0; c < 3; ++c) { surface[dest + c] = uint8_t(unsigned(pal_[ink * 3 + c]) * 255 / 63); }
+                    for (unsigned c = 0; c < 3; ++c) { surface[dest + c] = vga_to_u8(pal_[ink * 3 + c]); }
                     surface[dest + 3] = 255;
                 }
             }

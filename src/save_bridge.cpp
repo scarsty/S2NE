@@ -1,4 +1,4 @@
-﻿#include "save_bridge.h"
+#include "save_bridge.h"
 
 namespace s2ne
 {
@@ -48,7 +48,7 @@ auto SaveBridge::try_transfer_carried_item(Events& events, Save::State& state, s
             if (mainOnly && hostile) { break; }
             for (auto& unit : events.units)
             {
-                if (int(unit.id) == id && unit.hostile() == hostile && (unit.status_flags & 0x80) && !(unit.status_flags & 0x20)) { return &unit; }
+                if (int(unit.id) == id && unit.hostile() == hostile && unit.active()) { return &unit; }
             }
         }
         return nullptr;
@@ -80,25 +80,11 @@ auto SaveBridge::try_transfer_carried_item(Events& events, Save::State& state, s
     return Result<bool>::success(true);
 }
 
-auto SaveBridge::get(std::span<const uint8_t> b, size_t p, unsigned n) -> uint32_t
-{
-    uint32_t v = 0;
-    for (unsigned i = 0; i < n; ++i)
-    {
-        v |= uint32_t(b[p + i]) << (8 * i);
-    }
-    return v;
-}
+auto SaveBridge::get(std::span<const uint8_t> b, size_t p, unsigned n) -> uint32_t { return read_le(b, p, n); }
 
 auto SaveBridge::signed_word(const Raw& r, size_t p) -> int { return int(int16_t(get(r, p))); }
 
-auto SaveBridge::put(std::span<uint8_t> b, size_t p, uint32_t v, unsigned n) -> void
-{
-    for (unsigned i = 0; i < n; ++i)
-    {
-        b[p + i] = uint8_t(v >> (8 * i));
-    }
-}
+auto SaveBridge::put(std::span<uint8_t> b, size_t p, uint32_t v, unsigned n) -> void { write_le(b, p, v, n); }
 
 auto SaveBridge::try_validate(const Save::State& raw) -> Result<bool>
 {
@@ -433,8 +419,7 @@ auto SaveBridge::compact_interbattle_members(Save::State& state) -> void
     order_third_route_roster(state);
 }
 
-auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::State& input,
-    const std::optional<std::filesystem::path>& imported_directory) -> Result<Restored>
+auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::State& input) -> Result<Restored>
 {
     auto raw = input;
     auto valid = try_validate(raw);
@@ -450,11 +435,7 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
     }
     auto events = std::move(created).value();
     const unsigned stage = get(raw.globals_4f7cd0, 8, 4);
-    if (imported_directory && !is_fourth_stage(stage))
-    {
-        return Result<Restored>::failure(make_error("Imported save restoration requires a fourth-campaign stage"));
-    }
-    auto loaded = imported_directory ? events.try_import_stage(*imported_directory, stage) : events.try_load_stage(stage);
+    auto loaded = events.try_load_stage(stage);
     if (!loaded)
     {
         return Result<Restored>::failure(loaded.error());
@@ -480,7 +461,7 @@ auto SaveBridge::try_restore(const std::filesystem::path& root, const Save::Stat
     events.army_status = std::array{ raw.groups[0].status, raw.groups[1].status };
     events.army_modes = std::array{ get(raw.groups[0].metadata, 4, 4), get(raw.groups[1].metadata, 4, 4) };
     const auto stage_templates = events.units;
-    const bool migrate_dr_spells = events.dr_rules && stage >= 1 && stage <= 103 && !raw.dr_spell_slots_normalized && !imported_directory;
+    const bool migrate_dr_spells = events.dr_rules && stage >= 1 && stage <= 103 && !raw.dr_spell_slots_normalized;
     events.units.clear();
     for (unsigned group = 0; group < 2; ++group)
     {

@@ -4,25 +4,16 @@ namespace s2ne
 {
 RolePanel::RolePanel(const std::filesystem::path& root, Disc disc) : font_(root), graphics_(root, disc), map_(root, disc)
 {
-    std::ifstream f(root / "SUPERSP.BIN", std::ios::binary), pf(root / "SUPERSP.PAL", std::ios::binary);
-    std::vector<uint8_t> b{ std::istreambuf_iterator<char>(f), {} }, pal{ std::istreambuf_iterator<char>(pf), {} };
-    size_t base = 0;
-    for (unsigned i = 0; i < 4; ++i)
-    {
-        base |= size_t(pal.at(856 + i)) << (8 * i);
-    }
-    base -= 12;
-    b.erase(b.begin(), b.begin() + base);
-    auto word = [&](size_t p)
-    {
-        return unsigned(b.at(p)) | (unsigned(b.at(p + 1)) << 8);
-    };
-    unsigned count = b.at(1), all = count + b.at(8);
-    size_t offsets = 9 + 2 * count + 37 * b.at(7), strings = offsets + 2 * all;
+    auto bin = read_shared_resource(root / "SUPERSP.BIN").value();
+    auto pal = read_shared_resource(root / "SUPERSP.PAL").value();
+    const size_t base = pal_bin_offset(pal, 2);
+    const auto b = std::span<const uint8_t>(bin).subspan(base);
+    unsigned count = b[1], all = count + b[8];
+    size_t offsets = 9 + 2 * count + 37 * b[7], strings = offsets + 2 * all;
     for (unsigned i = 0; i < count; ++i)
     {
-        size_t p = strings + (i ? word(offsets + 2 * i) : 0), end = p;
-        while (b.at(end))
+        size_t p = strings + (i ? (unsigned(b[offsets + 2 * i]) | (unsigned(b[offsets + 2 * i + 1]) << 8)) : 0), end = p;
+        while (b[end])
         {
             ++end;
         }

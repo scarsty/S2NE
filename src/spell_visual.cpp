@@ -1,4 +1,5 @@
-﻿#include "spell_visual.h"
+#include "spell_visual.h"
+#include "spell_resource.h"
 
 namespace s2ne
 {
@@ -107,104 +108,14 @@ auto SpellVisual::create_sleep2(const std::filesystem::path& root) -> Result<Spe
 
 auto SpellVisual::create_strengthening_status(const std::filesystem::path& root, unsigned skill, unsigned cursor) -> Result<SpellVisual>
 {
-    const auto* buff = TimedBuffs::find(skill);
-    const auto* damage = DamageRecords::find(skill);
-    const bool summon = skill >= 64 && skill <= 74;
-    const bool directed = damage && damage->dispatch == 4;
-    if (cursor && !(directed && cursor < 4) && ((skill != 108 && skill != 51) || cursor != 1)) { return Result<SpellVisual>::failure(make_error("Unsupported spell resource cursor")); }
-    const auto* ability = AbilityBuffs::find(skill);
-    unsigned color;
-
-    if (damage) { color = damage->color; }
-    else if (summon) { color = 233; }
-    else if (skill == 51) { color = 0; }
-    else if (skill == 29) { color = 106; }
-    else if (skill == 18 || skill == 40) { color = 233; }
-    else if (skill == 2 || skill == 45) { color = 59; }
-    else if (skill == 50 || skill == 88) { color = 233; }
-    else if (ability) { color = ability->color; }
-    else if (buff) { color = buff->color; }
-    else if (skill == 8) { color = 176; }
-    else if (skill == 35) { color = 139; }
-    else if (skill == 48) { color = 245; }
-    else if (skill == 60) { color = 107; }
-    else if (skill == 12 || skill == 39 || skill == 56) { color = 233; }
-    else if (skill == 25) { color = 223; }
-    else if (skill == 17 || skill == 52 || skill == 61) { color = 233; }
-    else if (skill == 54) { color = 177; }
-    else if (skill <= 5 || skill == 13 || skill == 15 || skill == 53 || skill == 34 || skill == 38 || skill == 96) { color = 233; }
-    else
-    {
-        color = 176;
-    }
-
-    unsigned tint;
-
-    if (damage) { tint = damage->tint; }
-    else if (summon) { tint = 50; }
-    else if (skill == 51) { tint = 0; }
-    else if (skill == 29) { tint = 45; }
-    else if (skill == 18) { tint = 15; }
-    else if (skill == 40) { tint = 45; }
-    else if (skill == 1) { tint = 0; }
-    else if (skill == 2 || skill == 45) { tint = 25; }
-    else if (skill == 3) { tint = 40; }
-    else if (skill == 88) { tint = 50; }
-    else if (skill == 50) { tint = 75; }
-    else if (ability) { tint = ability->tint; }
-    else if (buff) { tint = buff->tint; }
-    else if (skill == 8 || skill == 39) { tint = 50; }
-    else if (skill == 35) { tint = 0; }
-    else if (skill == 48) { tint = 65; }
-    else if (skill == 56 || skill == 60) { tint = 35; }
-    else if (skill == 17) { tint = 0; }
-    else if (skill == 25) { tint = 35; }
-    else if (skill == 52) { tint = 65; }
-    else if (skill == 61) { tint = 60; }
-    else if (skill == 34 || skill == 54 || skill == 96) { tint = 35; }
-    else if (skill == 38) { tint = 60; }
-    else if (skill == 53) { tint = 50; }
-    else if (skill == 15) { tint = 60; }
-    else if (skill == 4) { tint = 15; }
-    else if (skill == 5 || skill == 10) { tint = 60; }
-    else if (skill == 6) { tint = 75; }
-    else
-    {
-        tint = 25;
-    }
-
-    unsigned visual = skill;
-    if (damage) { visual = damage->visual; }
-    else if (summon) { visual = 65; }
-    else if (skill == 51) { visual = 52; }
-    else if (skill == 50) { visual = 51; }
-    else if (skill == 88) { visual = 78; }
-    else if (ability) { visual = ability->visual; }
-    else if (buff) { visual = buff->visual; }
-    else
-    {
-        switch (skill)
-        {
-        case 48: visual = 49; break;
-        case 56: visual = 58; break;
-        case 60: visual = 62; break;
-        case 52: visual = 54; break;
-        case 61: visual = 63; break;
-        case 96: visual = 89; break;
-        case 53: visual = 55; break;
-        case 54: visual = 56; break;
-        default: break;
-        }
-    }
-    unsigned dispatch = 0;
-    if (damage) { dispatch = damage->dispatch; }
-    if (skill == 78) { dispatch = 9; }
-    if (skill == 47) { dispatch = 1; }
-    if (skill == 29) { dispatch = 7; }
-    if (skill == 51) { dispatch = 5; }
-    auto loaded = read_spell_entry(root, skill, visual, color, tint, dispatch, cursor);
+    auto loaded = read_spell_metadata(root, skill, cursor);
     if (!loaded) { return Result<SpellVisual>::failure(loaded.error()); }
-    const auto& entry = loaded.value();
+    const auto& meta = loaded.value();
+    const auto& entry = meta.bytes;
+    const unsigned visual = meta.visual;
+    const unsigned dispatch = meta.dispatch;
+    const unsigned color = meta.color;
+    const unsigned tint = meta.tint;
     ResourceReader reader(entry);
     std::array<unsigned, 8> header{};
     for (unsigned i = 0; i < 8; ++i) { header[i] = reader.number(i * 2); }

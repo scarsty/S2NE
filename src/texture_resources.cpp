@@ -1,4 +1,4 @@
-#include "texture_resources.h"
+﻿#include "texture_resources.h"
 #include "path_encoding.h"
 
 namespace s2ne
@@ -317,7 +317,7 @@ auto TextureResources::draw_glyph(std::vector<uint8_t>& image, std::span<const u
         }
     }
     auto* glyph = textures_.at(key).get();
-    if (!SDL_SetTextureColorMod(glyph, uint8_t(unsigned(palette[color * 3]) * 255 / 63), uint8_t(unsigned(palette[color * 3 + 1]) * 255 / 63), uint8_t(unsigned(palette[color * 3 + 2]) * 255 / 63))) { return Result<bool>::failure(make_error(SDL_GetError())); }
+    if (!SDL_SetTextureColorMod(glyph, vga_to_u8(palette[color * 3]), vga_to_u8(palette[color * 3 + 1]), vga_to_u8(palette[color * 3 + 2]))) { return Result<bool>::failure(make_error(SDL_GetError())); }
     auto result = Result<bool>::success(true);
     if (batching_) { result = draw_cached(image, glyph, left, top); }
     else
@@ -329,7 +329,7 @@ auto TextureResources::draw_glyph(std::vector<uint8_t>& image, std::span<const u
                 const int dx = left + int(x), dy = top + int(y);
                 if (dx < 0 || dx >= stride || dy < 0 || dy >= framebuffer_height(image) || !(bits[size_t(y) * (width / 8) + x / 8] & (128 >> (x % 8)))) { continue; }
                 const size_t p = (size_t(dy) * stride + dx) * 4;
-                for (unsigned k = 0; k < 3; ++k) { image[p + k] = uint8_t(unsigned(palette[color * 3 + k]) * 255 / 63); }
+                for (unsigned k = 0; k < 3; ++k) { image[p + k] = vga_to_u8(palette[color * 3 + k]); }
                 image[p + 3] = 255;
             }
         }
@@ -506,7 +506,7 @@ auto TextureResources::draw_group(std::vector<uint8_t>& image, const std::string
         for (unsigned c = 0; c < 256; ++c)
         {
             uint32_t rgb = 0;
-            for (unsigned k = 0; k < 3; ++k) { rgb |= (unsigned(palette[c * 3 + k]) * 255 / 63) << (k * 8); }
+            for (unsigned k = 0; k < 3; ++k) { rgb |= (unsigned(vga_to_u8(palette[c * 3 + k]))) << (k * 8); }
             palette_indices_.emplace(rgb, uint8_t(c));
         }
     }
@@ -526,9 +526,9 @@ auto TextureResources::draw_group(std::vector<uint8_t>& image, const std::string
                     unsigned best = UINT_MAX;
                     for (unsigned c = 0; c < 256; ++c)
                     {
-                        const int dr = int(pixel[0]) - int(palette[c * 3]) * 255 / 63;
-                        const int dg = int(pixel[1]) - int(palette[c * 3 + 1]) * 255 / 63;
-                        const int db = int(pixel[2]) - int(palette[c * 3 + 2]) * 255 / 63;
+                        const int dr = int(pixel[0]) - int(vga_to_u8(palette[c * 3]));
+                        const int dg = int(pixel[1]) - int(vga_to_u8(palette[c * 3 + 1]));
+                        const int db = int(pixel[2]) - int(vga_to_u8(palette[c * 3 + 2]));
                         const unsigned dist = unsigned(dr * dr + dg * dg + db * db);
                         if (dist < best)
                         {

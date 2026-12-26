@@ -1,4 +1,4 @@
-﻿#include "drain.h"
+#include "drain.h"
 
 namespace s2ne
 {
@@ -19,7 +19,7 @@ auto Drain::create(const std::filesystem::path& root) -> Result<Drain>
     if (!resources) { return Result<Drain>::failure(resources.error()); }
     Drain result;
     result.resolution_ = std::move(resolution).value();
-    for (unsigned i = 0; i < 256; ++i) { result.config_[i] = int(int8_t(resources.value().bin.at(resources.value().config + i))); }
+    result.config_ = resources.value().config_values;
     return Result<Drain>::success(std::move(result));
 }
 

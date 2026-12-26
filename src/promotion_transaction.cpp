@@ -1,4 +1,4 @@
-﻿#include "promotion_transaction.h"
+#include "promotion_transaction.h"
 
 namespace s2ne
 {
@@ -161,16 +161,11 @@ auto PromotionTransaction::create(const std::filesystem::path& root) -> Result<P
     ResourceReader kinds(result.kinds_), items(result.items_), pal(result.pal_), bin(result.bin_);
     result.records_ = kinds.number(18, 4);
     result.item_count_ = items.number(0);
-    unsigned raw = pal.number(856, 4);
+    const size_t header = pal.pal_bin_offset(2, "Invalid promotion ability table address");
     if (!pal)
     {
         return Result<PromotionTransaction>::failure(pal.error());
     }
-    if (raw < 12)
-    {
-        return Result<PromotionTransaction>::failure(make_error("Invalid promotion ability table address"));
-    }
-    size_t header = raw - 12;
     result.group_count_ = bin.number(header + 1, 1);
     result.groups_ = header + 9;
     result.actions_ = result.groups_ + result.group_count_ * 2;

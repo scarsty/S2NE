@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "ability_buffs.h"
 #include "combat.h"
 #include "damage_records.h"
@@ -229,7 +229,6 @@ public:
         bool reveal_army{};
         std::vector<Drain::Packet> drain_targets;
     };
-    bool sword94_supported() const;
     bool damage_supported() const;
     bool drain_supported() const;
     bool fissure29_supported() const;

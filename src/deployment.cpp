@@ -1,4 +1,4 @@
-#include "deployment.h"
+﻿#include "deployment.h"
 
 namespace s2ne
 {
@@ -229,7 +229,7 @@ auto Deployment::inspect_role() -> void
 {
     for (const auto& u : events_.units)
     {
-        if (!(u.status_flags & 0x80) || (u.status_flags & 0x20) || u.x != cursor_.x || u.y != cursor_.y) { continue; }
+        if (!u.active() || u.x != cursor_.x || u.y != cursor_.y) { continue; }
         auto background = map_.draw();
         map_.draw_units(background, events_.units, 1, 0);
         report_.emplace(root_, BattleReports::Page::detail, events_, std::vector<BattleReports::Entry>{ { u, u.hostile() } }, background);
@@ -268,7 +268,7 @@ auto Deployment::outline(std::vector<uint8_t>& image, int left, int top, int rig
         {
             if (x != left && x != right && y != top && y != bottom) { continue; }
             size_t p = (size_t(y) * 640 + x) * 4;
-            for (unsigned c = 0; c < 3; ++c) { image[p + c] = uint8_t(unsigned(palette_[color * 3 + c]) * 255 / 63); }
+            for (unsigned c = 0; c < 3; ++c) { image[p + c] = vga_to_u8(palette_[color * 3 + c]); }
             image[p + 3] = 255;
         }
     }
@@ -712,7 +712,7 @@ auto Deployment::draw(bool world_only, FullWidthCanvas* canvas) -> std::vector<u
                     int dx = screen.first + x, dy = screen.second + y;
                     if (!color || dx < 0 || dx >= 640 || dy < 0 || dy >= 480) { continue; }
                     size_t p = (size_t(dy) * 640 + dx) * 4;
-                    for (unsigned c = 0; c < 3; ++c) { image[p + c] = uint8_t(unsigned(palette_[color * 3 + c]) * 255 / 63); }
+                    for (unsigned c = 0; c < 3; ++c) { image[p + c] = vga_to_u8(palette_[color * 3 + c]); }
                 }
             }
         }
@@ -778,7 +778,7 @@ auto Deployment::draw(bool world_only, FullWidthCanvas* canvas) -> std::vector<u
                     for (int x = std::max(0, 419 - gap); x <= 419; ++x)
                     {
                         size_t p = (size_t(322 + int(row) * 17 + line) * 640 + x) * 4;
-                        for (unsigned c = 0; c < 3; ++c) { image[p + c] = uint8_t(unsigned(palette_[color * 3 + c]) * 255 / 63); }
+                        for (unsigned c = 0; c < 3; ++c) { image[p + c] = vga_to_u8(palette_[color * 3 + c]); }
                     }
                 }
             }

@@ -1,4 +1,5 @@
 #pragma once
+#include "resource_result.h"
 #include "save.h"
 #include <memory>
 namespace s2ne
@@ -7,7 +8,7 @@ namespace s2ne
 // silently removed. On-disk inventory is the original shared army byte array.
 class Shop
 {
-    std::vector<uint8_t> items_;
+    SharedBytes items_;
     unsigned count_{};
     s2ne::Result<unsigned> try_price(unsigned id) const;
     unsigned price(unsigned id) const;

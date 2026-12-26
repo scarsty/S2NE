@@ -1,4 +1,4 @@
-﻿#include "battle.h"
+#include "battle.h"
 #include "battle_direction.h"
 
 namespace s2ne
@@ -330,14 +330,13 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
         return Result<Battle>::failure(movement.error());
     }
     result.movement_ = std::move(movement).value();
-    const auto manifest_path = root / "content.json";
-    if (std::filesystem::is_regular_file(manifest_path))
+    auto manifest_result = read_content_manifest(root);
+    if (!manifest_result) { return Result<Battle>::failure(manifest_result.error()); }
+    if (manifest_result.value())
     {
-        std::ifstream manifest(manifest_path);
-        const auto content = FakeJson::parse(manifest, nullptr, false);
-        if (!content.is_object()) { return Result<Battle>::failure(make_error("Invalid battle content manifest")); }
-        result.s1_terrain_ = content.contains("name") && content.at("name") == "S1";
-        if (result.s1_terrain_)
+        const auto& content = *manifest_result.value();
+        result.s1_rules_ = content.contains("name") && content.at("name") == "S1";
+        if (result.s1_rules_)
         {
             for (auto& appearance : result.action_sequences_)
             {
@@ -474,23 +473,6 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
         result.kind_movement_types_.push_back(int(int8_t(kinds.at(kind_table + size_t(i) * 37 + 18))));
     }
     return Result<Battle>::success(std::move(result));
-}
-
-auto Battle::try_load_imported(const std::filesystem::path& root, const std::filesystem::path& directory, const Events& events) -> Result<Battle>
-{
-    if (!is_fourth_stage(events.stage))
-    {
-        return Result<Battle>::failure(make_error("Imported battle requires a fourth-campaign stage"));
-    }
-    auto loaded = try_load(root, 1);
-    if (!loaded) { return loaded; }
-    auto& battle = loaded.value();
-    auto map = battle.try_import_map(directory / "maps.json", events.map_id);
-    if (!map) { return Result<Battle>::failure(map.error()); }
-    auto terrain = battle.try_import_terrain(directory);
-    if (!terrain) { return Result<Battle>::failure(terrain.error()); }
-    battle.set_hostile_resources(events);
-    return loaded;
 }
 
 auto Battle::load(const std::filesystem::path& root, unsigned map, Disc disc) -> Battle
@@ -659,7 +641,7 @@ auto Battle::settle_object_flags(Events& events) const -> void
 {
     for (const auto& u : events.units)
     {
-        if (u.present(turn_) && (u.status_flags & 0x80) && !(u.status_flags & 0x20))
+        if (u.present(turn_) && u.active())
         {
             unsigned category = object_category({ u.x, u.y });
             if (!u.hostile() && u.runtime_role_selector != 1 && category == 4)
@@ -726,7 +708,7 @@ auto Battle::settle_teleport_pads(std::vector<Events::Unit>& units, bool hostile
     for (size_t index = teleport_cursor_; index < units.size(); ++index)
     {
         auto& actor = units[index];
-        if (actor.hostile() != hostile || !(actor.status_flags & 0x80) || (actor.status_flags & 0x20) || object_category({ actor.x, actor.y }) != 35)
+        if (actor.hostile() != hostile || !actor.active() || object_category({ actor.x, actor.y }) != 35)
         {
             continue;
         }
@@ -786,9 +768,9 @@ auto Battle::terrain_effect(const Events& resources, const Events::Unit& unit, P
         return effect;
     }
     auto tile = cell(p);
-    if (s1_terrain_)
+    if (s1_rules_)
     {
-        return s1_terrain_effect(tile, unit.appearance, unit.movement_type, (unit.status3c & 3) != 0);
+        return s1_rules_effect(tile, unit.appearance, unit.movement_type, (unit.status3c & 3) != 0);
     }
     if (!tile.ground)
     {
@@ -887,7 +869,7 @@ auto Battle::terrain_effect(const Events& resources, const Events::Unit& unit, P
     return effect;
 }
 
-auto Battle::s1_terrain_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const -> TerrainEffect
+auto Battle::s1_rules_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const -> TerrainEffect
 {
     TerrainEffect effect{ 0, {} };
     if (tile.ground <= 0 || size_t(tile.ground) > ground_attributes_.size() || movement_.size() < 6 || !appearance)
@@ -1348,25 +1330,7 @@ auto Battle::attack_availability(const Events& resources, const Events::Unit& ac
 
 auto Battle::original_distance(Point from, Point to) -> int
 {
-    // 478AF3 scans staggered rings 1..79 and returns 80 when none matches.
-    int left = from.x, top = from.y;
-    for (int radius = 1; radius < 80; ++radius)
-    {
-        if (!(top & 1))
-        {
-            --left;
-        }
-        --top;
-        if ((to.y == top || to.y == top + 2 * radius) && to.x >= left && to.x <= left + radius)
-        {
-            return radius;
-        }
-        if ((to.x == left || to.x == left + radius) && to.y > top && to.y < top + 2 * radius && ((to.y - top) & 1) == 0)
-        {
-            return radius;
-        }
-    }
-    return 80;
+    return s2ne::original_distance({ from.x, from.y }, { to.x, to.y });
 }
 
 auto Battle::try_import_terrain(const std::filesystem::path& directory) -> Result<bool>
@@ -1723,7 +1687,7 @@ auto Battle::set_auto_selection(bool enabled) -> void { auto_selection_ = enable
 auto Battle::player_selection_eligible(const Events::Unit& unit, unsigned context_flags) const -> bool
 {
     const bool allied_control = unit.controllable() || (unit.behavior == 1 && (context_flags & 0x20));
-    if (!unit.present(turn_) || !allied_control || !(unit.status_flags & 0x80) || (unit.status_flags & 0x20) || unit.action_state == 2)
+    if (!unit.present(turn_) || !allied_control || !unit.active() || unit.action_state == 2)
     {
         return false;
     }
@@ -1768,7 +1732,7 @@ auto Battle::select_unit(std::vector<Events::Unit>& units, size_t index, unsigne
     state_ = State::command;
     units[index].action_state = 1;
     // S1 20381 继续播放当前动作；NE 439A0E -> 447E59 在进入指令循环前切到动作 1。
-    if (!s1_terrain_ && units[index].animation_action != 1)
+    if (!s1_rules_ && units[index].animation_action != 1)
     {
         units[index].animation_action = 1;
         units[index].movement_frame = 0;
@@ -1978,7 +1942,7 @@ auto Battle::command_availability(const std::vector<Events::Unit>& units) const 
         return 0;
     }
     const auto& u = units.at(selected_);
-    if (!u.present(turn_) || !player_controlled(u, size_t(selected_)) || s1_attack_finished(u) || (original_rules_ && (!(u.status_flags & 0x80) || (u.status_flags & 0x20))))
+    if (!u.present(turn_) || !player_controlled(u, size_t(selected_)) || s1_attack_finished(u) || (original_rules_ && (!u.active())))
     {
         return 0;
     }
@@ -3162,7 +3126,7 @@ auto Battle::executable_action(const std::vector<Events::Unit>& units, size_t a,
     const auto& u = units[a];
     const auto& v = units[b];
     const bool actor_present = scripted_actor_ == a ? (u.status_flags & 0xA0) == 0x80 : u.present(turn_);
-    if (!actor_present || !v.present(turn_) || u.hostile() == v.hostile() || s1_attack_finished(u) || (original_rules_ && (!(u.status_flags & 0x80) || (u.status_flags & 0x20) || u.action_points < attack_cost(u))))
+    if (!actor_present || !v.present(turn_) || u.hostile() == v.hostile() || s1_attack_finished(u) || (original_rules_ && (!u.active() || u.action_points < attack_cost(u))))
     {
         return std::nullopt;
     }
@@ -3701,7 +3665,7 @@ auto Battle::step_cost(const Events::Unit& u, Point from, Point to) const -> int
 
 auto Battle::can_step(const std::vector<Events::Unit>& units, size_t index, Point to) const -> bool
 {
-    if (index >= units.size() || !units[index].present(turn_) || !player_controlled(units[index], index) || (original_rules_ && (!(units[index].status_flags & 0x80) || (units[index].status_flags & 0x20))))
+    if (index >= units.size() || !units[index].present(turn_) || !player_controlled(units[index], index) || (original_rules_ && (!units[index].active())))
     {
         return false;
     }
@@ -3839,7 +3803,7 @@ auto Battle::step(std::vector<Events::Unit>& units, size_t index, Point to, bool
 {
     if (!can_step(units, index, to))
     {
-        if (!allied_transit || index >= units.size() || !player_controlled(units[index], index) || !units[index].present(turn_) || !(units[index].status_flags & 0x80) || (units[index].status_flags & 0x20) || !player_route_passable(units, units[index], to))
+        if (!allied_transit || index >= units.size() || !player_controlled(units[index], index) || !units[index].present(turn_) || !units[index].active() || !player_route_passable(units, units[index], to))
         {
             return false;
         }
@@ -4094,7 +4058,7 @@ auto Battle::physical_action_preview(const Events& resources, const Events::Unit
     in.attacker_3c = physical_status(actor, 0x3C);
     in.attacker_118 = uint8_t(actor.abilities >> 24);
     in.defender_kind = uint8_t(defender.runtime_role_selector);
-    uint8_t status3d = defender.action_status_runtime ? (*defender.action_status_runtime)[0x3D] : defender.status3d;
+    uint8_t status3d = defender.effective_status(0x3D);
     in.immune = (defender.abilities & 0x01000000u) || (status3d & 8);
     // 409BBA+4C1 -> 407C35 uses damage bytes 0/1, not hit bytes 2/3.
     in.multiplier = s2ne::preview_multiplier(ai_config_[0], ai_config_[1]);
@@ -4493,7 +4457,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
 
         // 原439265／43927F只调度33h的80h已登场单位，剧情待入场NPC不能提前行动。
         if (!eligible || (!scripted_actor_ && !units[index].present(turn_)) || units[index].action_state != 0
-            || (original_rules_ && (!(units[index].status_flags & 0x80) || (units[index].status_flags & 0x20))))
+            || (original_rules_ && (!units[index].active())))
         {
             continue;
         }
@@ -4501,7 +4465,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
         selected_ = int(index);
         auto& actor = units[index];
         actor.action_state = 1;
-        if (!s1_terrain_) { actor.animation_action = 1; }
+        if (!s1_rules_) { actor.animation_action = 1; }
         hostile_path_.clear();
         hostile_path_cursor_ = 0;
         hostile_target_ = -1;
@@ -4625,7 +4589,7 @@ auto Battle::advance_hostile(std::vector<Events::Unit>& units, size_t index, Poi
     actor.movement_pose = false;
     auto pose = actor;
     pose.movement_pose = true;
-    if (s1_terrain_) { pose.animation_action = 1; }
+    if (s1_rules_) { pose.animation_action = 1; }
     if (movement_class >= 3 && movement_class <= 5)
     {
         pose.movement_visual_class = movement_class;
@@ -5239,7 +5203,7 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
     int dispatchRole = role;
     // DR角色6调用5BDD1普通职业AI；不同于NE角色6的特殊目标模式。
     if (scripted_actor_ == index && (scripted_probe || role == 4 || role == 6 || (physical_status(actor, 0x38) & 1))) { dispatchRole = 1; }
-    auto dispatch = dispatch_40AED5(actor.status34, actor.action_status_runtime ? (*actor.action_status_runtime)[0x38] : 0, dispatchRole, int(hostile_resources_->difficulty), 0, controller_hostile_ ? 1 : 0);
+    auto dispatch = dispatch_40AED5(actor.status34, actor.effective_status(0x38), dispatchRole, int(hostile_resources_->difficulty), 0, controller_hostile_ ? 1 : 0);
     if (scripted_goal) { dispatch = Default40AED5::special_40D351; }
     ai_plan_diagnostic_ = AiPlanDiagnostic{ actor.id, actor.behavior, kind, int(dispatch), dispatch == Default40AED5::goal_43939D, dispatch == Default40AED5::special_40D351, true };
     ai_plan_diagnostic_->movement_mode = mode;
@@ -5686,7 +5650,7 @@ auto Battle::present_attack(const std::vector<Events::Unit>& units, size_t index
         {
             continue;
         }
-        unsigned pose_action = s1_terrain_ ? (uint8_t(action.fields[10]) + 1u) : uint8_t(action.fields[10]);
+        unsigned pose_action = s1_rules_ ? (uint8_t(action.fields[10]) + 1u) : uint8_t(action.fields[10]);
         unsigned sequence = pose_action * 4 + (actor.direction & 3);
         if (sequence >= 30)
         {
@@ -6470,7 +6434,7 @@ auto Battle::click(std::vector<Events::Unit>& units, Point p) -> bool
             }
             auto pose = units[selected_];
             pose.movement_pose = true;
-            if (s1_terrain_) { pose.animation_action = 1; }
+            if (s1_rules_) { pose.animation_action = 1; }
             if (movement_class >= 3 && movement_class <= 5)
             {
                 pose.movement_visual_class = movement_class;
@@ -6590,7 +6554,7 @@ auto Battle::draw_movement_mouse(std::vector<uint8_t>& image) const -> bool
             size_t p = (size_t(dy) * 640 + dx) * 4;
             for (unsigned k = 0; k < 3; ++k)
             {
-                image.at(p + k) = uint8_t(unsigned(effect_palette_[c * 3 + k]) * 255 / 63);
+                image.at(p + k) = vga_to_u8(effect_palette_[c * 3 + k]);
             }
         }
     }
@@ -6617,7 +6581,7 @@ auto Battle::draw_finish_directions(std::vector<uint8_t>& image, int left, int t
             size_t destination = (size_t(y) * 640 + x) * 4;
             for (unsigned channel = 0; channel < 3; ++channel)
             {
-                image[destination + channel] = uint8_t(unsigned(effect_palette_[color * 3 + channel]) * 255 / 63);
+                image[destination + channel] = vga_to_u8(effect_palette_[color * 3 + channel]);
             }
         }
     };
@@ -6651,7 +6615,7 @@ auto Battle::draw_projectile(std::vector<uint8_t>& image, int cx, int cy) const 
             size_t p = (size_t(dy) * 640 + dx) * 4;
             for (unsigned k = 0; k < 3; ++k)
             {
-                image[p + k] = uint8_t(unsigned(effect_palette_[color * 3 + k]) * 255 / 63);
+                image[p + k] = vga_to_u8(effect_palette_[color * 3 + k]);
             }
         }
     }
@@ -6676,7 +6640,7 @@ auto Battle::draw_skill_cells(std::vector<uint8_t>& image, int cx, int cy, unsig
                     int px = point.x - 32 + col, py = point.y - 16 + row;
                     if (!color || px < 0 || px >= 640 || py < 0 || py >= 480) { continue; }
                     auto dst = (size_t(py) * 640 + px) * 4;
-                    for (unsigned k = 0; k < 3; ++k) { image[dst + k] = uint8_t(unsigned(effect_palette_[color * 3 + k]) * 255 / 63); }
+                    for (unsigned k = 0; k < 3; ++k) { image[dst + k] = vga_to_u8(effect_palette_[color * 3 + k]); }
                 }
             }
         }
@@ -6717,7 +6681,7 @@ auto Battle::draw_selection(std::vector<uint8_t>& image, const std::vector<Event
                 size_t dst = (size_t(dy) * 640 + dx) * 4;
                 for (unsigned k = 0; k < 3; ++k)
                 {
-                    image[dst + k] = uint8_t(unsigned(effect_palette_[color * 3 + k]) * 255 / 63);
+                    image[dst + k] = vga_to_u8(effect_palette_[color * 3 + k]);
                 }
             }
         }

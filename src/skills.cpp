@@ -1,4 +1,4 @@
-﻿#include "skills.h"
+#include "skills.h"
 #include "FakeJson.h"
 #include <fstream>
 
@@ -23,7 +23,7 @@ auto Skills::summon_level(const Events::Unit& caster) -> int
     return std::clamp(int(int16_t(caster.sp)) / 20 + 1, 1, 10);
 }
 
-auto Skills::entry(unsigned id) const -> size_t { return dword(pal_, 848 + (id - 1) * 8) - 11 - (id - 1); }
+auto Skills::entry(unsigned id) const -> size_t { return pal_bin_offset(pal_, id); }
 
 auto Skills::string(size_t p) const -> std::vector<uint8_t>
 {
@@ -103,21 +103,14 @@ auto Skills::create(const std::filesystem::path& root, bool small_font) -> s2ne:
         }
     }
     result.ai_status_weight_ = result.bin_.at(data.config + 0x10D);
-    for (size_t i = 0; i < result.config_.size(); ++i)
-    {
-        result.config_[i] = int(int8_t(result.bin_[data.config + i]));
-    }
+    result.config_ = data.config_values;
     result.ap_base_ = result.config_[0xEF];
     result.ap_repeat_ = result.config_[0xF3];
-    if (std::ifstream manifest(root / "content.json"); manifest)
+    if (is_s1_content(root))
     {
-        const auto content = FakeJson::parse(manifest, nullptr, false);
-        if (content.is_object() && content.contains("name") && content.at("name") == "S1")
-        {
-            result.s1_rules_ = true;
-            result.ap_base_ = 0;
-            result.ap_repeat_ = 999;
-        }
+        result.s1_rules_ = true;
+        result.ap_base_ = 0;
+        result.ap_repeat_ = 999;
     }
     if (result.config_[0x8F] <= 0 || result.config_[0x91] <= 0 || result.config_[13] + 3 <= 0 || result.config_[0xE3] <= 0)
     {
@@ -172,7 +165,7 @@ auto Skills::entry_available(const Events::Unit& unit, Context context) const ->
 {
     unsigned begin = context.second ? bin_.at(header_ + 2) : 0, end = context.second ? begin + bin_.at(header_ + 3) : bin_.at(header_ + 2);
     bool suppressed = context.second ? context.suppress_second : context.suppress_first;
-    bool silenced = context.status3d_40 || ((unit.action_status_runtime ? unit.action_status_runtime->at(0x3D) : unit.status3d) & 0x40);
+    bool silenced = context.status3d_40 || (unit.effective_status(0x3D) & 0x40);
     if (context.computer && context.army_da_nonzero) { suppressed = false; }
     if (context.computer && context.second) { silenced = false; }
     if (context.debug || silenced || suppressed || unit.action_points < action_cost(unit))
@@ -304,7 +297,7 @@ auto Skills::try_draw_status_effects(std::vector<uint8_t>& image, const Events::
             flags = runtime.number(0x3C, 4);
         }
         if (!(flags & (1u << bit))) { continue; }
-        const int duration = unit.action_status_runtime ? int(int8_t(unit.action_status_runtime->at(0x85 + bit))) : 0;
+        const int duration = int(int8_t(unit.effective_status(0x85 + bit)));
         auto result = draw(bit, duration);
         if (!result) { return result; }
     }
@@ -517,7 +510,7 @@ auto Skills::ai_healing_value(const Events::Unit& actor, const Events::Unit& tar
         return s2ne::Result<int>::failure(make_error("406695 unsupported healing preview family"));
     }
     if (target.hp >= target.max_hp || target.max_hp <= 0) { return s2ne::Result<int>::success(0); }
-    unsigned status = target.action_status_runtime ? target.action_status_runtime->at(0x3E) : target.status3e;
+    unsigned status = target.effective_status(0x3E);
     int chance = (status & 1) ? 0 : selected().word(23);
     int offset = 0;
     switch (selected().raw[20])
@@ -713,7 +706,7 @@ auto Skills::cooperative_pair(const Events::Unit& actor, const Events::Unit& par
 {
     if (context_.item_cast) { return false; }
     if (actor.id == partner.id && actor.appearance == partner.appearance && actor.x == partner.x && actor.y == partner.y) { return false; }
-    if (actor.hostile() != partner.hostile() || !(partner.status_flags & 0x80) || (partner.status_flags & 0x20) || partner.action_state != 0 || !(partner.learned[selected().group] & (1u << selected().bit))) { return false; }
+    if (actor.hostile() != partner.hostile() || !partner.active() || partner.action_state != 0 || !(partner.learned[selected().group] & (1u << selected().bit))) { return false; }
     const int right = actor.x + int(actor.y & 1), left = right - 1;
     if ((partner.y != actor.y - 1 && partner.y != actor.y + 1) || (partner.x != left && partner.x != right)) { return false; }
     if (selected().raw[32] & 6)
@@ -868,8 +861,7 @@ auto Skills::healing1_supported() const -> bool { return page_ != Page::closed &
 
 auto Skills::healing1_in_range(const Events::Unit& actor, const Events::Unit& target) const -> bool
 {
-    int dx = 2 * (target.x - actor.x) + int(target.y & 1) - int(actor.y & 1), dy = target.y - actor.y;
-    return healing1_supported() && actor.hostile() == target.hostile() && target.hp > 0 && (target.status_flags & 0x80) && !(target.status_flags & 0x20) && std::max(std::abs(dx), std::abs(dy)) <= 5;
+    return healing1_supported() && actor.hostile() == target.hostile() && target.hp > 0 && target.active() && staggered_distance(actor.x, actor.y, target.x, target.y) <= int(selected().raw[17]);
 }
 
 auto Skills::selection_cell_in_range(const Events::Unit& actor, int x, int y) const -> bool
@@ -879,12 +871,10 @@ auto Skills::selection_cell_in_range(const Events::Unit& actor, int x, int y) co
     center.y = y;
     if (directional_skill()) { return directional_cell_in_range(actor, x, y); }
     if (status_area_supported()) { return sleep2_center_in_range(actor, center); }
-    const int dx = 2 * (x - actor.x) + (y & 1) - (actor.y & 1), dy = y - actor.y;
     if (selected().id == 88 || reveal50_supported()) { return x == actor.x && y == actor.y; }
     int radius = selected().raw[17];
-    if (healing1_supported()) { radius = 5; }
     if (transfer51_supported()) { radius = 2; }
-    return std::max(std::abs(dx), std::abs(dy)) <= radius;
+    return staggered_distance(actor.x, actor.y, x, y) <= radius;
 }
 
 auto Skills::friendly_target_chance(const Events::Unit& target) const -> std::optional<int>
@@ -892,7 +882,7 @@ auto Skills::friendly_target_chance(const Events::Unit& target) const -> std::op
     if (page_ == Page::closed) { return std::nullopt; }
     if (healing1_supported() || area_healing_supported() || selected().id == 88)
     {
-        const unsigned status = target.action_status_runtime ? target.action_status_runtime->at(0x3E) : target.status3e;
+        const unsigned status = target.effective_status(0x3E);
         return (status & 1) && selected().id != 88 ? 0 : selected().word(23);
     }
     if (friendly_status_supported()) { return 99; }
@@ -905,8 +895,6 @@ auto Skills::execute_healing1(Events::Unit& actor, Events::Unit& target, const E
     if (!healing1_supported()) { return { false, Failure::unsupported_execution }; }
     return execute_single_healing(actor, target, events, random, context, award);
 }
-
-auto Skills::sword94_supported() const -> bool { return page_ != Page::closed && selected().id == 94 && selected().effect() == 1; }
 
 auto Skills::damage_supported() const -> bool
 {
@@ -1078,8 +1066,7 @@ auto Skills::status_area_target(const Events::Unit& actor, const Events::Unit& t
 
 auto Skills::sleep2_center_in_range(const Events::Unit& actor, const Events::Unit& center) const -> bool
 {
-    int dx = 2 * (center.x - actor.x) + int(center.y & 1) - int(actor.y & 1), dy = center.y - actor.y;
-    return status_area_supported() && ((damage_supported() && selected().raw[18] == 7) || std::max(std::abs(dx), std::abs(dy)) <= int(selected().raw[17]));
+    return status_area_supported() && ((damage_supported() && selected().raw[18] == 7) || staggered_distance(actor.x, actor.y, center.x, center.y) <= int(selected().raw[17]));
 }
 
 auto Skills::directional_skill() const -> bool { return page_ != Page::closed && selected().raw[18] == 5; }
@@ -1257,21 +1244,11 @@ auto Skills::sleep2_area(const Events::Unit& center, const Events::Unit& target)
         return std::find(cells.begin(), cells.end(), std::pair{ target.x, target.y }) != cells.end();
     }
     // 402701: modes1/2/3 enumerate 1/3/5 staggered rows.
-    const int side = 2 * int(selected().raw[18]) - 1;
-    int startY = center.y - side + 1, startX = center.x;
-    for (int row = 0; row < side; ++row)
-    {
-        int x = startX, y = startY;
-        for (int col = 0; col < side; ++col)
+    return for_each_diamond_cell(center.x, center.y, int(selected().raw[18]),
+        [&](int x, int y)
         {
-            if (x == target.x && y == target.y) { return true; }
-            if (y & 1) { ++x; }
-            ++y;
-        }
-        if (!(startY & 1)) { --startX; }
-        ++startY;
-    }
-    return false;
+            return x == target.x && y == target.y;
+        });
 }
 
 auto Skills::execute_sleep2(Events::Unit& actor, std::vector<Events::Unit>& targets,
@@ -1304,25 +1281,23 @@ auto Skills::hostile_in_range(const Events::Unit& actor, const Events::Unit& tar
 {
     if (transfer51_supported())
     {
-        const int dx = 2 * (target.x - actor.x) + int(target.y & 1) - int(actor.y & 1), dy = target.y - actor.y;
-        return target.hp > 0 && (target.status_flags & 0x80) && !(target.status_flags & 0x20) && std::max(std::abs(dx), std::abs(dy)) <= 2;
+        return target.hp > 0 && target.active() && staggered_distance(actor.x, actor.y, target.x, target.y) <= 2;
     }
     if (reveal50_supported()) { return actor.id == target.id && actor.appearance == target.appearance; }
-    if (spirit45_supported()) { return target.hp > 0 && (target.status_flags & 0x80) && !(target.status_flags & 0x20) && sleep2_center_in_range(actor, target); }
+    if (spirit45_supported()) { return target.hp > 0 && target.active() && sleep2_center_in_range(actor, target); }
     if (directional_skill())
     {
-        return target.hp > 0 && (target.status_flags & 0x80) && !(target.status_flags & 0x20) && actor.hostile() != target.hostile()
+        return target.hp > 0 && target.active() && actor.hostile() != target.hostile()
             && directional_cell_in_range(actor, target.x, target.y);
     }
     if (damage_supported() && selected().raw[17] == 0 && selected().raw[18] != 7) { return actor.id == target.id && actor.appearance == target.appearance; }
-    if (hostile_stat_supported() && selected().raw[18] == 7) { return status_area_target(actor, target) && target.hp > 0 && (target.status_flags & 0x80) && !(target.status_flags & 0x20) && sleep2_area(actor, target); }
-    if (fissure29_supported() || damage_supported() || drain_supported() || special_status_supported() || friendly_status_supported()) { return status_area_target(actor, target) && target.hp > 0 && (target.status_flags & 0x80) && !(target.status_flags & 0x20) && sleep2_center_in_range(actor, target); }
-    if ((!hostile_supported() && !curse33_supported() && !sleep2_supported() && !hostile_status_supported()) || actor.hostile() == target.hostile() || target.hp <= 0 || !(target.status_flags & 0x80) || (target.status_flags & 0x20))
+    if (hostile_stat_supported() && selected().raw[18] == 7) { return status_area_target(actor, target) && target.hp > 0 && target.active() && sleep2_area(actor, target); }
+    if (fissure29_supported() || damage_supported() || drain_supported() || special_status_supported() || friendly_status_supported()) { return status_area_target(actor, target) && target.hp > 0 && target.active() && sleep2_center_in_range(actor, target); }
+    if ((!hostile_supported() && !curse33_supported() && !sleep2_supported() && !hostile_status_supported()) || actor.hostile() == target.hostile() || target.hp <= 0 || !target.active())
     {
         return false;
     }
-    int dx = 2 * (target.x - actor.x) + int(target.y & 1) - int(actor.y & 1), dy = target.y - actor.y;
-    return std::max(std::abs(dx), std::abs(dy)) <= int(selected().raw[17]) && (&actor != &target);
+    return staggered_distance(actor.x, actor.y, target.x, target.y) <= int(selected().raw[17]) && (&actor != &target);
 }
 
 auto Skills::execute_hostile(Events::Unit& actor, Events::Unit& target,
@@ -1447,7 +1422,7 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
             continue;
         }
         auto& t = staged[i];
-        if (t.hp <= 0 || !(t.status_flags & 0x80) || (t.status_flags & 0x20)) { return fail(); }
+        if (t.hp <= 0 || !t.active()) { return fail(); }
         if (status_area_supported())
         {
             if (!sleep2_center_in_range(actor, center) || !sleep2_area(center, t) || !status_area_target(actor, t)) { return fail(); }
@@ -1565,7 +1540,7 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
             bool blocked = (context.status3c & 0x10000) != 0;
             if (selected().id != 88)
             {
-                const unsigned status = t.action_status_runtime ? t.action_status_runtime->at(0x3E) : t.status3e;
+                const unsigned status = t.effective_status(0x3E);
                 blocked = (status & 1) != 0;
             }
             int amount = 0;
@@ -1792,7 +1767,7 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
             out.chance = std::clamp(5 + std::clamp(resistance, 1, 99), 1, 99);
             out.roll = stream.percent(context.seconds);
             out.hit = out.roll <= out.chance;
-            unsigned status = t.action_status_runtime ? t.action_status_runtime->at(0x3E) : t.status3e;
+            unsigned status = t.effective_status(0x3E);
             out.immune = (status & 0x10) || (t.abilities & 0x4000);
             if (out.hit)
             {

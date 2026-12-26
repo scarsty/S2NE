@@ -1,24 +1,10 @@
-﻿#include "campaign_persistence.h"
+#include "campaign_persistence.h"
 
 namespace s2ne
 {
-auto CampaignPersistence::get(std::span<const uint8_t> b, size_t p, unsigned width) -> unsigned
-{
-    unsigned v = 0;
-    for (unsigned i = 0; i < width; ++i)
-    {
-        v |= unsigned(b[p + i]) << (8 * i);
-    }
-    return v;
-}
+auto CampaignPersistence::get(std::span<const uint8_t> b, size_t p, unsigned width) -> unsigned { return read_le(b, p, width); }
 
-auto CampaignPersistence::put(std::span<uint8_t> b, size_t p, unsigned v, unsigned width) -> void
-{
-    for (unsigned i = 0; i < width; ++i)
-    {
-        b[p + i] = uint8_t(v >> (8 * i));
-    }
-}
+auto CampaignPersistence::put(std::span<uint8_t> b, size_t p, unsigned v, unsigned width) -> void { write_le(b, p, v, width); }
 
 auto CampaignPersistence::try_collect_physical_loot(Save::State& raw, const Events::Unit& actor, const Events::Unit& target) -> Result<bool>
 {
@@ -346,7 +332,7 @@ auto CampaignPersistence::try_deploy_next(const Events& previous, const Save::St
     bool hostile = false;
     for (auto& u : next.units)
     {
-        hostile = hostile || u.behavior == 2 || u.behavior == 3 || u.behavior == 8;
+        hostile = hostile || Events::Unit::is_enemy_partition_behavior(u.behavior);
         bool arrives = u.last_turn == 0 ? u.first_turn == 1 : u.first_turn <= 1 && u.last_turn >= 1;
         if (hostile && arrives)
         {

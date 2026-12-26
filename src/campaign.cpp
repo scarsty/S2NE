@@ -1,4 +1,4 @@
-﻿#include "campaign.h"
+#include "campaign.h"
 #include "battle.h"
 #include "battle_direction.h"
 #include "path_encoding.h"
@@ -14,7 +14,7 @@ auto Campaign::contact_predicate(const Events& events, const Battle& battle, siz
         {
             for (const auto& unit : events.units)
             {
-                if (int(unit.id) == id && unit.hostile() == hostile && (unit.status_flags & 0x80) && !(unit.status_flags & 0x20)) { return &unit; }
+                if (int(unit.id) == id && unit.hostile() == hostile && unit.active()) { return &unit; }
             }
         }
         return nullptr;
@@ -44,30 +44,13 @@ auto Campaign::header(unsigned stage) const -> size_t
     return std::move(result).value();
 }
 
-auto Campaign::pixel(std::vector<uint8_t>& image, int x, int y, unsigned color) const -> void
-{
-    if (x < 0 || y < 0 || x >= 640 || y >= 480)
-    {
-        return;
-    }
-    size_t p = (size_t(y) * 640 + x) * 4;
-    for (unsigned k = 0; k < 3; ++k)
-    {
-        image.at(p + k) = uint8_t(unsigned(pal_.at(color * 3 + k)) * 255 / 63);
-    }
-    image.at(p + 3) = 255;
-}
+auto Campaign::pixel(std::vector<uint8_t>& image, int x, int y, unsigned color) const -> void { put_palette_pixel(image, pal_, x, y, color); }
 
 auto Campaign::create(const std::filesystem::path& root) -> Result<Campaign>
 {
     Campaign result;
     result.root_ = root;
-    std::ifstream manifest(root / "content.json");
-    if (manifest)
-    {
-        const auto content = FakeJson::parse(manifest, nullptr, false);
-        result.s1_directions_ = content.is_object() && content.contains("name") && content["name"] == "S1";
-    }
+    result.s1_directions_ = is_s1_content(root);
     auto font = Menu::create(root);
     if (!font)
     {
@@ -122,98 +105,8 @@ Campaign::Campaign(const std::filesystem::path& root)
     *this = std::move(result).value();
 }
 
-auto Campaign::try_fourth_campaign_entry(const std::filesystem::path& root) -> Result<unsigned>
-{
-    const auto path = legacy_dr_preview_root(root) / "manifest.json";
-    std::ifstream input(path, std::ios::binary);
-    if (!input) { return Result<unsigned>::failure(make_error("Cannot open fourth-campaign manifest: " + path_utf8(path))); }
-    auto manifest = FakeJson::parse(input, nullptr, false);
-    if (manifest.is_discarded() || !manifest.is_object() || !manifest.contains("route") || manifest.at("route") != 4
-        || !manifest.contains("schema_version") || manifest.at("schema_version") != 1
-        || !manifest.contains("runtime_ready") || !manifest.at("runtime_ready").is_boolean())
-    {
-        return Result<unsigned>::failure(make_error("Invalid fourth-campaign manifest: " + path_utf8(path)));
-    }
-    if (!manifest.at("runtime_ready").get<bool>())
-    {
-        return Result<unsigned>::failure(make_error("Fourth campaign is not runtime-ready; finish data conversion and resource registration: " + path_utf8(path)));
-    }
-    if (!manifest.contains("entry_stage") || !manifest.at("entry_stage").is_number_unsigned()
-        || manifest.at("entry_stage").get<uint64_t>() > 502)
-    {
-        return Result<unsigned>::failure(make_error("Missing fourth-campaign entry stage: " + path_utf8(path)));
-    }
-    const unsigned entry = manifest.at("entry_stage").get<unsigned>();
-    if (entry < 401 || entry > 502) { return Result<unsigned>::failure(make_error("Invalid fourth-campaign entry stage")); }
-    return Result<unsigned>::success(entry);
-}
-
-auto Campaign::try_imported_stage(const std::filesystem::path& path, unsigned id) -> Result<Stage>
-{
-    if (!is_fourth_stage(id)) { return Result<Stage>::failure(make_error("Invalid imported campaign stage ID")); }
-    std::ifstream input(path, std::ios::binary);
-    if (!input) { return Result<Stage>::failure(make_error("Cannot open fourth-campaign stage: " + path_utf8(path))); }
-    auto json = FakeJson::parse(input, nullptr, false);
-    if (json.is_discarded() || !json.is_object() || !json.contains("route") || !json.at("route").is_object())
-    {
-        return Result<Stage>::failure(make_error("Missing fourth-campaign stage route: " + path_utf8(path)));
-    }
-    const auto& route = json.at("route");
-    if (!route.contains("next_stage") || !route.at("next_stage").is_number_unsigned()
-        || !route.contains("mode") || !route.at("mode").is_number_unsigned()
-        || !json.contains("name"))
-    {
-        return Result<Stage>::failure(make_error("Incomplete fourth-campaign stage: " + path_utf8(path)));
-    }
-    Stage stage;
-    stage.id = id;
-    const auto next = route.at("next_stage").get<uint64_t>();
-    const auto mode = route.at("mode").get<uint64_t>();
-    if ((next != 0 && (next < 401 || next > 502)) || mode > 3 || !read_json_text(json.at("name"), stage.name))
-    {
-        return Result<Stage>::failure(make_error("Invalid fourth-campaign route or name: " + path_utf8(path)));
-    }
-    stage.next = unsigned(next);
-    stage.mode = unsigned(mode);
-    const auto read_conditions = [](const FakeJson& source, std::vector<int>& output) -> bool
-    {
-        if (!source.is_array()) { return false; }
-        for (const auto& value : source)
-        {
-            if (!value.is_number_integer()) { return false; }
-            if (value.is_number_unsigned() && value.get<uint64_t>() > 32767) { return false; }
-            const auto number = value.get<int64_t>();
-            if (number < -32768 || number > 32767) { return false; }
-            output.push_back(int(number));
-        }
-        return true;
-    };
-    if (!json.contains("victory_conditions") || !json.at("victory_conditions").is_array() || json.at("victory_conditions").size() != 2
-        || !read_conditions(json.at("victory_conditions")[0], stage.victory[0])
-        || !read_conditions(json.at("victory_conditions")[1], stage.victory[1])
-        || !json.contains("defeat_conditions") || !read_conditions(json.at("defeat_conditions"), stage.defeat)
-        || !json.contains("rewards") || !json.at("rewards").is_array())
-    {
-        return Result<Stage>::failure(make_error("Invalid fourth-campaign conditions or rewards: " + path_utf8(path)));
-    }
-    for (const auto& source : json.at("rewards"))
-    {
-        if (!source.is_object() || !source.contains("type") || !source.at("type").is_number_unsigned()
-            || source.at("type").get<uint64_t>() < 1 || source.at("type").get<uint64_t>() > 4 || !source.contains("values"))
-        {
-            return Result<Stage>::failure(make_error("Invalid fourth-campaign reward: " + path_utf8(path)));
-        }
-        Reward reward;
-        reward.type = source.at("type").get<unsigned>();
-        if (!read_conditions(source.at("values"), reward.values)) { return Result<Stage>::failure(make_error("Invalid fourth-campaign reward values")); }
-        stage.rewards.push_back(std::move(reward));
-    }
-    return Result<Stage>::success(std::move(stage));
-}
-
 auto Campaign::try_stage(unsigned id) const -> Result<Stage>
 {
-    if (is_fourth_stage(id)) { return try_imported_stage(legacy_dr_preview_root(root_) / ("stage-" + std::to_string(id - 400) + ".json"), id); }
     if (id > 400) { return Result<Stage>::failure(make_error("Invalid campaign stage ID")); }
     if (id >= 201)
     {
@@ -585,7 +478,6 @@ auto Campaign::completed_story_route(const Events& source, const Events& complet
 
 auto Campaign::selected_route(const Events& completed) const -> unsigned
 {
-    if (completed.s1_preview_last_stage && completed.stage == completed.s1_preview_last_stage) { return 0; }
     if (is_custom_stage(completed.stage) && (!completed.script_route || *completed.script_route < 201)) { return stage(completed.stage).next; }
     // 420DC3写入4F7CE0后，后续旗标可能已被消耗；优先使用事务保存的路由。
     if (completed.script_route && *completed.script_route > 0) { return unsigned(*completed.script_route); }
@@ -656,7 +548,7 @@ auto Campaign::try_import_animation_sequences(const std::filesystem::path& path)
 
 auto Campaign::try_animation_sequence_length(unsigned appearance, unsigned sequence) const -> s2ne::Result<unsigned>
 {
-    size_t index = dword(pal_, 808 + 8 * 64) - 10;
+    size_t index = pal_cel_offset(pal_, 1);
     unsigned count = word(prg_, index);
     if (s1_directions_) { sequence = s1_sequence_index(sequence); }
     if (!appearance || appearance > count || sequence >= 30)
@@ -696,12 +588,11 @@ auto Campaign::animation_sequence_length(unsigned appearance, unsigned sequence)
 auto Campaign::try_protagonist_at_exit(const Events& events) const -> s2ne::Result<bool>
 {
     unsigned id = events.flags[40] ? 1 : 11;
-    const auto manifest = root_ / "content.json";
-    if (std::filesystem::exists(manifest))
+    auto manifest = read_content_manifest(root_);
+    if (!manifest) { return Result<bool>::failure(manifest.error()); }
+    if (manifest.value())
     {
-        std::ifstream input(manifest);
-        const auto content = FakeJson::parse(input, nullptr, false);
-        if (!content.is_object()) { return Result<bool>::failure(make_error("Invalid content manifest")); }
+        const auto& content = *manifest.value();
         if (content.contains("protagonist_id"))
         {
             const auto& value = content.at("protagonist_id");
@@ -720,7 +611,7 @@ auto Campaign::try_protagonist_at_exit(const Events& events) const -> s2ne::Resu
     {
         return s2ne::Result<bool>::success(false);
     }
-    size_t maps = dword(pal_, 808 + 8 * (64 + 6 - 1)) - 15;
+    size_t maps = pal_cel_offset(pal_, 6);
     size_t map = maps + dword(prg_, maps + 2 + (events.map_id - 1) * 8);
     int width = int(word(prg_, map)), height = int(word(prg_, map + 2)) * 2;
     if (role->x < 0 || role->y < 0 || role->x >= width - (role->y & 1) || role->y >= height)
@@ -733,7 +624,7 @@ auto Campaign::try_protagonist_at_exit(const Events& events) const -> s2ne::Resu
     {
         return s2ne::Result<bool>::success(false);
     }
-    size_t attrs = dword(pal_, 808 + 8 * (64 + 7 - 1)) - 16;
+    size_t attrs = pal_cel_offset(pal_, 7);
     if (object > word(prg_, attrs + 2))
     {
         return s2ne::Result<bool>::failure(make_error("Invalid original exit object"));
@@ -777,7 +668,7 @@ auto Campaign::protagonist_at_exit(const Events& events) const -> bool
     return result.value();
 }
 
-auto Campaign::living(const Events::Unit& u) -> bool { return (u.status_flags & 0x80) && !(u.status_flags & 0x20); }
+auto Campaign::living(const Events::Unit& u) -> bool { return u.active(); }
 
 auto Campaign::absent(std::span<const Events::Unit> roster, int selector) -> bool
 {

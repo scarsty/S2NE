@@ -13,15 +13,10 @@ namespace
 {
 Result<std::filesystem::path> config_path(const std::filesystem::path& root)
 {
-    const auto manifest = root / "content.json";
-    if (std::filesystem::exists(manifest))
+    auto manifest = read_content_manifest(root);
+    if (!manifest) { return Result<std::filesystem::path>::failure(manifest.error()); }
+    if (manifest.value())
     {
-        std::ifstream input(manifest);
-        const auto content = FakeJson::parse(input, nullptr, false);
-        if (!content.is_object() || (content.contains("name") && !content["name"].is_string()))
-        {
-            return Result<std::filesystem::path>::failure(make_error("Invalid settings content manifest"));
-        }
         if (default_content_root(root) != std::filesystem::absolute(root) && std::filesystem::is_regular_file(default_content_root(root) / "SUPERSP.PAL"))
         {
             return Result<std::filesystem::path>::success(default_content_root(root) / "SUPERSP.CFG");
@@ -46,8 +41,8 @@ void Settings::pixel(std::vector<uint8_t>& image, int x, int y, unsigned color, 
     size_t p = (size_t(y) * 640 + x) * 4;
     for (unsigned c = 0; c < 3; ++c)
     {
-        const unsigned ink = std::min(255u, unsigned(pal_.at(color * 3 + c)) * 255 / 63);
-        image.at(p + c) = uint8_t((ink * alpha + unsigned(image.at(p + c)) * (255 - alpha) + 127) / 255);
+        const unsigned ink = vga_to_u8(pal_.at(color * 3 + c));
+        image.at(p + c) = blend_channel(ink, image.at(p + c), alpha);
     }
     image.at(p + 3) = 255;
 }
@@ -335,9 +330,8 @@ Settings::State Settings::load_state(const std::filesystem::path& root)
         {
             integer(a, true);
             integer(b, false);
-            if (a < 640 || a > 1920 || b < 480 || b > 1440) { fatal("CFG RESOLUTION must be within 640x480 and 1920x1440"); }
-            state.screen_width = a;
-            state.screen_height = b;
+            state.screen_width = std::clamp(a, 640, 1920);
+            state.screen_height = std::clamp(b, 480, 1440);
         }
         else if (line.starts_with("DEVICE="))
         {

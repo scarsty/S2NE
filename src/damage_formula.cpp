@@ -113,9 +113,8 @@ auto DamageFormula::create(const std::filesystem::path& root) -> Result<DamageFo
     auto resources = read_combat_resources(root);
     if (!resources) { return Result<DamageFormula>::failure(resources.error()); }
     ResourceReader pal(resources.value().pal), bin(resources.value().bin);
-    const auto address = pal.number(856, 4);
-    if (!pal || address < 12) { return Result<DamageFormula>::failure(make_error("Invalid skill header address")); }
-    const auto header = address - 12;
+    const auto header = pal.pal_bin_offset(2, "Invalid skill header address");
+    if (!pal) { return Result<DamageFormula>::failure(pal.error()); }
     const auto groups = bin.number(header + 1, 1);
     const auto count = bin.number(header + 7, 1);
     const auto first = header + 9 + 2 * groups;

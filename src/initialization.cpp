@@ -1,19 +1,11 @@
-﻿#include "initialization.h"
+#include "initialization.h"
 #include "path_encoding.h"
 
 namespace s2ne
 {
-auto Initialization::get(const std::vector<uint8_t>& b, size_t p, unsigned n) -> unsigned
-{
-    unsigned v = 0;
-    for (unsigned i = 0; i < n; ++i)
-    {
-        v |= unsigned(b.at(p + i)) << (8 * i);
-    }
-    return v;
-}
+auto Initialization::get(const std::vector<uint8_t>& b, size_t p, unsigned n) -> unsigned { return read_le(b, p, n); }
 
-auto Initialization::entry(unsigned id) const -> size_t { return get(pal_, 848 + (id - 1) * 8, 4) - 11 - (id - 1); }
+auto Initialization::entry(unsigned id) const -> size_t { return pal_bin_offset(pal_, id); }
 
 auto Initialization::try_text(unsigned id) const -> Result<std::vector<uint8_t>>
 {
@@ -635,7 +627,7 @@ auto Initialization::try_sources(unsigned stage) const -> Result<std::vector<Sou
                 auto adjusted = source;
                 const int behavior = item.at("behavior").get<int>();
                 adjusted.bytes[49] = uint8_t(behavior);
-                adjusted.group = behavior == 2 || behavior == 3 || behavior == 8 || behavior == 9 || behavior == 10;
+                adjusted.group = Events::Unit::is_hostile_behavior(behavior);
                 retained.push_back(adjusted);
                 ++index;
             }
@@ -711,7 +703,7 @@ auto Initialization::try_new_role(const Source& source, const Events::Unit& nume
     auto position = place(x, y, map, first, second);
     put(0x23, uint32_t(position.first), 4);
     put(0x27, uint32_t(position.second), 4);
-    size_t index_table = get(pal_, 808 + 8 * 64, 4) - 10;
+    size_t index_table = pal_cel_offset(pal_, 1);
     unsigned count = get(prg_, index_table);
     if (!numeric.appearance || numeric.appearance > count)
     {
@@ -738,7 +730,7 @@ auto Initialization::try_new_role(const Source& source, const Events::Unit& nume
     {
         return Result<Save::UnitRecord>::failure(make_error("Empty original initial class frame"));
     }
-    size_t frame_table = get(pal_, 808 + 8 * 65, 4) - 11;
+    size_t frame_table = pal_cel_offset(pal_, 2);
     raw[0xAC] = prg_.at(frame_table + 2 + (first_frame + frame - 1) * 7 + 6);
     return Result<Save::UnitRecord>::success(std::move(raw));
 }
@@ -1076,10 +1068,11 @@ auto Initialization::try_fresh(const std::filesystem::path& root, unsigned stage
     const bool custom_stage = stage >= 201;
     bool content_entry = false;
     std::optional<std::array<int32_t, 6>> script_statistics;
-    if (std::filesystem::exists(root / "content.json"))
+    auto manifest = read_content_manifest(root);
+    if (!manifest) { return Result<Save::State>::failure(manifest.error()); }
+    if (manifest.value())
     {
-        std::ifstream file(root / "content.json");
-        const auto content = FakeJson::parse(file);
+        const auto& content = *manifest.value();
         if (content.contains("script_statistics"))
         {
             const auto& values = content.at("script_statistics");

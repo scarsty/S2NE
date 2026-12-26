@@ -1,20 +1,8 @@
-﻿#include "unit_status.h"
+#include "unit_status.h"
 
 namespace s2ne
 {
-auto UnitStatus::pixel(std::vector<uint8_t>& image, int x, int y, unsigned c) const -> void
-{
-    if (x < 0 || x >= 640 || y < 0 || y >= 480)
-    {
-        return;
-    }
-    size_t p = (size_t(y) * 640 + size_t(x)) * 4;
-    for (unsigned k = 0; k < 3; ++k)
-    {
-        image.at(p + k) = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63);
-    }
-    image.at(p + 3) = 255;
-}
+auto UnitStatus::pixel(std::vector<uint8_t>& image, int x, int y, unsigned c) const -> void { put_palette_pixel(image, pal_, x, y, c); }
 
 auto UnitStatus::rectangle(std::vector<uint8_t>& image, int x, int y, int right, int bottom, unsigned c) const -> void
 {
@@ -91,7 +79,7 @@ auto UnitStatus::try_draw_imported_portrait(std::vector<uint8_t>& image, unsigne
             const unsigned alpha = source.pixels[from + 3];
             for (unsigned channel = 0; channel < 3; ++channel)
             {
-                image[to + channel] = uint8_t((unsigned(source.pixels[from + channel]) * alpha + unsigned(image[to + channel]) * (255 - alpha) + 127) / 255);
+                image[to + channel] = blend_channel(source.pixels[from + channel], image[to + channel], alpha);
             }
             image[to + 3] = uint8_t(alpha + unsigned(image[to + 3]) * (255 - alpha) / 255);
         }

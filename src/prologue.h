@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "battle.h"
 #include "battle_captions.h"
 #include "campaign.h"
@@ -33,8 +33,6 @@ namespace s2ne
 class Prologue
 {
     std::vector<uint8_t> dr_portraits_, dr_palette_;
-    bool imported_preview_{};
-    bool imported_png_portraits_{};
     SharedBytes cel_;
     std::vector<uint8_t> pal_, caption_items_;
     mutable std::optional<Palette> palette_effects_;
@@ -43,8 +41,6 @@ class Prologue
     mutable std::vector<uint8_t> battle_mini_;
     mutable unsigned battle_mini_map_{};
     mutable std::vector<std::array<unsigned, 4>> battle_mini_chains_;
-    std::optional<Skill32Visual> skill32_visual_;
-    std::string skill32_visual_error_;
     std::optional<SpellVisual> spell_visual_;
     std::vector<unsigned> skill78_targets_;
     size_t skill78_frame_count_{};
@@ -401,7 +397,6 @@ public:
     bool campaign_modal() const;
     bool campaign_dialogue() const;
     bool campaign_defeated() const;
-    bool s1_preview_finished() const;
     bool defeat_finished() const;
     bool campaign_reward_report() const;
     bool verify_campaign_victory(bool side_route);
@@ -462,8 +457,6 @@ public:
     Prologue(const std::filesystem::path& root, unsigned difficulty, InitializationTag);
     Result<bool> initialize(const std::filesystem::path& root);
     static Result<std::unique_ptr<Prologue>> create(const std::filesystem::path& root, unsigned difficulty);
-    static Result<std::unique_ptr<Prologue>> create_imported_preview(const std::filesystem::path& root, unsigned difficulty);
-    bool imported_preview() const;
     Result<bool> try_import_dialogue_resources(const std::filesystem::path& directory);
     explicit Prologue(const std::filesystem::path& root, unsigned difficulty);
     bool choosing() const;
@@ -541,11 +534,7 @@ public:
     Result<std::pair<std::vector<uint8_t>, std::vector<uint8_t>>> prepare_spirit_sight_background() const;
     Result<Map> prepare_army_reveal_world(bool caster_hostile, bool reject_bitmap_for_test = false);
     bool begin_spell_visual(unsigned caster, bool healing1 = false, bool sleep2 = false, std::optional<Battle::Point> center = std::nullopt, bool blessing3 = false, unsigned statusSkill = 0, std::optional<unsigned> performer = std::nullopt, std::optional<unsigned> partner = std::nullopt, std::vector<unsigned> targets = {}, std::string* call_error = nullptr);
-    bool skill32_visual_active() const;
-    const std::string& skill32_visual_error() const;
-    int skill32_visual_frame() const;
     int spell_visual_frame() const;
-    bool begin_skill32_visual(unsigned caster, unsigned target, bool curse33 = false, std::string* call_error = nullptr);
     bool showing_objectives() const;
     int diagnostic_phase() const;
     size_t diagnostic_event() const;

@@ -1,4 +1,4 @@
-﻿#include "map.h"
+#include "map.h"
 #include "battle_direction.h"
 
 namespace s2ne
@@ -49,7 +49,7 @@ auto Map::cell_object(size_t cell) const -> unsigned
     return std::find(cleared_object_cells_.begin(), cleared_object_cells_.end(), cell) != cleared_object_cells_.end() ? 0 : word(prg_, cell + 3);
 }
 
-auto Map::group(unsigned id) const -> size_t { return dword(pal_, 808 + 8 * (64 + id - 1)) - 10 - (id - 1); }
+auto Map::group(unsigned id) const -> size_t { return pal_cel_offset(pal_, id); }
 
 auto Map::try_item(unsigned archive, unsigned index) const -> Result<size_t>
 {
@@ -466,7 +466,7 @@ auto Map::try_mask_selection_units(std::vector<uint8_t>& pixels, int x, int y, c
     bool enemy_context = false;
     for (const auto& unit : units)
     {
-        enemy_context = enemy_context || unit.behavior == 2 || unit.behavior == 3 || unit.behavior == 8;
+        enemy_context = enemy_context || Events::Unit::is_enemy_partition_behavior(unit.behavior);
         if (!unit.present(turn) || (unit.status_flags & 0x20) || !(unit.status_flags & 0x80) || unit.action_state == 3 || unit.action_state == 5 || (layer == 1 && unit.action_state == 1)) { continue; }
         const bool same = unit.x == x && unit.y == y;
         // 431347: rear uses mode3/include-current; front uses mode1,
@@ -556,7 +556,7 @@ auto Map::draw_terrain_validated(const Menu& font, std::vector<uint8_t>& image, 
     {
         if (!ink || dx < 0 || dx >= 640 || dy < 0 || dy >= 480) { return; }
         size_t p = (size_t(dy) * 640 + dx) * 4;
-        for (unsigned c = 0; c < 3; ++c) { image.at(p + c) = uint8_t(unsigned(pal_.at(ink * 3 + c)) * 255 / 63); }
+        for (unsigned c = 0; c < 3; ++c) { image.at(p + c) = vga_to_u8(pal_.at(ink * 3 + c)); }
         image.at(p + 3) = 255;
     };
     const auto& ground_image = raw(item(3, ground - 1));
@@ -894,11 +894,7 @@ auto Map::create(const std::filesystem::path& root, Disc disc) -> Result<Map>
     result.root_ = root;
     result.effect_resource_root_ = root;
     result.disc_ = disc;
-    if (std::ifstream manifest(root / "content.json"); manifest)
-    {
-        const auto content = FakeJson::parse(manifest, nullptr, false);
-        result.s1_rules_ = content.is_object() && content.contains("name") && content["name"] == "S1";
-    }
+    result.s1_rules_ = is_s1_content(root);
     auto items = read_shared_resource(root / "ITEMSP.BIN");
     if (!items) { return Result<Map>::failure(items.error()); }
     ResourceReader item_reader(items.value());
@@ -1681,7 +1677,7 @@ auto Map::try_draw_status_figure(std::vector<uint8_t>& image, const Events::Unit
             const int dx = left + int(x), dy = top + int(y);
             if (!color || dx < 0 || dx >= 640 || dy < 0 || dy >= 480) { continue; }
             const size_t dest = (size_t(dy) * 640 + dx) * 4;
-            for (unsigned k = 0; k < 3; ++k) { image[dest + k] = uint8_t(unsigned(pal_[color * 3 + k]) * 255 / 63); }
+            for (unsigned k = 0; k < 3; ++k) { image[dest + k] = vga_to_u8(pal_[color * 3 + k]); }
             image[dest + 3] = 255;
         }
     }
@@ -1813,7 +1809,7 @@ auto Map::begin_disappearance(const std::vector<Events::Unit>& roster, unsigned 
         return false;
     }
     auto role = target < roster.size() ? roster.begin() + target : roster.end();
-    if (role == roster.end() || !role->present(turn) || !(role->status_flags & 0x80) || (role->status_flags & 0x20)
+    if (role == roster.end() || !role->present(turn) || !role->active()
         || (role->appearance && role->appearance > word(prg_, group(1)))
         || (!role->appearance && !unit_bitmaps_.contains(target)))
     {
@@ -2259,7 +2255,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
             const int displacement = int(int8_t(prg_.at(bitmap.frame + 6)));
             for (const auto& other : units)
             {
-                if (!other.present(turn) || !(other.status_flags & 0x80) || (other.status_flags & 0x20) || other.action_state == 1 || other.action_state == 3 || other.action_state == 5) { continue; }
+                if (!other.present(turn) || !other.active() || other.action_state == 1 || other.action_state == 3 || other.action_state == 5) { continue; }
                 const auto found = unit_bitmaps_.find(unsigned(&other - units.data()));
                 if (found == unit_bitmaps_.end()) { continue; }
                 const auto& occluder = found->second;
@@ -2316,7 +2312,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
             // 4465B4(mode1) and 4462B6 erase both armies' nearer raw AD masks.
             for (const auto& other : units)
             {
-                if (!other.present(turn) || !(other.status_flags & 0x80) || (other.status_flags & 0x20) || other.action_state == 1 || other.action_state == 3 || other.action_state == 5) { continue; }
+                if (!other.present(turn) || !other.active() || other.action_state == 1 || other.action_state == 3 || other.action_state == 5) { continue; }
                 const auto found = unit_bitmaps_.find(unsigned(&other - units.data()));
                 if (found == unit_bitmaps_.end()) { continue; }
                 const auto& occluder = found->second;
@@ -2368,7 +2364,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
                     size_t dst = size_t(top + y) * 640 + left + x;
                     movement_indices[dst] = uint8_t(c);
                     if (indexed) { indexed->at(dst) = uint8_t(c); }
-                    for (unsigned k = 0; k < 3; ++k) { image[dst * 4 + k] = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63); }
+                    for (unsigned k = 0; k < 3; ++k) { image[dst * 4 + k] = vga_to_u8(pal_.at(c * 3 + k)); }
                 }
             }
             if (pose.unit.movement_visual_class >= 4)
@@ -2395,7 +2391,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
                         size_t dst = size_t(dy) * 640 + dx;
                         movement_indices[dst] = uint8_t(c);
                         if (indexed) { indexed->at(dst) = uint8_t(c); }
-                        for (unsigned k = 0; k < 3; ++k) { image[dst * 4 + k] = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63); }
+                        for (unsigned k = 0; k < 3; ++k) { image[dst * 4 + k] = vga_to_u8(pal_.at(c * 3 + k)); }
                     }
                 }
             }
@@ -2481,7 +2477,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
                 if (external_drawn) { continue; }
                 for (unsigned k = 0; k < 3; ++k)
                 {
-                    image.at(dst + k) = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63);
+                    image.at(dst + k) = vga_to_u8(pal_.at(c * 3 + k));
                 }
             }
         }
@@ -2670,7 +2666,7 @@ auto Map::try_draw_world(std::vector<uint8_t>& image, const std::vector<Events::
                 if (dx < 0 || dx >= 640 || dy < 0 || dy >= 480) { continue; }
                 const auto ink = bitmap.b1.at(size_t(y) * bitmap.w + x);
                 const size_t p = (size_t(dy) * 640 + dx) * 4;
-                for (unsigned c = 0; c < 3; ++c) { image[p + c] = uint8_t(unsigned(pal_.at(ink * 3 + c)) * 255 / 63); }
+                for (unsigned c = 0; c < 3; ++c) { image[p + c] = vga_to_u8(pal_.at(ink * 3 + c)); }
             }
         }
     }
@@ -2732,123 +2728,7 @@ auto Map::present_invisibility_viewport(std::optional<unsigned> side) const -> s
     const auto& viewport = presentations.at(invisibility_presentation_cursor_);
     for (size_t p = 0; p < viewport.size(); ++p)
     {
-        for (unsigned c = 0; c < 3; ++c) { image[p * 4 + c] = uint8_t(unsigned(pal_.at(viewport[p] * 3 + c)) * 255 / 63); }
-    }
-    return image;
-}
-
-auto Map::skill32_background(const std::vector<Events::Unit>& units, unsigned turn, unsigned caster, unsigned target, unsigned tint_source, unsigned tint_amount) const -> Result<std::vector<uint8_t>>
-{
-    auto image = draw();
-    std::vector<uint8_t> indexed(640 * 480);
-    for (unsigned y = 0; y < 480; ++y)
-    {
-        for (unsigned x = 0; x < 640; ++x)
-        {
-            indexed[size_t(y) * 640 + x] = viewport_pixel(pixels_, int(x), int(y));
-        }
-    }
-    auto drawn = try_draw_units(image, units, turn, 0, std::nullopt, std::nullopt, 0, std::nullopt, &indexed);
-    if (!drawn) { return Result<std::vector<uint8_t>>::failure(drawn.error()); }
-    const auto& palette = *palette_;
-    for (auto& color : indexed)
-    {
-        if (color)
-        {
-            color = uint8_t(palette.blend_index(color, tint_source, tint_amount));
-        }
-    }
-    for (size_t p = 0; p < indexed.size(); ++p)
-    {
-        for (unsigned k = 0; k < 3; ++k)
-        {
-            image[p * 4 + k] = uint8_t(unsigned(pal_.at(indexed[p] * 3 + k)) * 255 / 63);
-        }
-    }
-    if (tint_amount == 0) { skill88_indexed_ = indexed; }
-    // 46B5DE restores the caster and the selected enemy after the indexed tint.
-    auto restored = try_draw_units(image, units, turn, 0, std::nullopt, std::nullopt, 0, caster);
-    if (!restored) { return Result<std::vector<uint8_t>>::failure(restored.error()); }
-    restored = try_draw_units(image, units, turn, 0, std::nullopt, std::nullopt, 0, target);
-    if (!restored) { return Result<std::vector<uint8_t>>::failure(restored.error()); }
-    return Result<std::vector<uint8_t>>::success(std::move(image));
-}
-
-auto Map::skill32_frame(const std::vector<uint8_t>& background, const Skill32Visual::Frame& frame, const std::vector<Events::Unit>& units, unsigned turn, unsigned target, const Skill32Visual* visual) const -> std::vector<uint8_t>
-{
-    const auto& destination = units.at(target);
-    int x = destination.x, y = destination.y;
-    size_t cells = item(6, map_id - 1) + 28;
-    int elevation = prg_.at(cells + (size_t(y) * width + x) * 5);
-    auto pixels = frame.pixels;
-    mask_unit_ground(pixels, frame.width, frame.height, x, y, elevation);
-    int left = x * 64 + (y & 1) * 32 + 32 - int(frame.width / 2), top = y * 16 + 32 - int(frame.height);
-    // 46B9A9 mode2 -> 4468DF(arg0=1,arg4=0): clear nearer unit AD silhouettes.
-    for (unsigned i = 0; i < units.size(); ++i)
-    {
-        const auto& u = units[i];
-        if (!u.present(turn) || (u.status_flags & 0x20) || !(u.status_flags & 0x80) || u.action_state == 1 || u.action_state == 3 || u.action_state == 5 || (u.x == x && u.y == y) || u.x < x - 2 || u.x > x + 2 || u.y <= y || u.y > y + 24)
-        {
-            continue;
-        }
-        auto found = unit_bitmaps_.find(i);
-        if (found == unit_bitmaps_.end())
-        {
-            continue;
-        }
-        int rise = prg_.at(cells + (size_t(u.y) * width + u.x) * 5);
-        if (!rise)
-        {
-            continue;
-        }
-        const auto& b = found->second;
-        int dx = u.x * 64 + (u.y & 1) * 32 + 32 - int(b.w / 2) - left, dy = u.y * 16 + 32 - int(b.h) - top - (rise - elevation) * 16;
-        for (unsigned yy = 0; yy < b.h; ++yy)
-        {
-            for (unsigned xx = 0; xx < b.w; ++xx)
-            {
-                int tx = dx + int(xx), ty = dy + int(yy);
-                if (tx >= 0 && ty >= 0 && tx < int(frame.width) && ty < int(frame.height) && b.ad.at(size_t(yy) * b.w + xx))
-                {
-                    pixels.at(size_t(ty) * frame.width + tx) = 0;
-                }
-            }
-        }
-    }
-    auto image = background;
-    const auto& palette = *palette_;
-    top -= camera_y + std::max(0, elevation - 1) * 16;
-    left -= camera_x;
-    if (texture_resources.active())
-    {
-        auto drawn = texture_resources.draw_masked(image, "spells/" + std::to_string(frame.texture_visual), frame.texture_frame, left, top, frame.width, frame.height, pixels);
-        if (drawn) { return image; }
-    }
-    std::vector<int16_t> blended;
-    if (visual) { blended.assign(256 * 256, -1); }
-    for (unsigned yy = 0; yy < frame.height; ++yy)
-    {
-        for (unsigned xx = 0; xx < frame.width; ++xx)
-        {
-            auto c = pixels.at(size_t(yy) * frame.width + xx);
-            int dx = left + int(xx), dy = top + int(yy);
-            if (!c || dx < 0 || dy < 0 || dx >= 640 || dy >= 480)
-            {
-                continue;
-            }
-            if (visual && visual->amount(c) >= 0)
-            {
-                size_t p = (size_t(dy) * 640 + dx) * 4;
-                unsigned destinationColor = skill88_indexed_.at(p / 4);
-                auto& cached = blended[destinationColor * 256 + c];
-                if (cached < 0) { cached = palette.blend_index(destinationColor, c, visual->amount(c)); }
-                c = uint8_t(cached);
-            }
-            for (unsigned k = 0; k < 3; ++k)
-            {
-                image.at((size_t(dy) * 640 + dx) * 4 + k) = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63);
-            }
-        }
+        for (unsigned c = 0; c < 3; ++c) { image[p * 4 + c] = vga_to_u8(pal_.at(viewport[p] * 3 + c)); }
     }
     return image;
 }
@@ -2875,7 +2755,7 @@ auto Map::skill88_background(const std::vector<Events::Unit>& units, unsigned tu
         indexed[p] = uint8_t(c);
         for (unsigned k = 0; k < 3; ++k)
         {
-            image[p * 4 + k] = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63);
+            image[p * 4 + k] = vga_to_u8(pal_.at(c * 3 + k));
         }
     }
     auto restored = try_draw_units(image, units, turn, 0, std::nullopt, std::nullopt, 0, caster, &indexed);
@@ -2902,7 +2782,7 @@ auto Map::skill88_frame(const std::vector<uint8_t>& background, const SpellVisua
         for (unsigned i = 0; i < occluders->size(); ++i)
         {
             const auto& unit = occluders->at(i);
-            if (!unit.present(turn) || !(unit.status_flags & 0x80) || (unit.status_flags & 0x20) || unit.action_state == 1 || unit.action_state == 3 || unit.action_state == 5 || std::abs(unit.x - actor.x) > 2 || unit.y <= actor.y || unit.y > actor.y + 24) { continue; }
+            if (!unit.present(turn) || !unit.active() || unit.action_state == 1 || unit.action_state == 3 || unit.action_state == 5 || std::abs(unit.x - actor.x) > 2 || unit.y <= actor.y || unit.y > actor.y + 24) { continue; }
             const auto found = unit_bitmaps_.find(i);
             if (found == unit_bitmaps_.end()) { continue; }
             const auto& bitmap = found->second;
@@ -2949,7 +2829,7 @@ auto Map::skill88_frame(const std::vector<uint8_t>& background, const SpellVisua
             }
             for (unsigned k = 0; k < 3; ++k)
             {
-                image[p + k] = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63);
+                image[p + k] = vga_to_u8(pal_.at(c * 3 + k));
             }
         }
     }
@@ -3071,7 +2951,7 @@ auto Map::draw() const -> std::vector<uint8_t>
     {
         for (size_t p = 0; p < image.size(); p += 4)
         {
-            for (unsigned k = 0; k < 3; ++k) { image[p + k] = uint8_t(unsigned(pal_.at(k)) * 255 / 63); }
+            for (unsigned k = 0; k < 3; ++k) { image[p + k] = vga_to_u8(pal_.at(k)); }
             image[p + 3] = 255;
         }
         auto started = texture_resources.begin_canvas(image);
@@ -3108,7 +2988,7 @@ auto Map::draw() const -> std::vector<uint8_t>
     std::array<std::array<uint8_t, 4>, 256> colors{};
     for (unsigned c = 0; c < colors.size(); ++c)
     {
-        for (unsigned k = 0; k < 3; ++k) { colors[c][k] = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63); }
+        for (unsigned k = 0; k < 3; ++k) { colors[c][k] = vga_to_u8(pal_.at(c * 3 + k)); }
         colors[c][3] = 255;
     }
     for (int y = 0; y < 480; ++y)
@@ -3134,7 +3014,7 @@ auto Map::sight_background(const std::vector<Events::Unit>& units, unsigned turn
     std::vector<uint8_t> image(640 * 480 * 4, 255);
     for (size_t p = 0; p < indices.size(); ++p)
     {
-        for (unsigned c = 0; c < 3; ++c) { image[p * 4 + c] = uint8_t(unsigned(pal_.at(indices[p] * 3 + c)) * 255 / 63); }
+        for (unsigned c = 0; c < 3; ++c) { image[p * 4 + c] = vga_to_u8(pal_.at(indices[p] * 3 + c)); }
     }
     return Result<std::pair<std::vector<uint8_t>, std::vector<uint8_t>>>::success({ std::move(image), std::move(indices) });
 }

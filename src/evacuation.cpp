@@ -34,8 +34,8 @@ auto Evacuation::try_select(const Events& e) -> Result<std::optional<unsigned>>
     for (unsigned i = 0; i < e.units.size(); ++i)
     {
         const auto& u = e.units[i];
-        enemy = enemy || u.behavior == 2 || u.behavior == 3 || u.behavior == 8;
-        if (!enemy || !u.appearance || !(u.status_flags & 0x80) || (u.status_flags & 0x20))
+        enemy = enemy || Events::Unit::is_enemy_partition_behavior(u.behavior);
+        if (!enemy || !u.appearance || !u.active())
         {
             continue;
         }
@@ -52,7 +52,7 @@ auto Evacuation::try_select(const Events& e) -> Result<std::optional<unsigned>>
                 {
                     break;
                 }
-                if (ally.behavior == 2 || ally.behavior == 3 || ally.behavior == 8)
+                if (Events::Unit::is_enemy_partition_behavior(ally.behavior))
                 {
                     break;
                 }

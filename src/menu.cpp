@@ -1,18 +1,13 @@
-#include "menu.h"
+﻿#include "menu.h"
 #include "text_encoding.h"
 
 namespace s2ne
 {
-auto Menu::word(size_t p) const -> unsigned { return bin.at(p) | (unsigned(bin.at(p + 1)) << 8); }
+auto Menu::word(size_t p) const -> unsigned { return s2ne::word(bin, p); }
 
-auto Menu::dword(size_t p) const -> unsigned { return word(p) | (word(p + 2) << 16); }
+auto Menu::dword(size_t p) const -> unsigned { return s2ne::dword(bin, p); }
 
-auto Menu::entry(unsigned id) const -> size_t
-{
-    size_t p = 808 + 5 * 8 + (id - 1) * 8;
-    unsigned value = pal.at(p) | (unsigned(pal.at(p + 1)) << 8) | (unsigned(pal.at(p + 2)) << 16) | (unsigned(pal.at(p + 3)) << 24);
-    return value - 11 - (id - 1);
-}
+auto Menu::entry(unsigned id) const -> size_t { return pal_bin_offset(pal, id); }
 
 auto Menu::create(const std::filesystem::path& root) -> Result<Menu>
 {
@@ -31,29 +26,16 @@ auto Menu::create(const std::filesystem::path& root) -> Result<Menu>
     result.pal = std::move(pal).value();
     auto title = DiscResources(root).try_dat_entry(Disc::one, 19);
     if (!title) { return Result<Menu>::failure(title.error()); }
-    const auto& pcx = title.value();
-    if (pcx.size() < 769 || pcx[pcx.size() - 769] != 12)
-    {
-        return Result<Menu>::failure(make_error("Missing title PCX palette"));
-    }
+    auto title_pal = pcx_palette(title.value(), "title");
+    if (!title_pal) { return Result<Menu>::failure(title_pal.error()); }
     for (size_t i = 0; i < result.title_palette_.size(); ++i)
     {
-        result.title_palette_[i] = opening_palette_channel(uint8_t(pcx[pcx.size() - 768 + i] >> 2));
+        result.title_palette_[i] = opening_palette_channel(uint8_t(title_pal.value()[i] >> 2));
     }
     ResourceReader p(result.pal), b(result.bin);
-    auto entry = [&](unsigned id) -> size_t
-    {
-        unsigned raw = p.number(848 + (id - 1) * 8, 4), base = 11 + id - 1;
-        if (raw < base)
-        {
-            p.reject("Invalid menu resource address");
-            return 0;
-        }
-        return raw - base;
-    };
-    result.strings = entry(5);
-    result.index = entry(11);
-    result.glyphs = entry(13);
+    result.strings = p.pal_bin_offset(5, "Invalid menu resource address");
+    result.index = p.pal_bin_offset(11, "Invalid menu resource address");
+    result.glyphs = p.pal_bin_offset(13, "Invalid menu resource address");
     if (!p)
     {
         return Result<Menu>::failure(p.error());
@@ -213,7 +195,7 @@ auto Menu::try_draw_small_validated(std::vector<uint8_t>& image, const std::vect
         if (!utf8.empty())
         {
             const auto translated = SimpleCC::enabled() ? SimpleCC::shared().convert(utf8) : utf8;
-            const SDL_Color foreground{ uint8_t(std::min(255u, unsigned(pal.at(color * 3)) * 255 / 63)), uint8_t(std::min(255u, unsigned(pal.at(color * 3 + 1)) * 255 / 63)), uint8_t(std::min(255u, unsigned(pal.at(color * 3 + 2)) * 255 / 63)), 255 };
+            const SDL_Color foreground{ vga_to_u8(pal.at(color * 3)), vga_to_u8(pal.at(color * 3 + 1)), vga_to_u8(pal.at(color * 3 + 2)), 255 };
             auto rendered = texture_resources.draw_small_text(image, translated, x + (original_padding ? 1 : 0), y + (original_padding ? 1 : 0), foreground);
             return rendered;
         }
@@ -305,7 +287,7 @@ auto Menu::try_draw_small_validated(std::vector<uint8_t>& image, const std::vect
                 if (indexed) { indexed->at(dst / 4) = uint8_t(color); }
                 for (unsigned c = 0; c < 3; ++c)
                 {
-                    image.at(dst + c) = uint8_t(std::min(255u, unsigned(pal.at(color * 3 + c)) * 255 / 63));
+                    image.at(dst + c) = vga_to_u8(pal.at(color * 3 + c));
                 }
                 image.at(dst + 3) = 255;
             }
@@ -371,7 +353,7 @@ auto Menu::try_draw_big5_validated(std::vector<uint8_t>& image, const std::vecto
         if (!utf8.empty())
         {
             const auto translated = SimpleCC::enabled() ? SimpleCC::shared().convert(utf8) : utf8;
-            const SDL_Color foreground{ uint8_t(std::min(255u, unsigned(pal.at(color * 3)) * 255 / 63)), uint8_t(std::min(255u, unsigned(pal.at(color * 3 + 1)) * 255 / 63)), uint8_t(std::min(255u, unsigned(pal.at(color * 3 + 2)) * 255 / 63)), 255 };
+            const SDL_Color foreground{ vga_to_u8(pal.at(color * 3)), vga_to_u8(pal.at(color * 3 + 1)), vga_to_u8(pal.at(color * 3 + 2)), 255 };
             auto rendered = texture_resources.draw_large_text(image, translated, x, y, foreground);
             return rendered;
         }
@@ -405,7 +387,7 @@ auto Menu::try_draw_big5_validated(std::vector<uint8_t>& image, const std::vecto
                     if (indexed) { indexed->at(dst / 4) = uint8_t(color); }
                     for (unsigned c = 0; c < 3; ++c)
                     {
-                        image.at(dst + c) = uint8_t(unsigned(pal.at(color * 3 + c)) * 255 / 63);
+                        image.at(dst + c) = vga_to_u8(pal.at(color * 3 + c));
                     }
                     image.at(dst + 3) = 255;
                 }
@@ -486,7 +468,7 @@ auto Menu::try_draw_big5_validated(std::vector<uint8_t>& image, const std::vecto
                 if (indexed) { indexed->at(dst / 4) = uint8_t(color); }
                 for (unsigned c = 0; c < 3; ++c)
                 {
-                    image.at(dst + c) = uint8_t(std::min(255u, unsigned(pal.at(color * 3 + c)) * 255 / 63));
+                    image.at(dst + c) = vga_to_u8(pal.at(color * 3 + c));
                 }
                 image.at(dst + 3) = 255;
             }
@@ -525,11 +507,11 @@ auto Menu::try_draw_original_large(std::vector<uint8_t>& image, const std::vecto
         if (!utf8.empty())
         {
             const auto translated = SimpleCC::enabled() ? SimpleCC::shared().convert(utf8) : utf8;
-            const SDL_Color foreground{ uint8_t(std::min(255u, unsigned(pal.at(color * 3)) * 255 / 63)), uint8_t(std::min(255u, unsigned(pal.at(color * 3 + 1)) * 255 / 63)), uint8_t(std::min(255u, unsigned(pal.at(color * 3 + 2)) * 255 / 63)), 255 };
+            const SDL_Color foreground{ vga_to_u8(pal.at(color * 3)), vga_to_u8(pal.at(color * 3 + 1)), vga_to_u8(pal.at(color * 3 + 2)), 255 };
             if (shadow)
             {
                 if (*shadow > 255) { return s2ne::Result<bool>::failure(make_error("Invalid text shadow color")); }
-                const SDL_Color shadow_color{ uint8_t(std::min(255u, unsigned(pal.at(*shadow * 3)) * 255 / 63)), uint8_t(std::min(255u, unsigned(pal.at(*shadow * 3 + 1)) * 255 / 63)), uint8_t(std::min(255u, unsigned(pal.at(*shadow * 3 + 2)) * 255 / 63)), 255 };
+                const SDL_Color shadow_color{ vga_to_u8(pal.at(*shadow * 3)), vga_to_u8(pal.at(*shadow * 3 + 1)), vga_to_u8(pal.at(*shadow * 3 + 2)), 255 };
                 return texture_resources.draw_text_batch(image, [&](std::vector<uint8_t>& output)
                     {
                         auto rendered_shadow = texture_resources.draw_large_text(output, translated, x + 1, y + 1, shadow_color);

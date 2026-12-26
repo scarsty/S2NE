@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "action_audio.h"
 #include "ai.h"
 #include "combat.h"
@@ -89,7 +89,7 @@ private:
     bool teleport_pending_{};
     bool teleport_movement_{};
     std::vector<uint8_t> movement_;
-    bool s1_terrain_{};
+    bool s1_rules_{};
     std::vector<Point> sealed_cells_;
     std::vector<std::pair<Point, unsigned>> script_marker_cells_;
     std::vector<unsigned> script_markers_;
@@ -288,7 +288,6 @@ private:
 public:
     Battle(unsigned w, unsigned h, std::vector<Cell> cells);
     static Result<Battle> try_load(const std::filesystem::path& root, unsigned map, Disc disc = Disc::one);
-    static Result<Battle> try_load_imported(const std::filesystem::path& root, const std::filesystem::path& directory, const Events& events);
     Result<bool> try_import_terrain(const std::filesystem::path& directory);
     static Battle load(const std::filesystem::path& root, unsigned map, Disc disc = Disc::one);
     Result<bool> try_import_map(const std::filesystem::path& path, unsigned map);
@@ -321,7 +320,7 @@ public:
         std::array<uint8_t, 3> bytes{ 1, 0, 0 };
     };
     TerrainEffect terrain_effect(const Events& resources, const Events::Unit& unit, Point p) const;
-    TerrainEffect s1_terrain_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const;
+    TerrainEffect s1_rules_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const;
     bool target_visible(const Events::Unit& target, std::span<const Events::Unit> opposing, unsigned opposing_mode) const;
     std::vector<Point> action_cells(Point origin, Events::ActionRange range) const;
     // 408455 compares the attacker's row parity, not the defender's.

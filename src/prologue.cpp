@@ -1699,9 +1699,8 @@ auto Prologue::prepare_briefing() -> void
     const auto background_path = root_ / "texture" / "briefing" / (std::to_string(events.stage) + ".png");
     if (std::filesystem::exists(background_path))
     {
-        auto loaded = TextureResources::load_file(background_path);
+        auto loaded = TextureResources::load_file_scaled(background_path, 640, 480);
         if (!loaded) { fatal(loaded.error()); }
-        if (loaded.value().width != 640 || loaded.value().height != 480) { fatal("Invalid briefing background dimensions"); }
         briefing_background_ = std::move(loaded).value().pixels;
     }
     briefing_page_.clear();
@@ -1883,7 +1882,7 @@ auto Prologue::apply_scripted_control(size_t event) -> bool
 
 auto Prologue::dispatch_original_flag_operations() -> bool
 {
-    if (events.s1_rules && events.stage == 1 && phase_ == Phase::campaign_rewards)
+    if (events.s1_rules && phase_ == Phase::campaign_rewards)
     {
         for (size_t i = 0; i < events.event_count(); ++i)
         {
@@ -2011,7 +2010,7 @@ auto Prologue::dispatch_original_flag_operations() -> bool
             {
                 for (auto& unit : events.units)
                 {
-                    if (unit.hostile() != hostile || !(unit.status_flags & 0x80) || (unit.status_flags & 0x20)) { continue; }
+                    if (unit.hostile() != hostile || !unit.active()) { continue; }
                     if (!source && int(unit.id) == events.event_word(i, 7)) { source = &unit; }
                     if (!hostile && int(unit.id) == events.event_word(i, 9)) { receiver = true; }
                 }
@@ -2869,11 +2868,6 @@ auto Prologue::campaign_dialogue() const -> bool { return phase_ == Phase::campa
 
 auto Prologue::campaign_defeated() const -> bool { return phase_ == Phase::campaign_defeat; }
 
-auto Prologue::s1_preview_finished() const -> bool
-{
-    return phase_ == Phase::campaign_rewards && campaign_settled_ && events.s1_preview_last_stage == events.stage;
-}
-
 auto Prologue::defeat_finished() const -> bool { return campaign_defeated() && !defeat_frames_.empty() && defeat_frame_ >= defeat_frames_.size(); }
 
 auto Prologue::campaign_reward_report() const -> bool { return phase_ == Phase::campaign_rewards; }
@@ -3337,38 +3331,6 @@ Prologue::Prologue(const std::filesystem::path& root, unsigned difficulty) : Pro
     {
         fatal(initialized.error());
     }
-}
-
-auto Prologue::imported_preview() const -> bool { return imported_preview_; }
-
-auto Prologue::create_imported_preview(const std::filesystem::path& root, unsigned difficulty) -> Result<std::unique_ptr<Prologue>>
-{
-    auto host = create(root, difficulty);
-    if (!host) { return host; }
-    const auto directory = legacy_dr_preview_root(root);
-    auto roster = Events::create(root, difficulty);
-    if (!roster) { return Result<std::unique_ptr<Prologue>>::failure(roster.error()); }
-    auto stage = roster.value().try_import_stage(directory, 401);
-    if (!stage) { return Result<std::unique_ptr<Prologue>>::failure(stage.error()); }
-    auto map = Map::try_import_resources(directory, root);
-    if (!map) { return Result<std::unique_ptr<Prologue>>::failure(map.error()); }
-    auto loaded = map.value().try_load(roster.value().map_id);
-    if (!loaded) { return Result<std::unique_ptr<Prologue>>::failure(loaded.error()); }
-    auto battle = Battle::try_load_imported(root, directory, roster.value());
-    if (!battle) { return Result<std::unique_ptr<Prologue>>::failure(battle.error()); }
-    auto& result = *host.value();
-    auto portraits = result.unit_status_.try_import_png_portraits(directory / "portraits");
-    if (!portraits) { return Result<std::unique_ptr<Prologue>>::failure(portraits.error()); }
-    result.imported_png_portraits_ = true;
-    result.events = std::move(roster).value();
-    result.map_ = std::move(map).value();
-    result.map_.set_viewport_extension(ui_offset_x(), ui_offset_y());
-    result.map_.center(result.events.units.front().x, result.events.units.front().y);
-    result.battle_.emplace(std::move(battle).value());
-    result.imported_preview_ = true;
-    result.phase_ = Phase::battle;
-    result.finished = true;
-    return host;
 }
 
 auto Prologue::try_import_dialogue_resources(const std::filesystem::path& directory) -> Result<bool>
@@ -3879,7 +3841,7 @@ auto Prologue::begin_death_presentation(Events& source, size_t event, bool dryRu
         if (limit < -128 || limit > 127) { return Result<bool>::failure(make_error("Script refresh carry limit outside signed byte range")); }
         if (dryRun) { return Result<bool>::success(true); }
         if (synchronous_death_active() && !death_battle_baseline_) { death_battle_baseline_ = *battle_; }
-        const uint8_t status = role->action_status_runtime ? (*role->action_status_runtime)[0x3E] : role->status3e;
+        const uint8_t status = role->effective_status(0x3E);
         battle_->mutate_random([&](RandomStream& random, uint32_t now)
             {
                 const unsigned percentage = (status & 1) ? 0 : random.bounded(11, [now]
@@ -4789,10 +4751,6 @@ auto Prologue::frame_presented() -> void
     {
         banner_presentation_.presented();
     }
-    if (skill32_visual_)
-    {
-        skill32_visual_->presented();
-    }
     if (spell_visual_)
     {
         spell_visual_->presented();
@@ -4834,7 +4792,7 @@ auto Prologue::begin_item_presentation(size_t actor, size_t target, bool tint, s
     return Result<bool>::success(true);
 }
 
-auto Prologue::skill_visual_active() const -> bool { return item_presentation_ || skill32_visual_ || spell_visual_; }
+auto Prologue::skill_visual_active() const -> bool { return item_presentation_ || spell_visual_; }
 
 auto Prologue::prepare_skill_camera(int x, int y) -> bool
 {
@@ -4878,7 +4836,7 @@ auto Prologue::prepare_army_reveal_world(bool caster_hostile, bool reject_bitmap
     {
         auto target = std::find_if(roster.begin(), roster.end(), [&](const auto& unit)
             {
-                return unit.hostile() != caster_hostile && (unit.status_flags & 0x80) && !(unit.status_flags & 0x20);
+                return unit.hostile() != caster_hostile && unit.active();
             });
         if (target == roster.end()) { return Result<Map>::failure(make_error("4466FC controlled failure target unavailable")); }
         target->animation_action = 8;
@@ -4998,20 +4956,11 @@ auto Prologue::begin_spell_visual(unsigned caster, bool healing1, bool sleep2, s
                 if (damage->dispatch == 10 && areaMode != 5)
                 {
                     cells.clear();
-                    const int side = 2 * int(areaMode) - 1;
-                    int startX = origin.x, startY = origin.y - side + 1;
-                    for (int row = 0; row < side; ++row)
-                    {
-                        int x = startX, y = startY;
-                        for (int col = 0; col < side; ++col)
+                    s2ne::for_each_diamond_cell(origin.x, origin.y, int(areaMode), [&](int x, int y)
                         {
                             if (battle_->skill_area_cell({ x, y })) { cells.emplace_back(x, y); }
-                            if (y & 1) { ++x; }
-                            ++y;
-                        }
-                        if (!(startY & 1)) { --startX; }
-                        ++startY;
-                    }
+                            return false;
+                        });
                 }
                 if (cells.empty()) { return reject("Damage visual radial cells empty: skill=" + std::to_string(statusSkill)); }
                 // 46CE36 skips the center only for area5; 46C860 always skips it.
@@ -5155,56 +5104,7 @@ auto Prologue::begin_spell_visual(unsigned caster, bool healing1, bool sleep2, s
     }
 }
 
-auto Prologue::skill32_visual_active() const -> bool { return skill32_visual_.has_value(); }
-
-auto Prologue::skill32_visual_error() const -> const std::string& { return skill32_visual_error_; }
-
-auto Prologue::skill32_visual_frame() const -> int { return skill32_visual_ ? int(skill32_visual_->frame()) : -1; }
-
 auto Prologue::spell_visual_frame() const -> int { return spell_visual_ ? int(spell_visual_->frame()) : -1; }
-
-auto Prologue::begin_skill32_visual(unsigned caster, unsigned target, bool curse33, std::string* call_error) -> bool
-{
-    std::string error;
-    if (skill32_visual_ || caster >= events.units.size() || target >= events.units.size())
-    {
-        error = skill32_visual_ ? "visual already active" : "caster or target index out of range";
-        skill32_visual_error_ = error;
-        if (call_error) { *call_error = error; }
-        return false;
-    }
-    const std::string context = "visual_family=32 caster_index=" + std::to_string(caster) + " caster_id=" + std::to_string(events.units.at(caster).id)
-        + " target_index=" + std::to_string(target) + " target_id=" + std::to_string(events.units.at(target).id);
-    auto prepared = curse33 ? Skill32Visual::create_curse33(root_) : Skill32Visual::create(root_);
-    if (!prepared)
-    {
-        error = context + " stage=resource " + prepared.error().message;
-        skill32_visual_error_ = error;
-        if (call_error) { *call_error = error; }
-        report_error(prepared.error());
-        return false;
-    }
-    {
-        auto visual = std::move(prepared).value();
-        auto background = prepare_visual_background([&](Map& map)
-            {
-                return curse33 ? map.skill32_background(events.units, battle_->turn(), caster, target, 0, 0) : map.skill32_background(events.units, battle_->turn(), caster, target);
-            });
-        if (!background)
-        {
-            error = context + " stage=background " + background.error().message;
-            skill32_visual_error_ = error;
-            if (call_error) { *call_error = error; }
-            report_error(background.error());
-            return false;
-        }
-        skill32_background_ = std::move(background).value();
-        skill32_target_ = target;
-        skill32_visual_ = std::move(visual);
-        play_skill_effect(curse33 ? 33u : 32u);
-        return true;
-    }
-}
 
 auto Prologue::showing_objectives() const -> bool { return phase_ == Phase::objectives; }
 
@@ -5280,11 +5180,6 @@ auto Prologue::tick(unsigned milliseconds) -> void
 
 auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
 {
-    if (imported_preview_)
-    {
-        animation_elapsed_ += milliseconds;
-        return Result<bool>::success(true);
-    }
     if (travel_map_ && !travel_map_->travel_done())
     {
         if (!presentation_driven_) { travel_map_->travel_presented(); }
@@ -5778,17 +5673,6 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
                     dispatch_story();
                 }
             }
-        }
-        return Result<bool>::success(true);
-    }
-    if (skill32_visual_)
-    {
-        skill32_visual_->tick(milliseconds, true);
-        if (skill32_visual_->done())
-        {
-            skill32_visual_.reset();
-            skill32_background_.clear();
-            visual_slices_.clear();
         }
         return Result<bool>::success(true);
     }
@@ -6330,7 +6214,6 @@ auto Prologue::movement_contexts(const Events& events, const Map& map) -> std::v
 
 auto Prologue::mouse(float x, float y, bool click) -> void
 {
-    if (imported_preview_) { return; }
     if (campaign_travel_active()) { return; }
     if (interbattle_active())
     {
@@ -6834,7 +6717,7 @@ auto Prologue::pickup_at_unit(size_t index, std::vector<uint8_t>& inventory, uin
         return 0;
     }
     const auto& u = events.units[index];
-    if (!u.present(battle_->turn()) || !(u.status_flags & 0x80) || (u.status_flags & 0x20) || u.hostile() || (u.runtime_role_selector == 1 && !(army_metadata & 0x20)))
+    if (!u.present(battle_->turn()) || !u.active() || u.hostile() || (u.runtime_role_selector == 1 && !(army_metadata & 0x20)))
     {
         return 0;
     }
@@ -7012,7 +6895,6 @@ auto Prologue::try_advance() -> Result<bool>
             ++count;
         }
         auto settlement = Campaign::plan(stage, *campaign_decision_, std::span<const Events::Unit>(events.units.data(), count));
-        const bool preview_end = events.s1_preview_last_stage == events.stage && events.s1_preview_last_stage != 0;
         settlement.next = campaign_->selected_route(events);
         auto staged = events;
         bool terminal = settlement.next == 0;
@@ -7029,7 +6911,6 @@ auto Prologue::try_advance() -> Result<bool>
         }
         events = std::move(staged);
         campaign_settled_ = true;
-        if (preview_end) { return Result<bool>::success(true); }
         if (events.s1_rules && events.stage == 35)
         {
             auto interlude = Ending::create(root_, events, disc_);
@@ -7465,7 +7346,7 @@ auto Prologue::draw_battle_edge_hud(const Menu& font, std::vector<uint8_t>& imag
     for (int y = 0; y < mini_height; ++y) { std::copy_n(battle_mini_.begin() + size_t(y) * width * 4, width * 4, image.begin() + size_t(y) * stride * 4); }
     for (const auto& unit : events.units)
     {
-        if (!unit.present(battle_->turn()) || !(unit.status_flags & 0x80) || (unit.status_flags & 0x20)) { continue; }
+        if (!unit.present(battle_->turn()) || !unit.active()) { continue; }
         const int x = std::clamp((unit.x * 64 + (unit.y & 1) * 32 + 32) * width / int(map_.width * 64), 1, width - 2);
         const int y = std::clamp((unit.y * 16 + 16) * mini_height / int(map_.height * 32), 1, mini_height - 2);
         for (int dy = -1; dy <= 1; ++dy)
@@ -7609,7 +7490,7 @@ auto Prologue::wide_frame(const Menu& font, const std::vector<uint8_t>& center, 
     size_t slice_index = 0;
     auto side = [&](int offset, int vertical)
     {
-        if ((skill32_visual_ || spell_visual_) && !visual_slices_.empty())
+        if (spell_visual_ && !visual_slices_.empty())
         {
             const auto& slice = visual_slices_.at(slice_index++);
             auto image = draw_visual(slice.map, slice.background, slice.shake_source, slice.shake_frame, slice.shake_cursor);
@@ -7734,21 +7615,11 @@ auto Prologue::draw_visual(const Map& map_, const std::vector<uint8_t>& skill32_
         }
         return map_.skill88_frame(skill32_background_, *spell_visual_, anchor);
     }
-    if (skill32_visual_)
-    {
-        return map_.skill32_frame(skill32_background_, skill32_visual_->current(), events.units, battle_->turn(), skill32_target_, &*skill32_visual_);
-    }
     return {};
 }
 
 auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vector<uint8_t>&)>& groundOverlay, bool commandOverlay, bool worldOnly, FullWidthCanvas* canvas) const -> std::vector<uint8_t>
 {
-    if (imported_preview_)
-    {
-        auto image = map_.draw();
-        map_.draw_units(image, events.units, 1, animation_elapsed_);
-        return image;
-    }
     if (travel_map_ && !travel_map_->travel_done()) { return travel_map_->draw(font); }
     if (texture_resources.active()) { texture_resources.set_elapsed(animation_elapsed_); }
     if (!worldOnly && temporary_movie_) { return temporary_movie_frame_; }
@@ -7763,7 +7634,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
         return image;
     }
     if (!worldOnly && map_.invisibility_present_pending()) { return map_.present_invisibility_viewport(); }
-    if (!worldOnly && (skill32_visual_ || spell_visual_))
+    if (!worldOnly && spell_visual_)
     {
         return draw_visual(map_, skill32_background_, spell_shake_source_, spell_shake_frame_, spell_shake_cursor_);
     }
@@ -7821,7 +7692,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
                 {
                     unsigned color = frame.pixels[y * frame.width + x];
                     size_t dst = (size_t(y) * 640 + x) * 4;
-                    for (unsigned k = 0; k < 3; ++k) { image[dst + k] = uint8_t(unsigned(pal_.at(color * 3 + k)) * 255 / 63); }
+                    for (unsigned k = 0; k < 3; ++k) { image[dst + k] = vga_to_u8(pal_.at(color * 3 + k)); }
                 }
             }
         }
@@ -8223,7 +8094,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
                     const unsigned alpha = mask[pixel + 3];
                     for (unsigned component = 0; component < 3; ++component)
                     {
-                        image[pixel + component] = uint8_t((unsigned(color[component]) * alpha + unsigned(image[pixel + component]) * (255 - alpha) + 127) / 255);
+                        image[pixel + component] = blend_channel(color[component], image[pixel + component], alpha);
                     }
                 }
                 x += lead > 128 ? 24 : 16;
@@ -8271,11 +8142,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
         const auto& layout = *dialogue_layout;
         sprite(image, sprite_offset(2, layout.arrow_resource - 142), false, layout.arrow_x, layout.arrow_y);
     }
-    if (imported_png_portraits_ && line.imported_portrait)
-    {
-        unit_status_.try_draw_imported_portrait(image, line.imported_portrait, 10, frame_y + 29, false).value();
-    }
-    else if (line.imported_portrait || (events.s1_rules && line.speaker > 0))
+    if (line.imported_portrait || (events.s1_rules && line.speaker > 0))
     {
         ResourceReader portraits(dr_portraits_);
         unsigned portraitId = line.imported_portrait;

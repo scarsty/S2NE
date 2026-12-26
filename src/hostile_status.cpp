@@ -71,7 +71,7 @@ auto HostileStatus::resolve(Events::Unit& target, const Events::Unit& actor,
     }
     if (effect == 56)
     {
-        const unsigned status = target.action_status_runtime ? target.action_status_runtime->at(0x3E) : target.status3e;
+        const unsigned status = target.effective_status(0x3E);
         out.immune = (status & 0x10) || (target.abilities & 0x4000);
         if (!out.immune)
         {

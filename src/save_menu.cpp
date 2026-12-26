@@ -12,19 +12,7 @@ auto SaveMenu::sprite_position() const -> size_t
     return group + dword(cel_, group + 2 + (resource_id - 142) * 8);
 }
 
-auto SaveMenu::pixel(std::vector<uint8_t>& image, int x, int y, unsigned c) const -> void
-{
-    if (x < 0 || x >= 640 || y < 0 || y >= 480)
-    {
-        return;
-    }
-    size_t p = (size_t(y) * 640 + size_t(x)) * 4;
-    for (unsigned k = 0; k < 3; ++k)
-    {
-        image.at(p + k) = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63);
-    }
-    image.at(p + 3) = 255;
-}
+auto SaveMenu::pixel(std::vector<uint8_t>& image, int x, int y, unsigned c) const -> void { put_palette_pixel(image, pal_, x, y, c); }
 
 auto SaveMenu::try_panel(std::vector<uint8_t>& image) const -> s2ne::Result<bool>
 {

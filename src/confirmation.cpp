@@ -1,4 +1,4 @@
-#include "confirmation.h"
+﻿#include "confirmation.h"
 
 namespace s2ne
 {
@@ -95,7 +95,7 @@ auto Confirmation::try_draw(std::vector<uint8_t>& image, const Menu& font) const
             size_t p = (size_t(y) * 640 + x) * 4;
             for (unsigned k = 0; k < 3; ++k)
             {
-                image[p + k] = uint8_t(unsigned(pal_[60 * 3 + k]) * 255 / 63);
+                image[p + k] = vga_to_u8(pal_[60 * 3 + k]);
             }
             image[p + 3] = 255;
         }

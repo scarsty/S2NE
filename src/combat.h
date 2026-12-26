@@ -272,4 +272,29 @@ struct RangeInput
 };
 bool within_decoded_range(const RangeInput& in);
 
+inline int staggered_distance(int x1, int y1, int x2, int y2)
+{
+    return std::max(std::abs(2 * (x2 - x1) + (y2 & 1) - (y1 & 1)), std::abs(y2 - y1));
+}
+
+template <class Fn>
+inline bool for_each_diamond_cell(int center_x, int center_y, int area_mode, Fn&& fn)
+{
+    const int side = 2 * area_mode - 1;
+    int start_x = center_x, start_y = center_y - side + 1;
+    for (int row = 0; row < side; ++row)
+    {
+        int x = start_x, y = start_y;
+        for (int col = 0; col < side; ++col)
+        {
+            if (fn(x, y)) { return true; }
+            if (y & 1) { ++x; }
+            ++y;
+        }
+        if (!(start_y & 1)) { --start_x; }
+        ++start_y;
+    }
+    return false;
+}
+
 }    // namespace s2ne

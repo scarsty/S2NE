@@ -5,7 +5,7 @@ namespace s2ne
 {
 auto Ending::initialize_story() -> Result<bool>
 {
-    if ((events_.stage != 35 && events_.stage != 52) || events_.stage == events_.s1_preview_last_stage)
+    if (events_.stage != 35 && events_.stage != 52)
     {
         return Result<bool>::failure(make_error("S1 ending unavailable for this chapter"));
     }
@@ -40,13 +40,9 @@ auto Ending::initialize_story() -> Result<bool>
     {
         auto name = std::to_string(phase.image) + ".png";
         if (phase.cast) { name = "cast-" + name; }
-        auto still = TextureResources::load_file(root_ / "texture" / "ending" / name);
-        if (!still) { return Result<bool>::failure(still.error()); }
         const int height = phase.cast ? 1152 : 480;
-        if (still.value().width != 640 || still.value().height != height)
-        {
-            return Result<bool>::failure(make_error("Invalid S1 ending illustration dimensions"));
-        }
+        auto still = TextureResources::load_file_scaled(root_ / "texture" / "ending" / name, 640, height);
+        if (!still) { return Result<bool>::failure(still.error()); }
         sequence_.push_back(Page{ .illustration = int(illustrations_.size()) });
         illustrations_.push_back(std::move(still).value().pixels);
         story_pages_.push_back(std::move(phase));
@@ -136,7 +132,7 @@ auto Ending::try_class_image_validated(std::vector<uint8_t>& image, unsigned app
 {
     auto group = [&](unsigned id)
     {
-        return size_t(dword(pal_, 808 + 8 * (64 + id - 1)) - 10 - (id - 1));
+        return pal_cel_offset(pal_, id);
     };
     size_t index = group(1), frames = group(2);
     if (!appearance || appearance > word(prg_, index))
@@ -170,7 +166,7 @@ auto Ending::try_class_image_validated(std::vector<uint8_t>& image, unsigned app
                 size_t q = (size_t(y) * 640 + x) * 4;
                 for (unsigned k = 0; k < 3; ++k)
                 {
-                    image[q + k] = uint8_t(unsigned(pal_.at(ink * 3 + k)) * 255 / 63);
+                    image[q + k] = vga_to_u8(pal_.at(ink * 3 + k));
                 }
                 image[q + 3] = 255;
             }
@@ -291,24 +287,12 @@ auto Ending::string(size_t p) const -> std::vector<uint8_t>
 
 auto Ending::try_pcx(const std::filesystem::path& root, unsigned id, Disc disc) -> s2ne::Result<std::vector<uint8_t>>
 {
-    auto loaded = DiscResources(root).try_dat_entry(disc, id);
-    if (!loaded) { return s2ne::Result<std::vector<uint8_t>>::failure(loaded.error()); }
-    auto b = std::move(loaded).value();
-    if (b.size() < 897 || b[0] != 10 || b[2] != 1 || b[3] != 8 || b[65] != 1 || word(b, 8) != 639 || word(b, 10) < 479)
+    int height = 480;
+    if (auto loaded = DiscResources(root).try_dat_entry(disc, id); loaded && loaded.value().size() >= 12)
     {
-        return s2ne::Result<std::vector<uint8_t>>::failure(make_error("Unsupported native ending PCX"));
+        height = std::max(480, int(word(loaded.value(), 10) + 1));
     }
-    size_t colors = b.size() - 768;
-    if (b.at(colors - 1) != 12)
-    {
-        return s2ne::Result<std::vector<uint8_t>>::failure(make_error("Missing ending palette"));
-    }
-    unsigned stride = word(b, 66), height = word(b, 10) + 1;
-    if (stride < 640)
-    {
-        return s2ne::Result<std::vector<uint8_t>>::failure(make_error("Invalid ending PCX stride"));
-    }
-    auto image = texture_resources.load_image_scaled("ending", id, 640, int(height));
+    auto image = texture_resources.load_image_scaled("ending", id, 640, height);
     if (!image) { return s2ne::Result<std::vector<uint8_t>>::failure(image.error()); }
     return s2ne::Result<std::vector<uint8_t>>::success(std::move(image).value().pixels);
 }
@@ -507,9 +491,8 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
     }
     if (events.dr_rules)
     {
-        auto image = texture_resources.load_image("ending", 121);
+        auto image = texture_resources.load_image_scaled("ending", 121, 640, 480);
         if (!image) { return Result<bool>::failure(image.error()); }
-        if (image.value().width != 640 || image.value().height != 480) { return Result<bool>::failure(make_error("Invalid DR ending background dimensions")); }
         background_ = std::move(image).value().pixels;
     }
     else
@@ -545,9 +528,8 @@ auto Ending::initialize(const std::filesystem::path& root, const Events& events,
             auto illustration = Result<std::vector<uint8_t>>::success({});
             if (!role_images.empty())
             {
-                auto loaded = texture_resources.load_image("ending", role_images[index].first);
+                auto loaded = texture_resources.load_image_scaled("ending", role_images[index].first, 640, int(role_images[index].second));
                 if (!loaded) { return Result<bool>::failure(loaded.error()); }
-                if (loaded.value().width != 640 || loaded.value().height != int(role_images[index].second)) { return Result<bool>::failure(make_error("Invalid DR ending illustration dimensions")); }
                 illustration = Result<std::vector<uint8_t>>::success(std::move(loaded).value().pixels);
             }
             else
@@ -991,7 +973,7 @@ auto Ending::try_draw() const -> s2ne::Result<std::vector<uint8_t>>
                             size_t q = (size_t(dy) * 640 + dx) * 4;
                             for (unsigned k = 0; k < 3; ++k)
                             {
-                                image[q + k] = uint8_t(unsigned(pal_.at(ink * 3 + k)) * 255 / 63);
+                                image[q + k] = vga_to_u8(pal_.at(ink * 3 + k));
                             }
                         }
                     }

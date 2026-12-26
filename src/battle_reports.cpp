@@ -1,4 +1,4 @@
-#include "battle_reports.h"
+﻿#include "battle_reports.h"
 
 namespace s2ne
 {
@@ -23,7 +23,7 @@ void BattleReports::pixel(std::vector<uint8_t>& image, int x, int y, unsigned c)
     size_t p = (size_t(y) * 640 + x) * 4;
     for (unsigned k = 0; k < 3; ++k)
     {
-        image.at(p + k) = uint8_t(unsigned(pal_.at(c * 3 + k)) * 255 / 63);
+        image.at(p + k) = vga_to_u8(pal_.at(c * 3 + k));
     }
     image.at(p + 3) = 255;
 }

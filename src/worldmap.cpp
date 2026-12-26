@@ -156,62 +156,29 @@ auto Worldmap::create(const std::filesystem::path& root, Disc domain, std::vecto
     {
         return Result<Worldmap>::failure(archive.error());
     }
-    const auto& pcx = image.value();
-    if (pcx.size() < 897 || pcx[0] != 10 || pcx[2] != 1 || pcx[3] != 8 || pcx[65] != 1 || pcx[pcx.size() - 769] != 12)
-    {
-        return Result<Worldmap>::failure(make_error("41020B invalid original world PCX11"));
-    }
+    auto decoded = decode_pcx_8bit(image.value(), "41020B world");
+    if (!decoded) { return Result<Worldmap>::failure(decoded.error()); }
     Worldmap result;
     const auto shared_palette = read_shared_resource(root / "SUPERSP.PAL");
     if (!shared_palette) { return Result<Worldmap>::failure(shared_palette.error()); }
     Palette shades(shared_palette.value());
     for (unsigned ink = 0; ink < 256; ++ink) { result.briefing_shades_[ink] = shades.map(6, ink); }
     for (unsigned c = 0; c < 3; ++c) { result.briefing_target_[c] = uint8_t(unsigned(shared_palette.value().at(32 * 3 + c)) << 2); }
-    result.width_ = word(pcx, 8) + 1;
-    result.height_ = word(pcx, 10) + 1;
-    unsigned stride = word(pcx, 66);
-    if (result.width_ < 640 || result.height_ < 480 || result.width_ > 8192 || result.height_ > 8192 || stride < result.width_)
+    result.width_ = decoded.value().width;
+    result.height_ = decoded.value().height;
+    if (result.width_ < 640 || result.height_ < 480)
     {
         return Result<Worldmap>::failure(make_error("41020B invalid world dimensions"));
     }
-    result.palette_.assign(pcx.end() - 768, pcx.end());
+    result.palette_ = std::move(decoded.value().palette);
     auto overlay_root = root;
     if (std::filesystem::exists(root / "content.json")) { overlay_root = root.parent_path(); }
     auto overlay_image = DiscResources(overlay_root).try_dat_entry(domain, 11);
     if (!overlay_image) { return Result<Worldmap>::failure(overlay_image.error()); }
-    if (overlay_image.value().size() < 769) { return Result<Worldmap>::failure(make_error("World overlay palette missing")); }
-    for (unsigned i = 0; i < result.overlay_palette_.size(); ++i) { result.overlay_palette_[i] = uint8_t(overlay_image.value().at(overlay_image.value().size() - 768 + i) >> 2); }
-    result.pixels_.resize(size_t(result.width_) * result.height_);
-    size_t p = 128, pixel = 0, total = size_t(stride) * result.height_;
-    while (pixel < total)
-    {
-        if (p >= pcx.size() - 769)
-        {
-            return Result<Worldmap>::failure(make_error("Truncated world PCX"));
-        }
-        unsigned ink = pcx[p++], count = 1;
-        if ((ink & 192) == 192)
-        {
-            count = ink & 63;
-            if (p >= pcx.size() - 769)
-            {
-                return Result<Worldmap>::failure(make_error("Truncated world run"));
-            }
-            ink = pcx[p++];
-        }
-        if (!count || count > total - pixel)
-        {
-            return Result<Worldmap>::failure(make_error("Invalid world run"));
-        }
-        while (count--)
-        {
-            if (pixel % stride < result.width_)
-            {
-                result.pixels_[(pixel / stride) * result.width_ + pixel % stride] = uint8_t(ink);
-            }
-            ++pixel;
-        }
-    }
+    auto overlay_pal = pcx_palette(overlay_image.value(), "World overlay");
+    if (!overlay_pal) { return Result<Worldmap>::failure(overlay_pal.error()); }
+    for (unsigned i = 0; i < result.overlay_palette_.size(); ++i) { result.overlay_palette_[i] = uint8_t(overlay_pal.value()[i] >> 2); }
+    result.pixels_ = std::move(decoded.value().pixels);
     const auto& group = archive.value();
     if (group.size() < 50 || word(group, 0) < 6)
     {
@@ -601,7 +568,7 @@ auto Worldmap::draw(const Menu& font, bool markers) const -> std::vector<uint8_t
                         for (unsigned k = 0; k < 3; ++k)
                         {
                             const unsigned alpha = mask[p + 3];
-                            image[p + k] = uint8_t((unsigned(text_color(ink)[k]) * alpha + unsigned(image[p + k]) * (255 - alpha) + 127) / 255);
+                            image[p + k] = blend_channel(text_color(ink)[k], image[p + k], alpha);
                         }
                         image[p + 3] = 255;
                     }

@@ -68,7 +68,7 @@ auto draw_original_sprite(std::vector<uint8_t>& image, std::span<const uint8_t> 
                 if (indexed) { (*indexed)[dst / 4] = uint8_t(ink); }
                 for (unsigned k = 0; k < 3; ++k)
                 {
-                    image[dst + k] = uint8_t(std::min(255u, unsigned(palette[ink * 3 + k]) * 255 / 63));
+                    image[dst + k] = vga_to_u8(palette[ink * 3 + k]);
                 }
                 image[dst + 3] = 255;
             }
@@ -120,20 +120,20 @@ auto draw_original_panel_shadow(std::vector<uint8_t>& image, const std::vector<u
         shadow_lut.clear();
         for (unsigned ink = 0; ink < 256; ++ink)
         {
-            const uint32_t src = (unsigned(palette[ink * 3]) * 255 / 63)
-                | ((unsigned(palette[ink * 3 + 1]) * 255 / 63) << 8)
-                | ((unsigned(palette[ink * 3 + 2]) * 255 / 63) << 16);
+            const uint32_t src = uint32_t(vga_to_u8(palette[ink * 3]))
+                | (uint32_t(vga_to_u8(palette[ink * 3 + 1])) << 8)
+                | (uint32_t(vga_to_u8(palette[ink * 3 + 2])) << 16);
             const unsigned mapped = shades.map(6, ink);
-            const uint32_t dst = (unsigned(palette[mapped * 3]) * 255 / 63)
-                | ((unsigned(palette[mapped * 3 + 1]) * 255 / 63) << 8)
-                | ((unsigned(palette[mapped * 3 + 2]) * 255 / 63) << 16);
+            const uint32_t dst = uint32_t(vga_to_u8(palette[mapped * 3]))
+                | (uint32_t(vga_to_u8(palette[mapped * 3 + 1])) << 8)
+                | (uint32_t(vga_to_u8(palette[mapped * 3 + 2])) << 16);
             shadow_lut.emplace(src, dst);
         }
     }
     const std::array<unsigned, 3> fallback{
-        unsigned(palette[32 * 3]) * 255 / 63,
-        unsigned(palette[32 * 3 + 1]) * 255 / 63,
-        unsigned(palette[32 * 3 + 2]) * 255 / 63
+        vga_to_u8(palette[32 * 3]),
+        vga_to_u8(palette[32 * 3 + 1]),
+        vga_to_u8(palette[32 * 3 + 2])
     };
     for (int row = y + 8; row < y + side_height + 16; ++row)
     {
@@ -149,7 +149,7 @@ auto draw_original_panel_shadow(std::vector<uint8_t>& image, const std::vector<u
             {
                 const unsigned mapped = shades.map(6, indexed->at(pixel));
                 indexed->at(pixel) = uint8_t(mapped);
-                for (unsigned k = 0; k < 3; ++k) { image[p + k] = uint8_t(unsigned(palette[mapped * 3 + k]) * 255 / 63); }
+                for (unsigned k = 0; k < 3; ++k) { image[p + k] = vga_to_u8(palette[mapped * 3 + k]); }
                 continue;
             }
             const uint32_t rgb = image[p] | (uint32_t(image[p + 1]) << 8) | (uint32_t(image[p + 2]) << 16);

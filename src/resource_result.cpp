@@ -1,8 +1,9 @@
-﻿#include "resource_result.h"
-#include "FakeJson.h"
+#include "resource_result.h"
 #include "path_encoding.h"
 #include "text_encoding.h"
 #include <limits>
+#include <mutex>
+#include <unordered_map>
 
 namespace s2ne
 {
@@ -32,15 +33,6 @@ auto resolve_content_file(const std::filesystem::path& root, const std::filesyst
         if (std::filesystem::exists(candidate)) { return candidate; }
     }
     return local;
-}
-
-auto legacy_dr_preview_root(const std::filesystem::path& root) -> std::filesystem::path
-{
-    const auto installation = content_installation_root(root);
-    const auto archive = installation / "S2NE" / "analysis" / "content-imports" / "dr" / "legacy-preview";
-    if (std::filesystem::is_directory(archive)) { return archive; }
-    const auto legacy = installation / "dr" / "legacy-preview";
-    return std::filesystem::is_directory(legacy) ? legacy : root / "json" / "dr";
 }
 
 auto stage_content_file(const std::filesystem::path& root, const std::filesystem::path& relative) -> std::filesystem::path
@@ -267,18 +259,17 @@ auto read_stage_resource(const std::filesystem::path& path) -> Result<Bytes>
     auto binary = read_resource(path);
     if (!binary) { return binary; }
     const auto root = path.parent_path();
+    auto manifest_result = read_content_manifest(root);
+    if (!manifest_result) { return Result<Bytes>::failure(manifest_result.error()); }
+    if (!manifest_result.value()) { return binary; }
+    const auto& content = *manifest_result.value();
     const auto manifest = root / "content.json";
-    if (!std::filesystem::exists(manifest)) { return binary; }
-    std::ifstream manifest_input(manifest, std::ios::binary);
-    const auto content = Json::parse(manifest_input, nullptr, false);
-    if (!content.is_object()) { return Result<Bytes>::failure(make_error("Invalid content manifest: " + path_utf8(manifest))); }
     if (!content.contains("name") || (content.at("name") != "DR" && content.at("name") != "S1")) { return binary; }
     auto palette = read_resource(root / "SUPERSP.PAL");
     if (!palette) { return Result<Bytes>::failure(palette.error()); }
     ResourceReader pal(palette.value()), reader(binary.value());
-    const auto raw = pal.number(848, 4);
-    if (!pal || raw < 11) { return Result<Bytes>::failure(make_error("Invalid converted stage table address")); }
-    const size_t table = raw - 11;
+    const size_t table = pal.pal_bin_offset(1, "Invalid converted stage table address");
+    if (!pal) { return Result<Bytes>::failure(pal.error()); }
     const auto count = reader.number(table);
     if (!reader.extent(table + 2, size_t(count) * 30) || !reader) { return Result<Bytes>::failure(reader.error()); }
     auto source = manifest;
@@ -348,6 +339,28 @@ auto ResourceReader::number(size_t position, unsigned count) -> unsigned
     return value;
 }
 
+auto ResourceReader::pal_bin_offset(unsigned id, const char* message) -> size_t
+{
+    const unsigned raw = number(848 + (id - 1) * 8, 4), base = 11 + (id - 1);
+    if (!*this || raw < base)
+    {
+        reject(message);
+        return 0;
+    }
+    return size_t(raw - base);
+}
+
+auto ResourceReader::pal_cel_offset(unsigned id, const char* message) -> size_t
+{
+    const unsigned raw = number(808 + 8 * (64 + id - 1), 4), base = 10 + (id - 1);
+    if (!*this || raw < base)
+    {
+        reject(message);
+        return 0;
+    }
+    return size_t(raw - base);
+}
+
 auto ResourceReader::reject(std::string message) -> void
 {
     if (!error_)
@@ -373,16 +386,11 @@ auto read_combat_resources(const std::filesystem::path& root) -> Result<CombatRe
     }
     CombatResources result{ std::move(bin).value(), std::move(pal).value(), 0 };
     ResourceReader p(result.pal), b(result.bin);
-    unsigned address = p.number(920, 4);
+    size_t c = p.pal_bin_offset(10, "Invalid combat configuration address");
     if (!p)
     {
         return Result<CombatResources>::failure(p.error());
     }
-    if (address < 20)
-    {
-        return Result<CombatResources>::failure(make_error("Invalid combat configuration address"));
-    }
-    size_t c = address - 20;
     c += 2 + 4 * size_t(b.number(c));
     c += 2 + b.number(c);
     c += 2;
@@ -391,6 +399,111 @@ auto read_combat_resources(const std::filesystem::path& root) -> Result<CombatRe
         return Result<CombatResources>::failure(b.error());
     }
     result.config = c;
+    for (size_t i = 0; i < result.config_values.size(); ++i)
+    {
+        result.config_values[i] = int(int8_t(result.bin[c + i]));
+    }
     return Result<CombatResources>::success(std::move(result));
+}
+
+auto read_content_manifest(const std::filesystem::path& root) -> Result<std::optional<FakeJson>>
+{
+    const auto manifest = root / "content.json";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(manifest, ec))
+    {
+        return Result<std::optional<FakeJson>>::success(std::nullopt);
+    }
+    const auto mtime = std::filesystem::last_write_time(manifest, ec);
+    const auto canonical = std::filesystem::weakly_canonical(manifest, ec);
+    const auto key = path_utf8(ec ? manifest : canonical);
+    struct CachedManifest
+    {
+        std::filesystem::file_time_type mtime{};
+        FakeJson json;
+    };
+    static std::mutex mutex;
+    static std::unordered_map<std::string, CachedManifest> cache;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (const auto it = cache.find(key); it != cache.end() && it->second.mtime == mtime)
+        {
+            return Result<std::optional<FakeJson>>::success(it->second.json);
+        }
+    }
+    std::ifstream input(manifest, std::ios::binary);
+    if (!input)
+    {
+        return Result<std::optional<FakeJson>>::failure(make_error("Cannot open content manifest: " + path_utf8(manifest)));
+    }
+    auto content = FakeJson::parse(input, nullptr, false);
+    if (!content.is_object() || (content.contains("name") && !content["name"].is_string()))
+    {
+        return Result<std::optional<FakeJson>>::failure(make_error("Invalid content manifest: " + path_utf8(manifest)));
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        cache[key] = CachedManifest{ mtime, content };
+    }
+    return Result<std::optional<FakeJson>>::success(std::move(content));
+}
+
+auto is_s1_content(const std::filesystem::path& root) -> bool
+{
+    auto manifest = read_content_manifest(root);
+    return manifest && manifest.value() && manifest.value()->value("name", std::string{}) == "S1";
+}
+
+auto pcx_palette(std::span<const uint8_t> bytes, const char* context) -> Result<std::span<const uint8_t>>
+{
+    if (bytes.size() < 769 || bytes[bytes.size() - 769] != 12)
+    {
+        return Result<std::span<const uint8_t>>::failure(make_error(std::string("Missing ") + context + " PCX palette"));
+    }
+    return Result<std::span<const uint8_t>>::success(bytes.subspan(bytes.size() - 768, 768));
+}
+
+auto decode_pcx_8bit(std::span<const uint8_t> bytes, const char* context) -> Result<DecodedPcx>
+{
+    if (bytes.size() < 897 || bytes[0] != 10 || bytes[2] != 1 || bytes[3] != 8 || bytes[65] != 1 || bytes[bytes.size() - 769] != 12)
+    {
+        return Result<DecodedPcx>::failure(make_error(std::string("Invalid ") + context + " PCX"));
+    }
+    DecodedPcx result;
+    result.width = (unsigned(bytes[8]) | (unsigned(bytes[9]) << 8)) + 1;
+    result.height = (unsigned(bytes[10]) | (unsigned(bytes[11]) << 8)) + 1;
+    const unsigned stride = unsigned(bytes[66]) | (unsigned(bytes[67]) << 8);
+    if (!result.width || !result.height || result.width > 8192 || result.height > 8192 || stride < result.width)
+    {
+        return Result<DecodedPcx>::failure(make_error(std::string("Invalid ") + context + " PCX dimensions"));
+    }
+    result.palette.assign(bytes.end() - 768, bytes.end());
+    result.pixels.resize(size_t(result.width) * result.height);
+    const size_t limit = bytes.size() - 769;
+    size_t p = 128, pixel = 0, total = size_t(stride) * result.height;
+    while (pixel < total)
+    {
+        if (p >= limit) { return Result<DecodedPcx>::failure(make_error(std::string("Truncated ") + context + " PCX")); }
+        unsigned ink = bytes[p++], count = 1;
+        if ((ink & 192) == 192)
+        {
+            count = ink & 63;
+            if (p >= limit) { return Result<DecodedPcx>::failure(make_error(std::string("Truncated ") + context + " PCX run")); }
+            ink = bytes[p++];
+        }
+        if (!count || count > total - pixel)
+        {
+            return Result<DecodedPcx>::failure(make_error(std::string("Invalid ") + context + " PCX run"));
+        }
+        while (count--)
+        {
+            if (pixel % stride < result.width)
+            {
+                result.pixels[(pixel / stride) * result.width + pixel % stride] = uint8_t(ink);
+            }
+            ++pixel;
+        }
+    }
+    return Result<DecodedPcx>::success(std::move(result));
 }
 }    //namespace s2ne

@@ -1,4 +1,4 @@
-﻿#include "skill_damage_resolution.h"
+#include "skill_damage_resolution.h"
 
 namespace s2ne
 {
@@ -14,12 +14,8 @@ auto SkillDamageResolution::create(const std::filesystem::path& root) -> Result<
     {
         return Result<SkillDamageResolution>::failure(resources.error());
     }
-    auto& data = resources.value();
     SkillDamageResolution result;
-    for (unsigned i = 0; i < 256; ++i)
-    {
-        result.config_[i] = int(int8_t(data.bin[data.config + i]));
-    }
+    result.config_ = resources.value().config_values;
     if (result.config_[5] + 3 <= 0 || result.config_[7] + 3 <= 0)
     {
         return Result<SkillDamageResolution>::failure(make_error("Invalid sword94 random bound"));

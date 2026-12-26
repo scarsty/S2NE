@@ -4,20 +4,11 @@
 
 namespace s2ne
 {
-auto Events::word(size_t p) const -> unsigned { return bin_.at(p) | (unsigned(bin_.at(p + 1)) << 8); }
+auto Events::word(size_t p) const -> unsigned { return s2ne::word(bin_, p); }
 
-auto Events::dword(size_t p) const -> unsigned { return word(p) | (word(p + 2) << 16); }
+auto Events::dword(size_t p) const -> unsigned { return s2ne::dword(bin_, p); }
 
-auto Events::entry(unsigned id) const -> size_t
-{
-    size_t p = 848 + (id - 1) * 8;
-    unsigned value = 0;
-    for (unsigned i = 0; i < 4; ++i)
-    {
-        value |= unsigned(pal_.at(p + i)) << (8 * i);
-    }
-    return value - 11 - (id - 1);
-}
+auto Events::entry(unsigned id) const -> size_t { return pal_bin_offset(pal_, id); }
 
 auto Events::try_record(size_t event) const -> Result<size_t>
 {
@@ -43,7 +34,13 @@ auto Events::Unit::set_flags30(uint32_t value) -> void
     status_flags = value >> 24;
 }
 
-auto Events::Unit::hostile() const -> bool { return behavior == 2 || behavior == 3 || behavior == 8 || behavior == 9 || behavior == 10; }
+auto Events::Unit::is_hostile_behavior(int value) -> bool { return value == 2 || value == 3 || value == 8 || value == 9 || value == 10; }
+
+auto Events::Unit::is_enemy_partition_behavior(int value) -> bool { return value == 2 || value == 3 || value == 8; }
+
+auto Events::Unit::active() const -> bool { return (status_flags & 0x80) != 0 && (status_flags & 0x20) == 0; }
+
+auto Events::Unit::hostile() const -> bool { return is_hostile_behavior(behavior); }
 
 auto Events::Unit::controllable() const -> bool { return behavior == 0; }
 
@@ -60,6 +57,27 @@ auto Events::class_for_control(unsigned appearance, bool controllable) const -> 
 auto Events::Unit::npc_class() const -> bool { return behavior != 0 && behavior != 5 && behavior != 6 && behavior != 7; }
 
 auto Events::Unit::present(unsigned turn) const -> bool { return hp > 0 && first_turn <= int(turn) && (last_turn == 0 || last_turn >= int(turn)); }
+
+auto Events::Unit::effective_status(size_t offset) const -> uint8_t
+{
+    if (action_status_runtime) { return action_status_runtime->at(offset); }
+    switch (offset)
+    {
+    case 0x34: return status34;
+    case 0x39: return status39.value_or(0);
+    case 0x3C: return status3c;
+    case 0x3D: return status3d;
+    case 0x3E: return status3e;
+    case 0x3F: return status3f;
+    default: return 0;
+    }
+}
+
+auto Events::Unit::effective_status3c_dword() const -> uint32_t
+{
+    return uint32_t(effective_status(0x3C)) | (uint32_t(effective_status(0x3D)) << 8)
+        | (uint32_t(effective_status(0x3E)) << 16) | (uint32_t(effective_status(0x3F)) << 24);
+}
 
 auto Events::release_summon_slot(const Unit& unit) -> void
 {
@@ -91,7 +109,7 @@ auto Events::deployment_slots() const -> std::vector<DeploymentSlot>
     {
         size_t p = characters + i * 101;
         int behavior = int(int8_t(bin_.at(p + 49)));
-        if (behavior == 2 || behavior == 3 || behavior == 8)
+        if (Unit::is_enemy_partition_behavior(behavior))
         {
             break;
         }
@@ -357,7 +375,7 @@ auto Events::try_adjust_battle_entry_stats() -> Result<bool>
     bool enemy_context = false;
     for (const auto& unit : units)
     {
-        enemy_context = enemy_context || unit.behavior == 2 || unit.behavior == 3 || unit.behavior == 8;
+        enemy_context = enemy_context || Unit::is_enemy_partition_behavior(unit.behavior);
         if (enemy_context)
         {
             break;
@@ -382,7 +400,7 @@ auto Events::try_adjust_battle_entry_stats() -> Result<bool>
     enemy_context = false;
     for (auto& unit : units)
     {
-        enemy_context = enemy_context || unit.behavior == 2 || unit.behavior == 3 || unit.behavior == 8;
+        enemy_context = enemy_context || Unit::is_enemy_partition_behavior(unit.behavior);
         if (!enemy_context || !(unit.status_flags & 0x80) || (unit.status_flags & 0x30))
         {
             continue;
@@ -997,13 +1015,11 @@ auto Events::create(const std::filesystem::path& root, unsigned level) -> Result
         return Result<Events>::failure(bin.error());
     }
     unsigned kind_count = kinds.number(22);
-    const auto manifest = root / "content.json";
-    if (std::filesystem::exists(manifest))
+    auto manifest = read_content_manifest(root);
+    if (!manifest) { return Result<Events>::failure(manifest.error()); }
+    if (manifest.value())
     {
-        std::ifstream input(manifest);
-        const auto content = FakeJson::parse(input, nullptr, false);
-        if (!content.is_object()) { return Result<Events>::failure(make_error("Invalid content manifest")); }
-        if (content.contains("name") && !content["name"].is_string()) { return Result<Events>::failure(make_error("Invalid content manifest name")); }
+        const auto& content = *manifest.value();
         const auto name = content.value("name", std::string{});
         result.dr_rules = name == "DR";
         result.s1_rules = name == "S1";
@@ -1015,15 +1031,6 @@ auto Events::create(const std::filesystem::path& root, unsigned level) -> Result
                 return Result<Events>::failure(make_error("Invalid S1 entry stage"));
             }
             result.stage = content.at("entry_stage").get<unsigned>();
-            if (content.contains("preview_last_stage"))
-            {
-                const auto& last = content.at("preview_last_stage");
-                if (!last.is_number_unsigned() || last.get<uint64_t>() < result.stage || last.get<uint64_t>() > 52)
-                {
-                    return Result<Events>::failure(make_error("Invalid S1 preview end stage"));
-                }
-                result.s1_preview_last_stage = last.get<unsigned>();
-            }
         }
         if (content.contains("npc_classes"))
         {
@@ -1099,32 +1106,33 @@ Events::Events(const std::filesystem::path& root, unsigned level)
 
 auto Events::try_load_stage(unsigned id) -> Result<bool>
 {
-    const auto manifest = root_ / "content.json";
-    if (id != 140 && std::filesystem::exists(manifest))
+    if (id != 140)
     {
-        std::ifstream input(manifest);
-        const auto content = FakeJson::parse(input, nullptr, false);
-        if (!content.is_object()) { return Result<bool>::failure(make_error("Invalid content manifest")); }
-        if (content.contains("victory_script_statistic_increment"))
+        auto manifest = read_content_manifest(root_);
+        if (!manifest) { return Result<bool>::failure(manifest.error()); }
+        if (manifest.value())
         {
-            const auto& value = content.at("victory_script_statistic_increment");
-            if (!value.is_number_integer() || value < -128 || value > 127)
+            const auto& content = *manifest.value();
+            if (content.contains("victory_script_statistic_increment"))
             {
-                return Result<bool>::failure(make_error("Invalid victory script statistic increment"));
+                const auto& value = content.at("victory_script_statistic_increment");
+                if (!value.is_number_integer() || value < -128 || value > 127)
+                {
+                    return Result<bool>::failure(make_error("Invalid victory script statistic increment"));
+                }
+                victory_script_statistic_increment = value.get<int>();
             }
-            victory_script_statistic_increment = value.get<int>();
-        }
-        if (content.contains("available_stages"))
-        {
-            const auto& stages = content.at("available_stages");
-            if (!stages.is_array()) { return Result<bool>::failure(make_error("Invalid available stage list")); }
-            if (std::find(stages.begin(), stages.end(), id) == stages.end())
+            if (content.contains("available_stages"))
             {
-                return Result<bool>::failure(make_error("Stage content unavailable: " + std::to_string(id)));
+                const auto& stages = content.at("available_stages");
+                if (!stages.is_array()) { return Result<bool>::failure(make_error("Invalid available stage list")); }
+                if (std::find(stages.begin(), stages.end(), id) == stages.end())
+                {
+                    return Result<bool>::failure(make_error("Stage content unavailable: " + std::to_string(id)));
+                }
             }
         }
     }
-    if (is_fourth_stage(id)) { return Result<bool>::failure(make_error("Fourth-campaign roster and resource registration is not yet available")); }
     if (id > 400) { return Result<bool>::failure(make_error("Invalid campaign stage ID")); }
     if (json_stage_loaded_ && stage == id)
     {
@@ -1593,7 +1601,7 @@ auto Events::load_stage_validated(unsigned id) -> void
 
         unit.runtime_role_selector = roleSelector;
         // 4274B5 partitions contexts at the first behavior 2/3/8, not at hostile().
-        enemy_context = enemy_context || unit.behavior == 2 || unit.behavior == 3 || unit.behavior == 8;
+        enemy_context = enemy_context || Unit::is_enemy_partition_behavior(unit.behavior);
         if (bin_.at(header + 21) != 3 && (enemy_context || unit.npc_class()))
         {
             int factor = kinds_.at(kind + 20);
@@ -2123,26 +2131,6 @@ auto Events::try_import_classes(const std::filesystem::path& directory) -> Resul
     return Result<bool>::success(true);
 }
 
-auto Events::try_import_stage(const std::filesystem::path& directory, unsigned id) -> Result<bool>
-{
-    if (!is_fourth_stage(id)) { return Result<bool>::failure(make_error("Invalid imported stage ID")); }
-    auto created = create(root_, difficulty);
-    if (!created) { return Result<bool>::failure(created.error()); }
-    auto candidate = std::move(created).value();
-    auto classes = candidate.try_import_classes(directory);
-    if (!classes) { return classes; }
-    auto items = candidate.try_import_items(directory / "items.json");
-    if (!items) { return items; }
-    const auto path = directory / ("stage-" + std::to_string(id - 400) + ".json");
-    auto roster = candidate.try_import_roster(path, true);
-    if (!roster) { return roster; }
-    auto script = candidate.try_load_imported_script(path, id, true);
-    if (!script) { return script; }
-    using std::swap;
-    swap(*this, candidate);
-    return Result<bool>::success(true);
-}
-
 auto Events::try_import_roster(const std::filesystem::path& path, bool runtime_identities) -> Result<bool>
 {
     std::ifstream input(path, std::ios::binary);
@@ -2295,25 +2283,17 @@ auto Events::try_import_roster(const std::filesystem::path& path, bool runtime_i
 
 auto Events::try_load_stage_json(unsigned id) -> Result<bool>
 {
-    const bool imported = is_fourth_stage(id);
-    if (!imported && std::filesystem::is_regular_file(root_ / "content.json")) { return Result<bool>::success(false); }
-    auto path = stage_content_file(root_, "stage-" + std::to_string(id) + ".json");
-    if (imported) { path = legacy_dr_preview_root(root_) / ("stage-" + std::to_string(id - 400) + ".json"); }
+    if (std::filesystem::is_regular_file(root_ / "content.json")) { return Result<bool>::success(false); }
+    const auto path = stage_content_file(root_, "stage-" + std::to_string(id) + ".json");
     return try_load_imported_script(path, id);
 }
 
 auto Events::try_load_imported_script(const std::filesystem::path& path, unsigned id, bool runtime_identities) -> Result<bool>
 {
-    if (id == 0 || id > 502) { return Result<bool>::failure(make_error("Invalid stage script ID")); }
+    if (id == 0 || id > 400) { return Result<bool>::failure(make_error("Invalid stage script ID")); }
     auto candidate = *this;
     auto loaded = candidate.try_load_script_json(path, id, runtime_identities);
     if (!loaded || !loaded.value()) { return loaded; }
-    if (is_fourth_stage(id))
-    {
-        candidate.stage = id;
-        candidate.opening_dialogue_override_.clear();
-        candidate.opening_choice_override_.clear();
-    }
     using std::swap;
     swap(*this, candidate);
     return loaded;
@@ -2321,14 +2301,12 @@ auto Events::try_load_imported_script(const std::filesystem::path& path, unsigne
 
 auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id, bool runtime_identities) -> Result<bool>
 {
-    const bool imported = is_fourth_stage(id);
     if (id != 140 && id < 201)
     {
         return Result<bool>::success(false);
     }
     if (!std::filesystem::exists(path))
     {
-        if (imported) { return Result<bool>::failure(make_error("Missing imported stage script: " + path_utf8(path))); }
         return Result<bool>::success(false);
     }
     static std::mutex parsed_stage_json_mutex;
@@ -2357,7 +2335,7 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
     std::unordered_map<int, int> runtimeSources;
     if (runtime_identities)
     {
-        if (!imported || !json.contains("role_references") || !json.at("role_references").is_array())
+        if (!json.contains("role_references") || !json.at("role_references").is_array())
         {
             return Result<bool>::failure(make_error("Missing imported script role references: " + path_utf8(path)));
         }
@@ -2391,7 +2369,7 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
             return Result<bool>::failure(make_error("Invalid fantasy stage route: " + path_utf8(path)));
         }
     }
-    if (id >= 201 && !imported && json.contains("player_party") && json.at("player_party").is_array())
+    if (id >= 201 && json.contains("player_party") && json.at("player_party").is_array())
     {
         if (json.contains("route") && json.at("route").is_object() && json.at("route").contains("interbattle_town_id")
             && json.at("route").at("interbattle_town_id").is_number_unsigned())
@@ -2440,35 +2418,6 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
     {
         return Result<bool>::failure(make_error("Invalid stage JSON events: " + path_utf8(path)));
     }
-    if (imported)
-    {
-        if (json.contains("initial_flags"))
-        {
-            if (!json.at("initial_flags").is_array()) { return Result<bool>::failure(make_error("Invalid imported initial flags: " + path_utf8(path))); }
-            for (const auto& flag : json.at("initial_flags"))
-            {
-                if (!flag.is_number_unsigned() || flag.get<uint64_t>() < 1 || flag.get<uint64_t>() > flags.size())
-                {
-                    return Result<bool>::failure(make_error("Invalid imported initial flag: " + path_utf8(path)));
-                }
-                flags[size_t(flag.get<unsigned>() - 1)] = 1;
-            }
-        }
-        for (size_t i = 0; i < json.at("events").size(); ++i)
-        {
-            const auto& event = json.at("events")[i];
-            if (!event.is_object() || !event.contains("type") || !event.at("type").is_number_unsigned()
-                || event.at("type").get<uint64_t>() > 255 || !event.contains("completion_flag")
-                || !event.at("completion_flag").is_number_unsigned() || event.at("completion_flag").get<uint64_t>() > 80)
-            {
-                return Result<bool>::failure(make_error("Unmapped or invalid imported event stage=" + std::to_string(id) + " event=" + std::to_string(i)));
-            }
-        }
-        if (imported && (!json.at("map_id").is_number_unsigned() || !json.at("music").is_number_unsigned()))
-        {
-            return Result<bool>::failure(make_error("Invalid imported script header: " + path_utf8(path)));
-        }
-    }
     if (id == 140 || id >= 201)
     {
         const auto& events = json.at("events");
@@ -2480,7 +2429,7 @@ auto Events::try_load_script_json(const std::filesystem::path& path, unsigned id
         event_types_.assign(events.size(), std::nullopt);
         json_stage_loaded_ = true;
     }
-    if (id >= 201 && !imported)
+    if (id >= 201)
     {
         if (!json.contains("units") || !json.at("units").is_array())
         {

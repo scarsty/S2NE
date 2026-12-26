@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "FakeJson.h"
 #include "events.h"
 #include "menu.h"
@@ -67,8 +67,6 @@ public:
     Campaign() = default;
     static Result<Campaign> create(const std::filesystem::path& root);
     explicit Campaign(const std::filesystem::path& root);
-    static Result<unsigned> try_fourth_campaign_entry(const std::filesystem::path& root);
-    static Result<Stage> try_imported_stage(const std::filesystem::path& path, unsigned id);
     Result<Stage> try_stage(unsigned id) const;
     Stage stage(unsigned id) const;
     struct StoryAnimationRole

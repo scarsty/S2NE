@@ -1,4 +1,4 @@
-#include "new_game.h"
+﻿#include "new_game.h"
 
 namespace s2ne
 {
@@ -148,7 +148,7 @@ auto NewGameSetup::draw(const std::vector<uint8_t>& background, const Menu& font
             size_t p = (size_t(y) * 640 + x) * 4;
             for (unsigned c = 0; c < 3; ++c)
             {
-                image[p + c] = uint8_t(unsigned(pal.at(60 * 3 + c)) * 255 / 63);
+                image[p + c] = vga_to_u8(pal.at(60 * 3 + c));
             }
             image[p + 3] = 255;
         }

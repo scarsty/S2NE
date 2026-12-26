@@ -20,7 +20,7 @@ auto Interbattle::caption(std::vector<uint8_t>& image, unsigned id, int x, int y
                 {
                     const unsigned color = opening_palette_channel(uint8_t(caption_palette_[ink * 3 + k] >> 2));
                     const unsigned alpha = mask[p + 3];
-                    image[p + k] = uint8_t((color * alpha + unsigned(image[p + k]) * (255 - alpha) + 127) / 255);
+                    image[p + k] = blend_channel(color, image[p + k], alpha);
                 }
                 image[p + 3] = 255;
             }
@@ -41,9 +41,9 @@ auto Interbattle::initialize(const std::filesystem::path& root, Disc disc, unsig
     {
         return s2ne::Result<bool>::failure(dat_result.error());
     }
-    auto dat = std::move(dat_result).value();
-    if (dat.size() < 769 || dat[dat.size() - 769] != 12) { return s2ne::Result<bool>::failure(make_error("Missing hub caption palette")); }
-    caption_palette_.assign(dat.end() - 768, dat.end());
+    auto pal = pcx_palette(dat_result.value(), "hub caption");
+    if (!pal) { return s2ne::Result<bool>::failure(pal.error()); }
+    caption_palette_.assign(pal.value().begin(), pal.value().end());
     auto external = texture_resources.load_image_scaled("interbattle", resource, screen_width, screen_height);
     if (!external) { return s2ne::Result<bool>::failure(external.error()); }
     wide_background_ = external.value().pixels;
@@ -87,7 +87,7 @@ auto Interbattle::town_services_allowed(const std::filesystem::path& root, unsig
 {
     auto pal = read_shared_resource(root / "SUPERSP.PAL").value();
     auto bin = read_shared_resource(root / "SUPERSP.BIN").value();
-    size_t table = dword(pal, 872) - 14;
+    size_t table = pal_bin_offset(pal, 4);
     if (!town || town > word(bin, table)) { return false; }
     return bin.at(table + 2 + (town - 1) * 14 + 10) == 1;
 }

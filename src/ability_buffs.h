@@ -6,20 +6,20 @@ struct AbilityBuffs
 {
     struct Oracle
     {
-        unsigned id, group, bit, visual, color, tint;
+        unsigned id, group, bit;
     };
-    static constexpr std::array<Oracle, 12> records{ { { 22, 2, 1, 22, 108, 35 },
-        { 23, 2, 2, 23, 139, 35 },
-        { 28, 2, 7, 28, 140, 45 },
-        { 42, 3, 9, 42, 233, 20 },
-        { 47, 4, 4, 47, 0, 0 },
-        { 57, 5, 4, 59, 233, 20 },
-        { 76, 7, 1, 68, 233, 40 },
-        { 78, 7, 3, 110, 233, 65 },
-        { 79, 7, 4, 71, 222, 60 },
-        { 84, 8, 1, 74, 233, 45 },
-        { 89, 8, 6, 79, 233, 50 },
-        { 91, 8, 8, 81, 233, 55 } } };
+    static constexpr std::array<Oracle, 12> records{ { { 22, 2, 1 },
+        { 23, 2, 2 },
+        { 28, 2, 7 },
+        { 42, 3, 9 },
+        { 47, 4, 4 },
+        { 57, 5, 4 },
+        { 76, 7, 1 },
+        { 78, 7, 3 },
+        { 79, 7, 4 },
+        { 84, 8, 1 },
+        { 89, 8, 6 },
+        { 91, 8, 8 } } };
     static constexpr const Oracle* find(unsigned id)
     {
         for (const auto& r : records)

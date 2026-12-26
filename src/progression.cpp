@@ -1,4 +1,4 @@
-﻿#include "progression.h"
+#include "progression.h"
 
 namespace s2ne
 {
@@ -137,7 +137,7 @@ auto Progression::create(const std::filesystem::path& root) -> s2ne::Result<Prog
     }
     auto& data = resources.value();
     Progression result;
-    result.scale_ = int(int8_t(data.bin[data.config + 0x10])) + int(int8_t(data.bin[data.config + 0x11])) + 3;
+    result.scale_ = data.config_values[0x10] + data.config_values[0x11] + 3;
     return s2ne::Result<Progression>::success(std::move(result));
 }
 

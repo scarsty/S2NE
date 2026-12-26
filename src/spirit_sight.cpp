@@ -1,4 +1,4 @@
-#include "spirit_sight.h"
+﻿#include "spirit_sight.h"
 #include "path_encoding.h"
 
 namespace s2ne
@@ -46,7 +46,7 @@ auto SpiritSight::screenshot_indexed_pcx(std::span<const uint8_t> indices) const
         }
     }
     bytes.push_back(12);
-    for (unsigned c = 0; c < 768; ++c) { bytes.push_back(uint8_t(unsigned(pal_.at(c)) * 255 / 63)); }
+    for (unsigned c = 0; c < 768; ++c) { bytes.push_back(vga_to_u8(pal_.at(c))); }
     return Result<std::vector<uint8_t>>::success(std::move(bytes));
 }
 
@@ -57,7 +57,7 @@ auto SpiritSight::screenshot_pcx(const std::vector<uint8_t>& image) const -> Res
     for (unsigned c = 0; c < 256; ++c)
     {
         uint32_t rgb = 0;
-        for (unsigned component = 0; component < 3; ++component) { rgb |= (unsigned(pal_.at(c * 3 + component)) * 255 / 63) << (8 * component); }
+        for (unsigned component = 0; component < 3; ++component) { rgb |= (unsigned(vga_to_u8(pal_.at(c * 3 + component)))) << (8 * component); }
         colors.try_emplace(rgb, uint8_t(c));
     }
     std::vector<uint8_t> indices(640 * 480);

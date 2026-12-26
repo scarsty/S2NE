@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "FakeJson.h"
 #include "combat.h"
 #include "resource_result.h"
@@ -41,7 +41,6 @@ class Events
 public:
     bool dr_rules{};
     bool s1_rules{};
-    unsigned s1_preview_last_stage{};
     static constexpr unsigned s1_postbattle_dialogue = 240;
     static constexpr unsigned s1_prestrike_dialogue = 241;
     static constexpr unsigned s1_shared_items_section = 256;
@@ -122,10 +121,15 @@ public:
         // sub_4274B5 partitions stage units at the first behavior 2/3/8; behavior 1 is allied AI.
         uint32_t flags30() const;
         void set_flags30(uint32_t value);
+        static bool is_hostile_behavior(int value);
+        static bool is_enemy_partition_behavior(int value);
+        bool active() const;
         bool hostile() const;
         bool controllable() const;
         bool npc_class() const;
         bool present(unsigned turn = 1) const;
+        uint8_t effective_status(size_t offset) const;
+        uint32_t effective_status3c_dword() const;
     };
     unsigned map_id{};
     std::vector<std::array<unsigned, 4>> dynamic_object_chains;
@@ -240,7 +244,6 @@ public:
     Result<bool> try_import_classes(const std::filesystem::path& directory);
     Result<bool> try_import_items(const std::filesystem::path& path);
     Result<bool> try_import_roster(const std::filesystem::path& path, bool runtime_identities = false);
-    Result<bool> try_import_stage(const std::filesystem::path& directory, unsigned id);
     Line line(size_t event, size_t index) const;
     Result<bool> try_load_opening_dialogue_override(const std::filesystem::path& path);
     void complete(size_t event);

@@ -91,8 +91,7 @@ auto ItemUse::target_allowed(const Save::State& state, size_t actor, size_t targ
     if (!(t[0x33] & 0x80) || ((t[0x33] & 0x20) && !(t[0x33] & 2)) || !equipment_.eligible(t, id)) { return false; }
     // 4068C5读取DWORD0D的最高字节，即BYTE10h射程，而非WORD11h效果量。
     int ax = sw(a, 0x23), ay = sw(a, 0x27), tx = sw(t, 0x23), ty = sw(t, 0x27);
-    return std::max(std::abs(2 * (tx - ax) + (ty & 1) - (ay & 1)), std::abs(ty - ay)) <= items_.at(offset(id) + 16)
-        && (t[0x33] & 0x80);
+    return staggered_distance(ax, ay, tx, ty) <= items_.at(offset(id) + 16) && (t[0x33] & 0x80);
 }
 
 auto ItemUse::try_apply(Save::State& state, size_t role, unsigned id, s2ne::Random& random, uint32_t seconds,

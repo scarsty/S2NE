@@ -1,4 +1,4 @@
-﻿#include "scroll_text.h"
+#include "scroll_text.h"
 
 namespace s2ne
 {
@@ -31,7 +31,7 @@ ScrollText::ScrollText(const std::filesystem::path& root, unsigned background, u
     }
     auto pal = read_resource(root / "SUPERSP.PAL").value();
     auto bin = read_shared_resource(root / "SUPERSP.BIN").value();
-    size_t base = dword(pal, 864) - 13, size = dword(pal, 868) - 13;
+    size_t base = pal_bin_offset(pal, 3), size = dword(pal, 868) - 13;
     if (base > bin.size() || size > bin.size() - base) { fatal("Invalid scroll BIN3 extent"); }
     std::vector<uint8_t> strings(bin.begin() + base, bin.begin() + base + size);
     if (!text || text > word(strings, 0)) { fatal("Invalid scroll text record"); }
@@ -65,7 +65,7 @@ ScrollText::ScrollText(const std::filesystem::path& root, unsigned background, u
         }
     }
     remaining_ = int(rows_.size() * 28 + 2);
-    for (unsigned c = 0; c < 3; ++c) { ink_[c] = uint8_t(unsigned(pal.at(254 * 3 + c)) * 255 / 63); }
+    for (unsigned c = 0; c < 3; ++c) { ink_[c] = vga_to_u8(pal.at(254 * 3 + c)); }
     background_.assign(640 * 480 * 4, 0);
     for (size_t i = 3; i < background_.size(); i += 4) { background_[i] = 255; }
     if (background)
@@ -76,7 +76,8 @@ ScrollText::ScrollText(const std::filesystem::path& root, unsigned background, u
         if (!texture_resources.active())
         {
             auto pcx = DiscResources(root).dat_entry(disc, background);
-            for (unsigned c = 0; c < 3; ++c) { ink_[c] = pcx.at(pcx.size() - 768 + 255 * 3 + c); }
+            auto pal = pcx_palette(pcx, "scroll text").value();
+            for (unsigned c = 0; c < 3; ++c) { ink_[c] = pal[255 * 3 + c]; }
         }
     }
 }
@@ -190,7 +191,7 @@ auto ScrollText::draw() const -> std::vector<uint8_t>
             size_t p = (size_t(y) * 640 + x) * 4;
             if (!layer[p + 3]) { continue; }
             const unsigned alpha = layer[p + 3];
-            for (unsigned c = 0; c < 3; ++c) { image[p + c] = uint8_t((unsigned(ink_[c]) * alpha + unsigned(image[p + c]) * (255 - alpha) + 127) / 255); }
+            for (unsigned c = 0; c < 3; ++c) { image[p + c] = blend_channel(ink_[c], image[p + c], alpha); }
         }
     }
     return image;

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "combat_visual.h"
 #include "disc.h"
 #include "events.h"
@@ -221,8 +221,6 @@ public:
     bool invisibility_present_pending() const;
     void invisibility_presented();
     std::vector<uint8_t> present_invisibility_viewport(std::optional<unsigned> side = std::nullopt) const;
-    Result<std::vector<uint8_t>> skill32_background(const std::vector<Events::Unit>& units, unsigned turn, unsigned caster, unsigned target, unsigned tint_source = 140, unsigned tint_amount = 45) const;
-    std::vector<uint8_t> skill32_frame(const std::vector<uint8_t>& background, const Skill32Visual::Frame& frame, const std::vector<Events::Unit>& units, unsigned turn, unsigned target, const Skill32Visual* visual = nullptr) const;
     Result<std::vector<uint8_t>> skill88_background(const std::vector<Events::Unit>& units, unsigned turn, unsigned caster, unsigned tint_amount = 50, unsigned tint_source = 233, std::optional<unsigned> partner = std::nullopt) const;
     std::vector<uint8_t> skill88_frame(const std::vector<uint8_t>& background, const SpellVisual& visual, const Events::Unit& actor, std::optional<size_t> frame_index = std::nullopt, const std::vector<Events::Unit>* occluders = nullptr, unsigned turn = 1) const;
     std::pair<int, int> constrained_camera(int x, int y) const;

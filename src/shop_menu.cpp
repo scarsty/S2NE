@@ -1,4 +1,4 @@
-﻿#include "shop_menu.h"
+#include "shop_menu.h"
 
 namespace s2ne
 {
@@ -204,7 +204,7 @@ auto ShopMenu::initialize(const std::filesystem::path& root, Disc disc) -> s2ne:
         auto binResult = read_shared_resource(root / "SUPERSP.BIN");
         if (!binResult) { return s2ne::Result<bool>::failure(binResult.error()); }
         auto bin = std::move(binResult).value();
-        size_t town = dword(pal_, 848 + 3 * 8) - 14, size = dword(pal_, 852 + 3 * 8) - 14;
+        size_t town = pal_bin_offset(pal_, 4), size = dword(pal_, 852 + 3 * 8) - 14;
         if (town > bin.size() || size > bin.size() - town)
         {
             return s2ne::Result<bool>::failure(make_error("Invalid original town BIN4"));
@@ -303,7 +303,7 @@ auto ShopMenu::role_bitmap(std::vector<uint8_t>& image, const std::vector<uint8_
             size_t q = (size_t(dy) * 640 + dx) * 4;
             for (unsigned k = 0; k < 3; ++k)
             {
-                image.at(q + k) = uint8_t(unsigned(pal_.at(ink * 3 + k)) * 255 / 63);
+                image.at(q + k) = vga_to_u8(pal_.at(ink * 3 + k));
             }
             image.at(q + 3) = 255;
         }
@@ -344,7 +344,7 @@ auto ShopMenu::outline(std::vector<uint8_t>& image, int left, int top, int right
         {
             if ((x != left && x != right && y != top && y != bottom) || x < 0 || x >= 640 || y < 0 || y >= 480) { continue; }
             size_t p = (size_t(y) * 640 + x) * 4;
-            for (unsigned k = 0; k < 3; ++k) { image.at(p + k) = uint8_t(unsigned(pal_.at(ink * 3 + k)) * 255 / 63); }
+            for (unsigned k = 0; k < 3; ++k) { image.at(p + k) = vga_to_u8(pal_.at(ink * 3 + k)); }
             image.at(p + 3) = 255;
         }
     }
@@ -890,7 +890,7 @@ auto ShopMenu::draw(const Save::State& state, FullWidthCanvas* canvas) const -> 
             size_t q = (size_t(y) * 640 + x) * 4;
             for (unsigned k = 0; k < 3; ++k)
             {
-                image.at(q + k) = uint8_t(unsigned(pal_.at(60 * 3 + k)) * 255 / 63);
+                image.at(q + k) = vga_to_u8(pal_.at(60 * 3 + k));
             }
             image.at(q + 3) = 255;
         };

@@ -1,4 +1,4 @@
-﻿#include "skill_damage_formula.h"
+#include "skill_damage_formula.h"
 
 namespace s2ne
 {
@@ -92,19 +92,18 @@ auto SkillDamageFormula::create(const std::filesystem::path& root) -> Result<Ski
     }
     auto& data = resources.value();
     SkillDamageFormula result;
-    result.numerator_ = int(int8_t(data.bin[data.config + 0x98]));
-    result.denominator_ = int(int8_t(data.bin[data.config + 0x99]));
+    result.numerator_ = data.config_values[0x98];
+    result.denominator_ = data.config_values[0x99];
     if (result.denominator_ <= 0)
     {
         return Result<SkillDamageFormula>::failure(make_error("Invalid sword94 divisor"));
     }
     ResourceReader palette(data.pal), bin(data.bin);
-    const unsigned address = palette.number(856, 4);
-    if (!palette || address < 12 || !bin.extent(address - 12, 9))
+    const size_t header = palette.pal_bin_offset(2, "Missing sword94 formula header");
+    if (!palette || !bin.extent(header, 9))
     {
         return Result<SkillDamageFormula>::failure(make_error("Missing sword94 formula header"));
     }
-    const size_t header = address - 12;
     const unsigned groups = data.bin[header + 1], records = data.bin[header + 7];
     const size_t start = header + 9 + size_t(groups) * 2;
     if (groups < 10 || groups > 11 || records < 94 || !bin.extent(header + 9, size_t(groups) * 2 + size_t(records) * 37)

@@ -1,4 +1,4 @@
-﻿#include "skill_damage_transaction.h"
+#include "skill_damage_transaction.h"
 
 namespace s2ne
 {
@@ -46,11 +46,7 @@ auto SkillDamageTransaction::create(const std::filesystem::path& root) -> s2ne::
     if (!damage_formula) { return s2ne::Result<SkillDamageTransaction>::failure(damage_formula.error()); }
     result.damage_formula_ = std::move(damage_formula).value();
     result.resolution_ = std::move(resolution).value();
-    auto& data = resources.value();
-    for (unsigned i = 0; i < 256; ++i)
-    {
-        result.config_[i] = int(int8_t(data.bin[data.config + i]));
-    }
+    result.config_ = resources.value().config_values;
     if (result.config_[0xE1] <= 0)
     {
         return s2ne::Result<SkillDamageTransaction>::failure(make_error("Invalid94 reward divisor"));
@@ -140,7 +136,7 @@ auto SkillDamageTransaction::preview(const Skills::Record& record,
     modifiers.target_spell_armor = target.abilities & 0x2000000;
     modifiers.target_equipment11 = resources.equipment_special(target, 11);
     modifiers.effect = record.effect();
-    const unsigned status3e = target.action_status_runtime ? target.action_status_runtime->at(0x3E) : target.status3e;
+    const unsigned status3e = target.effective_status(0x3E);
     s2ne::Random unused(1);
     if (record.effect() == 41 || record.effect() == 42)
     {
@@ -241,13 +237,12 @@ auto SkillDamageTransaction::execute(Skills& menu, Events::Unit& actor, Events::
     const auto record = menu.selected();
     const bool family = area_target && menu.damage_supported();
     const bool led_ally = ctx.player_controlled && actor.behavior == 1 && !actor.hostile();
-    if (!family || ((record.raw[32] & 7) && !ctx.partner) || request.unit_id != actor.id || request.appearance != actor.appearance || request.group != record.group || request.bit != record.bit || request.second != ctx.original_second_partition || !award || !menu.source_authorized(actor, record.group, record.bit) || (!actor.controllable() && !ctx.computer && !led_ally) || !(actor.status_flags & 0x80) || (actor.status_flags & 0x20) || actor.hp <= 0 || target.hp <= 0 || (record.raw[31] == 2 && actor.hostile() == target.hostile()) || (actor.id == target.id && actor.appearance == target.appearance) || !(target.status_flags & 0x80) || (target.status_flags & 0x20) || ctx.damage.difficulty < 1 || ctx.damage.difficulty > 5 || (!ctx.damage.friendly_army && !ctx.computer) || ctx.damage.conditions_mode || menu.resource_failure(actor, record) != Skills::Failure::none)
+    if (!family || ((record.raw[32] & 7) && !ctx.partner) || request.unit_id != actor.id || request.appearance != actor.appearance || request.group != record.group || request.bit != record.bit || request.second != ctx.original_second_partition || !award || !menu.source_authorized(actor, record.group, record.bit) || (!actor.controllable() && !ctx.computer && !led_ally) || !actor.active() || actor.hp <= 0 || target.hp <= 0 || (record.raw[31] == 2 && actor.hostile() == target.hostile()) || (actor.id == target.id && actor.appearance == target.appearance) || !target.active() || ctx.damage.difficulty < 1 || ctx.damage.difficulty > 5 || (!ctx.damage.friendly_army && !ctx.computer) || ctx.damage.conditions_mode || menu.resource_failure(actor, record) != Skills::Failure::none)
     {
         return out;
     }
-    int dx = 2 * (target.x - actor.x) + int(target.y & 1) - int(actor.y & 1), dy = target.y - actor.y;
-    unsigned status3d = actor.action_status_runtime ? actor.action_status_runtime->at(0x3D) : actor.status3d;
-    if ((!family && std::max(std::abs(dx), std::abs(dy)) > 3) || ((status3d & 0x40) && !request.second))
+    unsigned status3d = actor.effective_status(0x3D);
+    if ((status3d & 0x40) && !request.second)
     {
         return out;
     }
@@ -318,9 +313,9 @@ auto SkillDamageTransaction::execute(Skills& menu, Events::Unit& actor, Events::
         report_error(raw.error());
         return out;
     }
-    const unsigned status39 = t.action_status_runtime ? t.action_status_runtime->at(0x39) : t.status39.value_or(0);
-    const unsigned target3d = t.action_status_runtime ? t.action_status_runtime->at(0x3D) : t.status3d;
-    const unsigned status3e = t.action_status_runtime ? t.action_status_runtime->at(0x3E) : t.status3e;
+    const unsigned status39 = t.effective_status(0x39);
+    const unsigned target3d = t.effective_status(0x3D);
+    const unsigned status3e = t.effective_status(0x3E);
     auto modifiers = ctx.damage;
     modifiers.target_direction_guard = t.abilities & 0x2000;
     if (family)

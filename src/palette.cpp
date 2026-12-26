@@ -1,4 +1,4 @@
-#include "palette.h"
+﻿#include "palette.h"
 
 namespace s2ne
 {
@@ -164,7 +164,7 @@ Palette::Palette(const std::vector<uint8_t>& palette) : borrowed_palette_(&palet
         uint32_t packed = 0;
         for (unsigned k = 0; k < 3; ++k)
         {
-            packed |= uint32_t(unsigned(palette[c * 3 + k]) * 255 / 63) << (k * 8);
+            packed |= uint32_t(unsigned(vga_to_u8(palette[c * 3 + k]))) << (k * 8);
         }
         rgb_[c] = packed;
     }
@@ -284,7 +284,7 @@ auto Palette::try_transform_rect(std::vector<uint8_t>& destination, int left, in
             size_t p = (size_t(y) * stride + x) * 4;
             for (unsigned k = 0; k < 3; ++k)
             {
-                const unsigned target = unsigned(palette_bytes()[targets_[table] * 3 + k]) * 255 / 63;
+                const unsigned target = unsigned(vga_to_u8(palette_bytes()[targets_[table] * 3 + k]));
                 destination[p + k] = uint8_t((unsigned(destination[p + k]) * (100 - amounts_[table]) + target * amounts_[table]) / 100);
             }
         }

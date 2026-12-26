@@ -1,11 +1,11 @@
-﻿#include "script_predicates.h"
+#include "script_predicates.h"
 
 namespace s2ne
 {
 auto script_refresh_role(Events::Unit& unit, unsigned percentage, int carry_limit, bool doubled_mp) -> void
 {
     // 使用标准NE禁止恢复状态；DR22541的模式18恢复不显示浮字。
-    const uint8_t status = unit.action_status_runtime ? (*unit.action_status_runtime)[0x3E] : unit.status3e;
+    const uint8_t status = unit.effective_status(0x3E);
     if (!(status & 1))
     {
         auto restore = [percentage](int& current, int maximum, int limit, bool doubled)

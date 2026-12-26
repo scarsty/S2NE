@@ -18,21 +18,18 @@ auto Shop::price(unsigned id) const -> unsigned
     return std::move(result).value();
 }
 
-auto Shop::get(std::span<const uint8_t> bytes, size_t p) -> uint32_t
-{
-    return uint32_t(bytes[p]) | (uint32_t(bytes[p + 1]) << 8) | (uint32_t(bytes[p + 2]) << 16) | (uint32_t(bytes[p + 3]) << 24);
-}
+auto Shop::get(std::span<const uint8_t> bytes, size_t p) -> uint32_t { return read_le(bytes, p, 4); }
 
 Shop::Shop(const std::filesystem::path& root, InitializationTag) {}
 
 auto Shop::initialize(const std::filesystem::path& root) -> s2ne::Result<bool>
 {
-    std::ifstream f(root / "ITEMSP.BIN", std::ios::binary);
-    if (!f)
+    auto loaded = read_shared_resource(root / "ITEMSP.BIN");
+    if (!loaded)
     {
         return s2ne::Result<bool>::failure(make_error("Missing original shop items"));
     }
-    items_ = { std::istreambuf_iterator<char>(f), {} };
+    items_ = std::move(loaded).value();
     if (items_.size() < 2)
     {
         return s2ne::Result<bool>::failure(make_error("Truncated shop item header"));
