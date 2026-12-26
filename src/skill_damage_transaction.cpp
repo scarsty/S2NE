@@ -1,4 +1,4 @@
-#include "skill_damage_transaction.h"
+﻿#include "skill_damage_transaction.h"
 
 namespace s2ne
 {
@@ -148,79 +148,6 @@ auto SkillDamageTransaction::preview(const Skills::Record& record,
     return resolution_.try_resolve(ctx.hit, raw.value(), target.hp, ctx.elevation, modifiers, unused, 0,
         record.word(21), (modifiers.target_status39 & 2) || (modifiers.target_status3d & 0x20) || (status3e & 2),
         record.raw[33] & 128, hit_source, false);
-}
-
-auto SkillDamageTransaction::execute_area(Skills& menu, Events::Unit& actor,
-    std::vector<Events::Unit>& targets, const Events::Unit& center, const Events& resources,
-    s2ne::Random& random, const std::vector<Context>& contexts, const Award& award,
-    std::vector<uint8_t>& army_inventory, const PromotionTransaction& equipment, Events::Unit* partner) const -> s2ne::Result<AreaResult>
-{
-    auto fail = []
-    {
-        return s2ne::Result<AreaResult>::failure(make_error("Original466082 area transaction rejected"));
-    };
-    if (!menu.damage_supported() || menu.page() != Skills::Page::requested || targets.empty() || targets.size() != contexts.size() || !award || !menu.sleep2_center_in_range(actor, center)) { return fail(); }
-    auto a = actor;
-    const bool cooperative = menu.selected().raw[32] & 7;
-    if (cooperative && (!partner || !menu.request() || partner->id != menu.request()->partner_id || partner->appearance != menu.request()->partner_appearance || !menu.cooperative_pair(actor, *partner) || menu.resource_failure(*partner, menu.selected()) != Skills::Failure::none)) { return fail(); }
-    auto p = partner ? *partner : actor;
-    auto staged = targets;
-    auto stream = random;
-    auto inventory = army_inventory;
-    AreaResult out;
-    int successes = 0;
-    for (size_t i = 0; i < staged.size(); ++i)
-    {
-        auto& target = staged[i];
-        if (!menu.sleep2_area(center, target) || !menu.status_area_target(actor, target)) { return fail(); }
-        auto single = menu;
-        auto unit = a;
-        auto context = contexts[i];
-        context.payment_state = 2;
-        context.partner = cooperative ? &p : nullptr;
-        auto packet = execute(single, unit, target, resources, stream, context, [](auto&, auto&, int, int, unsigned)
-            {
-                return true;
-            },
-            &inventory, &equipment, true);
-        if (!packet.applied) { return s2ne::Result<AreaResult>::failure(make_error("Original46618D target failure " + std::to_string(int(packet.failure)) + " target=" + std::to_string(target.id) + " flags=" + std::to_string(target.status_flags))); }
-        a.ending_kills = unit.ending_kills;
-        out.raw_xp += packet.raw_xp;
-        successes += packet.damage != 0;
-        out.targets.push_back(packet);
-    }
-    out.proficiency = (6 + successes + int(uint16_t(a.ending_kills - actor.ending_kills)) - int(contexts.front().damage.difficulty)) * 10 / 3 + 10;
-    if (cooperative)
-    {
-        for (const auto& target : staged)
-        {
-            if (target.id == p.id && target.appearance == p.appearance) { p = target; }
-        }
-    }
-    if (cooperative)
-    {
-        out.raw_xp = std::max(1, out.raw_xp / 2);
-        if (!award(p, stream, out.raw_xp, out.proficiency, menu.selected().group)) { return fail(); }
-    }
-    if (!award(a, stream, out.raw_xp, out.proficiency, menu.selected().group)) { return fail(); }
-    Skills::ExecutionContext payment;
-    payment.skill_payment_state = contexts.front().payment_state;
-    menu.pay_staged(a, payment, actor.abilities);
-    if (cooperative) { menu.pay_staged(p, payment, partner->abilities); }
-    if (cooperative)
-    {
-        for (auto& target : staged)
-        {
-            if (target.id == p.id && target.appearance == p.appearance) { target = p; }
-        }
-    }
-    actor = std::move(a);
-    targets = std::move(staged);
-    random = stream;
-    army_inventory = std::move(inventory);
-    if (cooperative) { *partner = std::move(p); }
-    menu.cancel();
-    return s2ne::Result<AreaResult>::success(std::move(out));
 }
 
 auto SkillDamageTransaction::execute(Skills& menu, Events::Unit& actor, Events::Unit& target, const Events& resources,

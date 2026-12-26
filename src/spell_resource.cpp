@@ -1,4 +1,4 @@
-#include "spell_resource.h"
+﻿#include "spell_resource.h"
 
 namespace s2ne
 {

@@ -1,4 +1,4 @@
-#include "invisibility.h"
+﻿#include "invisibility.h"
 
 namespace s2ne
 {

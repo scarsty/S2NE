@@ -1,4 +1,4 @@
-#include "combat_visual.h"
+﻿#include "combat_visual.h"
 
 namespace s2ne
 {

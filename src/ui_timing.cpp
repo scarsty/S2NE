@@ -1,4 +1,4 @@
-#include "ui_timing.h"
+﻿#include "ui_timing.h"
 
 namespace s2ne
 {

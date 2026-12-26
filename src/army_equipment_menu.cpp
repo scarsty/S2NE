@@ -57,7 +57,7 @@ auto ArmyEquipmentMenu::create(const std::filesystem::path& root, const Save::St
 {
     auto restored = SaveBridge::try_restore(root, state);
     if (!restored) { return Result<ArmyEquipmentMenu>::failure(restored.error()); }
-    auto help = read_resource(resolve_content_file(root, "ITEMHLSP.BIN"));
+    auto help = read_shared_resource(resolve_content_file(root, "ITEMHLSP.BIN"));
     if (!help) { return Result<ArmyEquipmentMenu>::failure(help.error()); }
     const auto& bytes = help.value();
     if (bytes.size() < 2) { return Result<ArmyEquipmentMenu>::failure(make_error("Truncated ITEMHLSP header")); }
@@ -121,8 +121,6 @@ auto ArmyEquipmentMenu::take_changed() -> bool { return std::exchange(changed_, 
 auto ArmyEquipmentMenu::selected_role() const -> size_t { return roles_.at(first_role_ + role_row_); }
 
 auto ArmyEquipmentMenu::selected_slot() const -> size_t { return slot_; }
-
-auto ArmyEquipmentMenu::recipient_count() const -> size_t { return roles_.size(); }
 
 auto ArmyEquipmentMenu::choices() const -> const std::vector<unsigned int>& { return choices_; }
 

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <SDL3/SDL_events.h>
 #include <deque>
 #include <vector>

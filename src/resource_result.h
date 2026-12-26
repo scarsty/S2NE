@@ -46,7 +46,15 @@ std::filesystem::path default_content_root(const std::filesystem::path& root);
 std::filesystem::path content_installation_root(const std::filesystem::path& root);
 std::filesystem::path resolve_content_file(const std::filesystem::path& root, const std::filesystem::path& relative);
 std::filesystem::path stage_content_file(const std::filesystem::path& root, const std::filesystem::path& relative);
+enum class ContentPack
+{
+    ne,
+    dr,
+    s1
+};
 Result<std::optional<FakeJson>> read_content_manifest(const std::filesystem::path& root);
+ContentPack content_pack(const FakeJson& manifest);
+ContentPack content_pack(const std::filesystem::path& root);
 bool is_s1_content(const std::filesystem::path& root);
 Result<std::span<const uint8_t>> pcx_palette(std::span<const uint8_t> bytes, const char* context = "PCX");
 struct DecodedPcx

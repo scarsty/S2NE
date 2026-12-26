@@ -1,4 +1,4 @@
-#include "app_campaign.h"
+﻿#include "app_campaign.h"
 #include <iostream>
 namespace s2ne
 {

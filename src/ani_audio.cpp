@@ -11,7 +11,7 @@ auto original_ani_frame_ms(unsigned type, unsigned speed) -> unsigned
 
 auto AniAudio::create(const std::filesystem::path& root) -> Result<AniAudio>
 {
-    auto pal = read_resource(root / "SUPERSP.PAL");
+    auto pal = read_shared_resource(root / "SUPERSP.PAL");
     auto bin = read_shared_resource(root / "SUPERSP.BIN");
     if (!pal) { return Result<AniAudio>::failure(pal.error()); }
     if (!bin) { return Result<AniAudio>::failure(bin.error()); }

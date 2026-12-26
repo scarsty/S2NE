@@ -1,16 +1,10 @@
-#include "save_menu.h"
+﻿#include "save_menu.h"
 
 namespace s2ne
 {
 auto SaveMenu::Slot::occupied() const -> bool { return description[0] != 0; }
 
 auto SaveMenu::try_read(const std::filesystem::path& path) -> s2ne::Result<SharedBytes> { return read_shared_resource(path); }
-
-auto SaveMenu::sprite_position() const -> size_t
-{
-    size_t group = dword(pal_, 816) - 57;
-    return group + dword(cel_, group + 2 + (resource_id - 142) * 8);
-}
 
 auto SaveMenu::pixel(std::vector<uint8_t>& image, int x, int y, unsigned c) const -> void { put_palette_pixel(image, pal_, x, y, c); }
 

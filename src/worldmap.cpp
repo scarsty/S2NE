@@ -1,4 +1,4 @@
-#include "worldmap.h"
+﻿#include "worldmap.h"
 
 namespace s2ne
 {
@@ -286,8 +286,6 @@ auto Worldmap::enable_presentation_timing() -> void
 
 auto Worldmap::frame_presented() -> void { presented_ = true; }
 
-auto Worldmap::fade_level() const -> unsigned { return fade_; }
-
 auto Worldmap::tick(unsigned now) -> void
 {
     if (!presented_ || closed_)
@@ -359,8 +357,6 @@ auto Worldmap::tick(unsigned now) -> void
 auto Worldmap::closed() const -> bool { return closed_; }
 
 auto Worldmap::hovered() const -> unsigned { return hovered_; }
-
-auto Worldmap::scroll_delay() const -> unsigned { return delay_; }
 
 auto Worldmap::viewport() const -> std::pair<int, int> { return { x_, y_ }; }
 

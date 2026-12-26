@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "FakeJson.h"
 #include "events.h"
 #include "menu.h"
@@ -17,8 +17,7 @@ class Battle;
 class Campaign
 {
     std::filesystem::path root_;
-    SharedBytes bin_, pal_, cel_, prg_;
-    std::vector<uint8_t> items_;
+    SharedBytes bin_, pal_, cel_, prg_, items_;
     Menu font_;
     bool s1_directions_{};
     size_t table() const;
@@ -82,7 +81,6 @@ public:
         std::vector<StoryAnimationRole> roles;
     };
     static s2ne::Result<StoryAnimationGroup> try_story_animation_group(const Events& events, size_t begin);
-    static StoryAnimationGroup story_animation_group(const Events& events, size_t begin);
     struct StoryMovementRole
     {
         unsigned id{};
@@ -97,13 +95,10 @@ public:
         std::vector<StoryMovementRole> roles;
     };
     static s2ne::Result<StoryMovementGroup> try_story_movement_group(const Events& events, size_t event);
-    static StoryMovementGroup story_movement_group(const Events& events, size_t event);
     static s2ne::Result<unsigned> try_completed_story_route(const Events& source, const Events& completed, unsigned header_next = 0);
     static unsigned completed_story_route(const Events& source, const Events& completed, unsigned header_next = 0);
     unsigned selected_route(const Events& completed) const;
-    s2ne::Result<bool> try_import_animation_sequences(const std::filesystem::path& path);
     s2ne::Result<unsigned> try_animation_sequence_length(unsigned appearance, unsigned sequence) const;
-    unsigned animation_sequence_length(unsigned appearance, unsigned sequence) const;
     s2ne::Result<bool> try_protagonist_at_exit(const Events& events) const;
     bool protagonist_at_exit(const Events& events) const;
     bool s1_side_cell(unsigned map_id, int x, int y) const;
@@ -129,7 +124,6 @@ public:
     };
     static std::optional<SaveRequest> save_request(SavePoint point, unsigned original_mode, unsigned turn);
     // 436138/436170 request only; never write original SAVE fixtures here.
-    static std::optional<unsigned> autosave_slot(unsigned original_mode, unsigned turn, bool before_story);
     // Type1 recruit, type2 departure, type3 money, type4 item.
     // Adapter stages all original effects on a copy and commits once; failed or
     // unsupported effects cannot leave a partially rewarded live campaign.
@@ -144,7 +138,6 @@ public:
         live = std::move(next);
         return true;
     }
-    static unsigned victory_experience(unsigned xp);
     // Verified 46243A reward panel subset (recruit/money/items); not the 410C86 hub.
     // Call only after reward effects are staged, and await confirm before +30 XP.
     s2ne::Result<bool> try_render_rewards_validated(std::vector<uint8_t>& image, const Stage& s,

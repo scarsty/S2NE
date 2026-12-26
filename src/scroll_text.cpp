@@ -1,4 +1,4 @@
-#include "scroll_text.h"
+﻿#include "scroll_text.h"
 
 namespace s2ne
 {
@@ -29,7 +29,7 @@ ScrollText::ScrollText(const std::filesystem::path& root, unsigned background, u
             }
         }
     }
-    auto pal = read_resource(root / "SUPERSP.PAL").value();
+    auto pal = read_shared_resource(root / "SUPERSP.PAL").value();
     auto bin = read_shared_resource(root / "SUPERSP.BIN").value();
     size_t base = pal_bin_offset(pal, 3), size = dword(pal, 868) - 13;
     if (base > bin.size() || size > bin.size() - base) { fatal("Invalid scroll BIN3 extent"); }

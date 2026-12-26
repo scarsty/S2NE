@@ -1,4 +1,4 @@
-#include "initialization.h"
+﻿#include "initialization.h"
 #include "path_encoding.h"
 
 namespace s2ne
@@ -204,16 +204,6 @@ auto Initialization::try_placement_map(const std::filesystem::path& root, unsign
     return Result<PlacementMap>::success(std::move(result));
 }
 
-auto Initialization::placement_map(const std::filesystem::path& root, unsigned map) const -> PlacementMap
-{
-    auto result = try_placement_map(root, map);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
-
 auto Initialization::place(int x, int y, const PlacementMap& map, std::span<const Save::UnitRecord> first, std::span<const Save::UnitRecord> second) -> std::pair<int, int>
 {
     auto occupied = [&](int cx, int cy)
@@ -300,7 +290,7 @@ auto Initialization::create(const std::filesystem::path& root) -> Result<Initial
         }
         *pair.first = std::move(bytes).value();
     }
-    auto items = read_resource(root / "ITEMSP.BIN");
+    auto items = read_shared_resource(root / "ITEMSP.BIN");
     if (!items) { return Result<Initialization>::failure(items.error()); }
     result.items_ = std::move(items).value();
     return Result<Initialization>::success(std::move(result));
@@ -339,7 +329,7 @@ auto Initialization::empty_group() const -> Save::Group
 auto Initialization::try_summon_source(unsigned army, unsigned appearance, int level, int x, int y,
     RandomStream& random, const Promotion& promotion, const RandomStream::TimeSource& time) const -> Result<Source>
 {
-    const auto kinds = read_resource(root_ / "KINDSP.BIN");
+    const auto kinds = read_shared_resource(root_ / "KINDSP.BIN");
     if (!kinds) { return Result<Source>::failure(kinds.error()); }
     ResourceReader reader(kinds.value());
     const unsigned count = reader.number(4), records = reader.number(18, 4);
@@ -401,7 +391,7 @@ auto Initialization::try_new_summon_role(const Source& source, unsigned index, u
     {
         return Result<Save::UnitRecord>::failure(make_error("Unsupported44494E summon owner/army adjustment"));
     }
-    const auto loaded = read_resource(root_ / "KINDSP.BIN");
+    const auto loaded = read_shared_resource(root_ / "KINDSP.BIN");
     if (!loaded) { return Result<Save::UnitRecord>::failure(loaded.error()); }
     const auto& kinds = loaded.value();
     auto word = [&](unsigned offset)
@@ -1599,76 +1589,6 @@ auto Initialization::try_grant_source_consumables(Save::Group& group, const Sour
     return Result<bool>::success(true);
 }
 
-auto Initialization::grant_source_consumables(Save::Group& group, const Source& source) const -> void
-{
-    auto result = try_grant_source_consumables(group, source);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-}
-
-auto Initialization::new_role(const Source& source, const Events::Unit& numeric, unsigned index, const PlacementMap& map,
-    std::span<const Save::UnitRecord> first, std::span<const Save::UnitRecord> second) const -> Save::UnitRecord
-{
-    auto result = try_new_role(source, numeric, index, map, first, second);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
-
-auto Initialization::insert_arrivals(const Save::State& before, const Events& expanded, unsigned turn, const PlacementMap& map, bool enemies_only, bool transition_allies) const -> Save::State
-{
-    auto result = try_insert_arrivals(before, expanded, turn, map, enemies_only, transition_allies);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
-
-auto Initialization::insert_scripted_roles(const Save::State& before, const Events& expanded, size_t event, const PlacementMap& map) const -> Save::State
-{
-    auto result = try_insert_scripted_roles(before, expanded, event, map);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
-
-auto Initialization::learn_scripted_range(const Save::State& before, const Events& current, size_t event) const -> Save::State
-{
-    auto result = try_learn_scripted_range(before, current, event);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
-
-auto Initialization::mutate_scripted_control(const Save::State& before, const Events& current, size_t event) const -> Save::State
-{
-    auto result = try_mutate_scripted_control(before, current, event);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
-
-auto Initialization::reset_scripted_role(const Save::State& before, const Events& current, size_t event) const -> Save::State
-{
-    auto result = try_reset_scripted_role(before, current, event);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
-
 auto Initialization::fresh(const std::filesystem::path& root, unsigned stage, unsigned difficulty,
     const std::array<uint8_t, 80>& opening_flags, const Setup& setup) const -> Save::State
 {
@@ -1690,13 +1610,4 @@ auto Initialization::transition_stage(const std::filesystem::path& root, const S
     return std::move(result).value();
 }
 
-auto Initialization::transition_stage2(const std::filesystem::path& root, const Save::State& settled, const Events& deployed) const -> Save::State
-{
-    auto result = try_transition_stage2(root, settled, deployed);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
 }    //namespace s2ne

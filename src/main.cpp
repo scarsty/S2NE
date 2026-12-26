@@ -1,4 +1,4 @@
-#include "app_runtime.h"
+﻿#include "app_runtime.h"
 #include "runtime_diagnostics.h"
 #include "terminal_output.h"
 #include <SDL3/SDL_main.h>

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "ability_buffs.h"
 #include "combat.h"
 #include "damage_records.h"
@@ -215,8 +215,6 @@ public:
     std::optional<int> friendly_target_chance(const Events::Unit& target) const;
     bool healing1_in_range(const Events::Unit& actor, const Events::Unit& target) const;
     bool selection_cell_in_range(const Events::Unit& actor, int x, int y) const;
-    Result execute_healing1(Events::Unit& actor, Events::Unit& target, const Events& events,
-        s2ne::Random& random, ExecutionContext context, const AwardAdapter& award);
     struct HostileResult
     {
         bool applied{}, hit{}, immune{};
@@ -267,14 +265,6 @@ public:
     std::vector<std::pair<int, int>> radial_cells(const Events::Unit& center, bool preserve_ray_slots = false) const;
     bool viewport_area_cell(int x, int y) const;
     bool sleep2_area(const Events::Unit& center, const Events::Unit& target) const;
-    s2ne::Result<HostileResult> execute_sleep2(Events::Unit& actor, std::vector<Events::Unit>& targets,
-        const Events::Unit& center, s2ne::Random& random, ExecutionContext context, const AwardAdapter& award);
-    s2ne::Result<HostileResult> execute_blessing3(Events::Unit& actor, std::vector<Events::Unit>& targets,
-        const Events::Unit& center, s2ne::Random& random, ExecutionContext context, const AwardAdapter& award);
-    s2ne::Result<HostileResult> execute_strengthening_status(Events::Unit& actor, std::vector<Events::Unit>& targets,
-        const Events::Unit& center, const Events& events, s2ne::Random& random, ExecutionContext context, const AwardAdapter& award);
-    s2ne::Result<HostileResult> execute_restoration(Events::Unit& actor, std::vector<Events::Unit>& targets,
-        const Events::Unit& center, const Events& events, s2ne::Random& random, ExecutionContext context, const AwardAdapter& award);
     bool hostile_supported() const;
     template <class ValidCell, class Visible>
     bool selection_has_target(const Events::Unit& actor, const std::vector<Events::Unit>& units, unsigned turn, ValidCell valid, Visible visible) const
@@ -308,10 +298,6 @@ public:
     }
     // 401146 builds concentric diamond rings; record17 is the radius, not AP.
     bool hostile_in_range(const Events::Unit& actor, const Events::Unit& target) const;
-    HostileResult execute_hostile(Events::Unit& actor, Events::Unit& target,
-        s2ne::Random& random, ExecutionContext context, const PromotionTransaction& equipment, const AwardAdapter& award);
-    s2ne::Result<HostileResult> execute_curse33(Events::Unit& actor, Events::Unit& target,
-        s2ne::Random& random, ExecutionContext context, const AwardAdapter& award);
     enum class Handler
     {
         unavailable,
@@ -329,7 +315,6 @@ public:
         spirit46864F
     };
     Handler handler(bool summon_ready = false) const;
-    bool pipeline_supported() const;
     template <class ValidCell>
     std::vector<size_t> collect_targets(const Events::Unit& actor, const Events::Unit& center,
         const std::vector<Events::Unit>& units, unsigned turn, ValidCell valid) const

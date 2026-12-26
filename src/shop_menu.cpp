@@ -1,4 +1,4 @@
-#include "shop_menu.h"
+﻿#include "shop_menu.h"
 
 namespace s2ne
 {
@@ -435,8 +435,6 @@ auto ShopMenu::enable_presentation_timing() -> void { presentation_driven_ = tru
 
 auto ShopMenu::transitioning() const -> bool { return fade_step_ < 16; }
 
-auto ShopMenu::fade_step() const -> unsigned { return fade_step_; }
-
 auto ShopMenu::frame_presented() -> void
 {
     if (fade_step_ < 16)
@@ -489,8 +487,6 @@ auto ShopMenu::tick(unsigned now, Save::State& state) -> void
         held_stamp_ = now;
     }
 }
-
-auto ShopMenu::recipient_first() const -> size_t { return recipient_first_; }
 
 auto ShopMenu::recipient_index() const -> size_t { return recipient_; }
 

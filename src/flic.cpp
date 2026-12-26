@@ -140,14 +140,6 @@ Flic::Flic(std::vector<uint8_t> bytes)
     *this = std::move(result).value();
 }
 
-auto Flic::rewind() -> void
-{
-    position = first_position_;
-    frame = 0;
-    std::fill(pixels.begin(), pixels.end(), 0);
-    palette.fill(0);
-}
-
 auto Flic::try_next(std::vector<uint8_t>& rgba) -> Result<bool>
 {
     auto candidate = *this;

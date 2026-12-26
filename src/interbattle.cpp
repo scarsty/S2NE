@@ -1,4 +1,4 @@
-#include "interbattle.h"
+﻿#include "interbattle.h"
 #include "town_data.h"
 
 namespace s2ne

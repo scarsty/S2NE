@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "campaign.h"
 #include "promotion_transaction.h"
 #include "save_bridge.h"
@@ -10,8 +10,7 @@ namespace s2ne
 class Initialization
 {
     std::filesystem::path root_;
-    SharedBytes bin_, pal_, prg_;
-    std::vector<uint8_t> items_;
+    SharedBytes bin_, pal_, prg_, items_;
     std::vector<std::pair<unsigned, unsigned>> npc_classes_;
     static unsigned get(const std::vector<uint8_t>& b, size_t p, unsigned n = 2);
     size_t entry(unsigned id) const;
@@ -48,7 +47,6 @@ public:
         bool accepts(int x, int y) const;
     };
     Result<PlacementMap> try_placement_map(const std::filesystem::path& root, unsigned map) const;
-    PlacementMap placement_map(const std::filesystem::path& root, unsigned map) const;
     static std::pair<int, int> place(int x, int y, const PlacementMap& map, std::span<const Save::UnitRecord> first, std::span<const Save::UnitRecord> second);
     Initialization() = default;
     static Result<Initialization> create(const std::filesystem::path& root);
@@ -113,17 +111,8 @@ public:
     Result<Save::State> try_transition_stage2(const std::filesystem::path& root, const Save::State& settled, const Events& deployed) const;
     // Call only when 4443B3 creates a NEW role, never for a 444068 reused role.
     Result<bool> try_grant_source_consumables(Save::Group& group, const Source& source) const;
-    void grant_source_consumables(Save::Group& group, const Source& source) const;
-    Save::UnitRecord new_role(const Source& source, const Events::Unit& numeric, unsigned index, const PlacementMap& map,
-        std::span<const Save::UnitRecord> first, std::span<const Save::UnitRecord> second) const;
-    Save::State insert_arrivals(const Save::State& before, const Events& expanded, unsigned turn, const PlacementMap& map, bool enemies_only = false, bool transition_allies = false) const;
-    Save::State insert_scripted_roles(const Save::State& before, const Events& expanded, size_t event, const PlacementMap& map) const;
-    Save::State learn_scripted_range(const Save::State& before, const Events& current, size_t event) const;
-    Save::State mutate_scripted_control(const Save::State& before, const Events& current, size_t event) const;
-    Save::State reset_scripted_role(const Save::State& before, const Events& current, size_t event) const;
     Save::State fresh(const std::filesystem::path& root, unsigned stage, unsigned difficulty,
         const std::array<uint8_t, 80>& opening_flags, const Setup& setup) const;
     Save::State transition_stage(const std::filesystem::path& root, const Save::State& settled, const Events& deployed) const;
-    Save::State transition_stage2(const std::filesystem::path& root, const Save::State& settled, const Events& deployed) const;
 };
 }    //namespace s2ne

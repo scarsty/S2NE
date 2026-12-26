@@ -142,8 +142,6 @@
     <ClCompile Include="src\wide_viewport.cpp" />
     <ClCompile Include="src\settings.cpp" />
     <ClCompile Include="src\battle_reports.cpp" />
-    <ClCompile Include="src\ZipFile2.cpp" />
-    <ClCompile Include="src\filefunc.cpp" />
     <ClInclude Include="src\*.h" />
     <ClInclude Include="src\generated\functions.h" />
     <None Include="README.md" />

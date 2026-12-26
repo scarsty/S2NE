@@ -1,4 +1,4 @@
-#include "hostile_status.h"
+﻿#include "hostile_status.h"
 
 namespace s2ne
 {

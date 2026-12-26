@@ -1,4 +1,4 @@
-#include "stdio_protocol.h"
+﻿#include "stdio_protocol.h"
 
 namespace s2ne
 {

@@ -1,4 +1,4 @@
-#include "skill_visual.h"
+﻿#include "skill_visual.h"
 
 namespace s2ne
 {

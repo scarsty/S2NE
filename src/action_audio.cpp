@@ -4,18 +4,17 @@ namespace s2ne
 {
 auto original_skill_sounds(const std::filesystem::path& root, unsigned cursor) -> Result<std::vector<uint8_t>>
 {
-    auto pal = read_resource(root / "SUPERSP.PAL");
+    auto pal = read_shared_resource(root / "SUPERSP.PAL");
     auto bin = read_shared_resource(root / "SUPERSP.BIN");
     if (!pal) { return Result<std::vector<uint8_t>>::failure(pal.error()); }
     if (!bin) { return Result<std::vector<uint8_t>>::failure(bin.error()); }
     ResourceReader p(pal.value()), b(bin.value());
-    unsigned encoded = p.number(920, 4);
-    if (!p || encoded < 20) { return Result<std::vector<uint8_t>>::failure(make_error("Invalid skill sound table")); }
-    size_t start = encoded - 20;
+    const size_t start = p.pal_bin_offset(10, "Invalid skill sound table");
+    if (!p) { return Result<std::vector<uint8_t>>::failure(p.error()); }
     unsigned count = b.number(start);
     size_t sounds = start + 2 + size_t(count) * 4;
     unsigned length = b.number(sounds);
-    if (count != 115 || length < count || !b.extent(sounds + 2, length))
+    if (!count || length < count || !b.extent(sounds + 2, length))
     {
         return Result<std::vector<uint8_t>>::failure(make_error("Invalid skill sound extent"));
     }

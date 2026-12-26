@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "events.h"
 #include "palette.h"
 namespace s2ne

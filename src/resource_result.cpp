@@ -264,8 +264,9 @@ auto read_stage_resource(const std::filesystem::path& path) -> Result<Bytes>
     if (!manifest_result.value()) { return binary; }
     const auto& content = *manifest_result.value();
     const auto manifest = root / "content.json";
-    if (!content.contains("name") || (content.at("name") != "DR" && content.at("name") != "S1")) { return binary; }
-    auto palette = read_resource(root / "SUPERSP.PAL");
+    const auto pack = content_pack(content);
+    if (pack == ContentPack::ne) { return binary; }
+    auto palette = read_shared_resource(root / "SUPERSP.PAL");
     if (!palette) { return Result<Bytes>::failure(palette.error()); }
     ResourceReader pal(palette.value()), reader(binary.value());
     const size_t table = pal.pal_bin_offset(1, "Invalid converted stage table address");
@@ -286,7 +287,7 @@ auto read_stage_resource(const std::filesystem::path& path) -> Result<Bytes>
             source = stage_content_file(root, "stage-" + std::to_string(id) + ".json");
             std::ifstream input(source, std::ios::binary);
             if (!input) { return Result<Bytes>::failure(make_error("Cannot open converted stage JSON: " + path_utf8(source))); }
-            apply_stage_json(binary.value(), table, id, Json::parse(input), content.at("name") == "S1");
+            apply_stage_json(binary.value(), table, id, Json::parse(input), pack == ContentPack::s1);
             source = manifest;
         }
     } catch (const Json::exception& error)
@@ -448,10 +449,23 @@ auto read_content_manifest(const std::filesystem::path& root) -> Result<std::opt
     return Result<std::optional<FakeJson>>::success(std::move(content));
 }
 
-auto is_s1_content(const std::filesystem::path& root) -> bool
+auto content_pack(const FakeJson& manifest) -> ContentPack
+{
+    const auto name = manifest.value("name", std::string{});
+    if (name == "DR") { return ContentPack::dr; }
+    if (name == "S1") { return ContentPack::s1; }
+    return ContentPack::ne;
+}
+
+auto content_pack(const std::filesystem::path& root) -> ContentPack
 {
     auto manifest = read_content_manifest(root);
-    return manifest && manifest.value() && manifest.value()->value("name", std::string{}) == "S1";
+    return (manifest && manifest.value()) ? content_pack(*manifest.value()) : ContentPack::ne;
+}
+
+auto is_s1_content(const std::filesystem::path& root) -> bool
+{
+    return content_pack(root) == ContentPack::s1;
 }
 
 auto pcx_palette(std::span<const uint8_t> bytes, const char* context) -> Result<std::span<const uint8_t>>

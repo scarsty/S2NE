@@ -1,4 +1,4 @@
-#include "unit_status.h"
+﻿#include "unit_status.h"
 
 namespace s2ne
 {
@@ -17,7 +17,6 @@ auto UnitStatus::rectangle(std::vector<uint8_t>& image, int x, int y, int right,
 
 auto UnitStatus::try_portrait(std::vector<uint8_t>& image, unsigned id, int x, int y) const -> s2ne::Result<bool>
 {
-    if (!imported_png_directory_.empty()) { return try_draw_imported_portrait(image, id, x, y, true); }
     if (!imported_portraits_.empty())
     {
         ResourceReader reader(imported_portraits_);
@@ -40,56 +39,9 @@ auto UnitStatus::try_portrait(std::vector<uint8_t>& image, unsigned id, int x, i
     return draw_original_sprite(image, cel_, pal_, p, true, x, y, ZeroRun::transparent);
 }
 
-auto UnitStatus::try_import_png_portraits(const std::filesystem::path& directory) -> Result<bool>
-{
-    std::ifstream input(directory / "manifest.json");
-    const auto manifest = FakeJson::parse(input, nullptr, false);
-    if (!manifest.is_object() || !manifest.contains("count") || !manifest.at("count").is_number_unsigned()
-        || manifest.at("count").get<uint64_t>() == 0 || manifest.at("count").get<uint64_t>() > 65535)
-    {
-        return Result<bool>::failure(make_error("Invalid imported PNG portrait manifest"));
-    }
-    for (unsigned i = 0; i < manifest.at("count").get<unsigned>(); ++i)
-    {
-        auto loaded = TextureResources::load_file_scaled(directory / (std::to_string(i * 2) + ".png"), 92, 111);
-        if (!loaded) { return Result<bool>::failure(loaded.error()); }
-    }
-    imported_png_directory_ = directory;
-    cached_input_.clear();
-    cached_output_.clear();
-    return Result<bool>::success(true);
-}
-
-auto UnitStatus::try_draw_imported_portrait(std::vector<uint8_t>& image, unsigned id, int x, int y, bool small) const -> Result<bool>
-{
-    if (!id || imported_png_directory_.empty()) { return Result<bool>::failure(make_error("Missing imported PNG portrait identity")); }
-    const auto path = imported_png_directory_ / (std::to_string((id - 1) * 2) + ".png");
-    auto loaded = small ? TextureResources::load_file_scaled(path, 92, 111) : TextureResources::load_file(path);
-    if (!loaded) { return Result<bool>::failure(loaded.error()); }
-    const auto& source = loaded.value();
-    const int stride = framebuffer_width(image), height = framebuffer_height(image);
-    if (!stride) { return Result<bool>::failure(make_error("Invalid portrait framebuffer")); }
-    for (int row = 0; row < source.height; ++row)
-    {
-        for (int col = 0; col < source.width; ++col)
-        {
-            if (x + col < 0 || x + col >= stride || y + row < 0 || y + row >= height) { continue; }
-            const size_t from = (size_t(row) * source.width + col) * 4;
-            const size_t to = (size_t(y + row) * stride + x + col) * 4;
-            const unsigned alpha = source.pixels[from + 3];
-            for (unsigned channel = 0; channel < 3; ++channel)
-            {
-                image[to + channel] = blend_channel(source.pixels[from + channel], image[to + channel], alpha);
-            }
-            image[to + 3] = uint8_t(alpha + unsigned(image[to + 3]) * (255 - alpha) / 255);
-        }
-    }
-    return Result<bool>::success(true);
-}
-
 auto UnitStatus::try_import_portraits(const std::filesystem::path& directory) -> Result<bool>
 {
-    auto portraits = read_resource(directory / "portraits.bin"), palette = read_resource(directory / "portraits.pal");
+    auto portraits = read_shared_resource(directory / "portraits.bin"), palette = read_shared_resource(directory / "portraits.pal");
     if (!portraits) { return Result<bool>::failure(portraits.error()); }
     if (!palette) { return Result<bool>::failure(palette.error()); }
     ResourceReader reader(portraits.value());

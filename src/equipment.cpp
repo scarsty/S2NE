@@ -1,4 +1,4 @@
-#include "equipment.h"
+﻿#include "equipment.h"
 
 namespace s2ne
 {

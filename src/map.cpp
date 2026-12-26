@@ -1,4 +1,4 @@
-#include "map.h"
+﻿#include "map.h"
 #include "battle_direction.h"
 
 namespace s2ne
@@ -64,15 +64,15 @@ auto Map::try_item(unsigned archive, unsigned index) const -> Result<size_t>
 auto Map::item(unsigned archive, unsigned index) const -> size_t
 {
     const auto offset = try_item(archive, index).value();
-    if (archive >= 3 && archive <= 5) { texture_items_[offset] = { archive, index + 1 }; }
+    if (composing_static_ && archive >= 3 && archive <= 5) { texture_items_[offset] = { archive, index + 1 }; }
     return offset;
 }
 
 auto Map::try_raw(size_t offset) const -> Result<Image>
 {
-    if (cache_.contains(offset))
+    if (auto found = cache_.find(offset); found != cache_.end())
     {
-        return Result<Image>::success(cache_.at(offset));
+        return Result<Image>::success(found->second);
     }
     if (offset > prg_.size() || prg_.size() - offset < 4)
     {
@@ -99,9 +99,9 @@ auto Map::try_raw(size_t offset) const -> Result<Image>
 
 auto Map::raw(size_t offset) const -> const Image&
 {
-    if (cache_.contains(offset))
+    if (auto found = cache_.find(offset); found != cache_.end())
     {
-        return cache_.at(offset);
+        return found->second;
     }
     auto result = try_raw(offset);
     if (!result)
@@ -115,19 +115,26 @@ auto Map::mask_unit_ground(std::vector<uint8_t>& pixels, unsigned w, unsigned h,
 {
     // 42AFBA -> 42F027 -> 42F2A7; 423D76 clears covered sprite pixels.
     const size_t cells = item(6, map_id - 1) + 28;
+    const uint8_t* prg_data = prg_.data();
+    uint8_t* dst_data = pixels.data();
     const int left = x * 64 + (y & 1) * 32 + 32 - int(w / 2) + displacement, top = y * 16 + 32 - int(h);
     auto clear = [&](const Image& tile, int dx, int dy, bool object = false)
     {
         const int x0 = std::max(0, dx), y0 = std::max(0, dy);
         const int x1 = std::min(int(w), dx + int(tile.w)), y1 = std::min(int(h), dy + int(tile.h));
+        if (x0 >= x1 || y0 >= y1) { return; }
+        const uint8_t* tile_data = tile.pixels.data();
+        const size_t tw = tile.w;
         for (int yy = y0; yy < y1; ++yy)
         {
+            const uint8_t* tile_row = tile_data + size_t(yy - dy) * tw - dx;
+            uint8_t* dst_row = dst_data + size_t(yy) * w;
             for (int xx = x0; xx < x1; ++xx)
             {
-                unsigned c = tile.pixels.at(size_t(yy - dy) * tile.w + xx - dx);
+                unsigned c = tile_row[xx];
                 if (c && (!object || (c != 32 && c != 33)) && (!checker || ((xx - x0 + yy - y0) & 1)))
                 {
-                    pixels.at(size_t(yy) * w + xx) = 0;
+                    dst_row[xx] = 0;
                 }
             }
         }
@@ -140,20 +147,21 @@ auto Map::mask_unit_ground(std::vector<uint8_t>& pixels, unsigned w, unsigned h,
         }
         size_t p = cells + (size_t(cy) * width + cx) * 5;
         unsigned ground = word(prg_, p + 1);
-        int rise = int(prg_.at(p)) - elevation;
-        if (ground <= 4 || !prg_.at(p))
+        unsigned cell_elev = prg_data[p];
+        if (ground <= 4 || !cell_elev)
         {
             return;
         }
+        int rise = int(cell_elev) - elevation;
         int levels = rise - ring * 2 + 1;
-        const auto& tile = raw(item(3, ground - 1));
         int dx = cx * 64 + (cy & 1) * 32 - left, dy = cy * 16 - top;
-        if (!levels)
+        if (levels == 0)
         {
-            clear(tile, dx, dy - rise * 16);
+            clear(raw(item(3, ground - 1)), dx, dy - rise * 16);
         }
         else if (levels > 0)
         {
+            const auto& tile = raw(item(3, ground - 1));
             for (int z = -1; z < levels; ++z)
             {
                 clear(tile, dx, dy - (ring * 2 + z) * 16);
@@ -164,8 +172,9 @@ auto Map::mask_unit_ground(std::vector<uint8_t>& pixels, unsigned w, unsigned h,
         {
             return;
         }
-        unsigned type = object_attributes_.at(object - 1) >> 8;
-        if ((treasure_object(object_attributes_.at(object - 1)) && composing_static_ && !dynamic_object_chains_.empty()) || (type == 5 && !event_flags_[1]) || (type == 6 && !event_flags_[0]) || (type == 11 && !event_flags_[3]))
+        unsigned attr = object_attributes_[object - 1];
+        unsigned type = attr >> 8;
+        if ((treasure_object(attr) && composing_static_ && !dynamic_object_chains_.empty()) || (type == 5 && !event_flags_[1]) || (type == 6 && !event_flags_[0]) || (type == 11 && !event_flags_[3]))
         {
             return;
         }
@@ -270,16 +279,18 @@ auto Map::try_backdrop(unsigned id) const -> Result<Image>
     {
         return Result<Image>::failure(make_error("Invalid original map backdrop"));
     }
+    const uint8_t* prg_data = prg_.data();
     std::vector<uint8_t> pixels;
     pixels.reserve(size_t(image.w) * image.h);
     std::vector<uint8_t> literal(size_t(image.w) * image.h, 0);
+    uint8_t* lit_data = literal.data();
     if (encoding)
     {
         if (size_t(image.w) * image.h > end - p)
         {
             return Result<Image>::failure(make_error("Truncated original raw backdrop"));
         }
-        pixels.assign(prg_.begin() + p, prg_.begin() + p + size_t(image.w) * image.h);
+        pixels.assign(prg_data + p, prg_data + p + size_t(image.w) * image.h);
     }
     else
     {
@@ -291,7 +302,7 @@ auto Map::try_backdrop(unsigned id) const -> Result<Image>
                 {
                     return Result<Image>::failure(make_error("Truncated original backdrop run"));
                 }
-                unsigned code = prg_.at(p++), n = code & 127;
+                unsigned code = prg_data[p++], n = code & 127;
                 if (!code)
                 {
                     pixels.push_back(0);
@@ -302,28 +313,27 @@ auto Map::try_backdrop(unsigned id) const -> Result<Image>
                 {
                     return Result<Image>::failure(make_error("Invalid original backdrop run"));
                 }
-                unsigned c = 0;
                 if (!(code & 128))
                 {
                     if (p >= end)
                     {
                         return Result<Image>::failure(make_error("Truncated original backdrop repeat"));
                     }
-                    c = prg_.at(p++);
+                    unsigned c = prg_data[p++];
+                    pixels.insert(pixels.end(), n, uint8_t(c));
+                    x += n;
                 }
-                while (n--)
+                else
                 {
-                    if (code & 128)
+                    if (n > end - p)
                     {
-                        if (p >= end)
-                        {
-                            return Result<Image>::failure(make_error("Truncated original backdrop literal"));
-                        }
-                        c = prg_.at(p++);
-                        literal.at(pixels.size()) = 1;
+                        return Result<Image>::failure(make_error("Truncated original backdrop literal"));
                     }
-                    pixels.push_back(uint8_t(c));
-                    ++x;
+                    const size_t base_idx = pixels.size();
+                    std::memset(lit_data + base_idx, 1, n);
+                    pixels.insert(pixels.end(), prg_data + p, prg_data + p + n);
+                    p += n;
+                    x += n;
                 }
             }
         }
@@ -346,21 +356,27 @@ auto Map::backdrop(unsigned id) const -> Image
 auto Map::blit(const Image& image, int x, int y, bool transparent, bool object) -> void
 {
     if (texture_resources.active()) { texture_placements_.push_back({ image, x, y, transparent }); }
-    for (unsigned row = 0; row < image.h; ++row)
+    const int world_w = int(width * 64), world_h = int(height * 32);
+    const int col0 = std::max(0, -x), col1 = std::min(int(image.w), world_w - x);
+    const int row0 = std::max(0, -y), row1 = std::min(int(image.h), world_h - y);
+    if (col0 >= col1 || row0 >= row1) { return; }
+    const uint8_t* src_data = image.pixels.data();
+    const uint8_t* lit_data = image.literal.empty() ? nullptr : image.literal.data();
+    uint8_t* dst_data = pixels_.data();
+    const size_t src_w = image.w;
+    for (int row = row0; row < row1; ++row)
     {
-        for (unsigned col = 0; col < image.w; ++col)
+        const uint8_t* src_row = src_data + size_t(row) * src_w;
+        const uint8_t* lit_row = lit_data ? lit_data + size_t(row) * src_w : nullptr;
+        uint8_t* dst_row = dst_data + size_t(y + row) * size_t(world_w) + x;
+        for (int col = col0; col < col1; ++col)
         {
-            int dx = x + int(col), dy = y + int(row);
-            if (dx < 0 || dy < 0 || dx >= int(width * 64) || dy >= int(height * 32))
+            unsigned c = src_row[col];
+            if (transparent && !c && (!lit_row || !lit_row[col]))
             {
                 continue;
             }
-            unsigned c = image.pixels.at(size_t(row) * image.w + col);
-            if (transparent && !c && (image.literal.empty() || !image.literal.at(size_t(row) * image.w + col)))
-            {
-                continue;
-            }
-            auto& pixel = pixels_.at(size_t(dy) * width * 64 + dx);
+            uint8_t& pixel = dst_row[col];
             pixel = object && (c == 32 || c == 33) ? object_shadows_[c - 32][pixel] : uint8_t(c);
         }
     }
@@ -487,25 +503,52 @@ auto Map::try_mask_selection_units(std::vector<uint8_t>& pixels, int x, int y, c
         size_t end = p + length;
         unsigned w = word(prg_, p) + 1, h = word(prg_, p + 2) + 1;
         if (w > 512 || h > 512) { return Result<bool>::failure(make_error("Invalid selection unit mask dimensions")); }
-        p += 4;
-        size_t offset = 0;
         const int dx = unit.x * 64 + (unit.y & 1) * 32 + 32 - int(w / 2) - left;
         const int dy = unit.y * 16 + 32 - int(h) - top - (other_elevation - elevation) * 16;
+        const int x0 = std::max(0, dx), y0 = std::max(0, dy);
+        const int x1 = std::min(64, dx + int(w)), y1 = std::min(137, dy + int(h));
+        if (x0 >= x1 || y0 >= y1) { continue; }
+        uint8_t* out_data = output.data();
+        const unsigned instance = unsigned(&unit - units.data());
+        if (auto cached_bm = unit_bitmaps_.find(instance);
+            cached_bm != unit_bitmaps_.end() && cached_bm->second.frame == entry && cached_bm->second.w == w && cached_bm->second.h == h && cached_bm->second.ad.size() == size_t(w) * h)
+        {
+            const uint8_t* ad_data = cached_bm->second.ad.data();
+            for (int py = y0; py < y1; ++py)
+            {
+                const uint8_t* ad_row = ad_data + size_t(py - dy) * w - dx;
+                uint8_t* out_row = out_data + size_t(py) * 64;
+                for (int px = x0; px < x1; ++px)
+                {
+                    if (ad_row[px]) { out_row[px] = 0; }
+                }
+            }
+            continue;
+        }
+        p += 4;
+        size_t offset = 0;
+        const uint8_t* src = prg_.data();
         while (p < end)
         {
-            unsigned code = prg_.at(p++), count = code ? code & 127 : 1;
+            unsigned code = src[p++], count = code ? code & 127 : 1;
             if (count > size_t(w) * h - offset) { return Result<bool>::failure(make_error("Invalid selection unit mask run")); }
             unsigned source = 0;
             if (code & 128) { source = count; }
             else if (code) { source = 1; }
 
             if (source > end - p) { return Result<bool>::failure(make_error("Truncated selection unit mask run")); }
-            unsigned repeated = code && !(code & 128) ? prg_.at(p++) : 0;
+            unsigned repeated = code && !(code & 128) ? src[p++] : 0;
+            unsigned ux = unsigned(offset % w), uy = unsigned(offset / w);
             while (count--)
             {
-                unsigned ink = code & 128 ? prg_.at(p++) : repeated;
-                int px = dx + int(offset % w), py = dy + int(offset / w);
-                if (ink && px >= 0 && px < 64 && py >= 0 && py < 137) { output[size_t(py) * 64 + px] = 0; }
+                unsigned ink = code & 128 ? src[p++] : repeated;
+                int px = dx + int(ux), py = dy + int(uy);
+                if (ink && px >= 0 && px < 64 && py >= 0 && py < 137) { out_data[size_t(py) * 64 + size_t(px)] = 0; }
+                if (++ux == w)
+                {
+                    ux = 0;
+                    ++uy;
+                }
                 ++offset;
             }
         }
@@ -521,11 +564,11 @@ auto Map::set_checker_mask(bool enabled) -> void { checker_mask_ = enabled; }
 
 auto Map::set_dynamic_object_chains(const std::vector<std::array<unsigned, 4>>& chains) -> void { dynamic_object_chains_ = chains; }
 
-auto Map::set_event_flags(const std::array<uint8_t, 80>& flags) -> void
+auto Map::set_event_flags(const std::array<uint8_t, 80>& flags, bool reload) -> void
 {
     bool changed = event_flags_[0] != flags[0] || event_flags_[1] != flags[1] || event_flags_[3] != flags[3];
     event_flags_ = flags;
-    if (changed && map_id)
+    if (reload && changed && map_id)
     {
         int x = camera_x, y = camera_y;
         auto removed = removed_dynamic_cells_;
@@ -696,8 +739,6 @@ auto Map::movement_effect_presented() -> void
     pending_effect_presentations_.clear();
 }
 
-auto Map::movement_effect_phase() const -> unsigned { return movement_effect_clock_.phase(); }
-
 auto Map::set_army_modes(const std::optional<std::array<uint32_t, 2>>& modes) const -> void { army_modes_ = modes.value_or(std::array<uint32_t, 2>{}); }
 
 auto Map::try_movement_effect(unsigned movement_class, unsigned frame, unsigned direction) const -> Result<std::vector<uint8_t>>
@@ -797,95 +838,6 @@ auto Map::set_resource_domain(Disc disc) -> void
         disc_ = disc;
         reaction_foot_mask_.clear();
     }
-}
-
-auto Map::try_import_resources(const std::filesystem::path& directory, const std::filesystem::path& interface_root) -> Result<Map>
-{
-    auto archive = read_resource(directory / "map-resources.prg");
-    auto palette = read_resource(directory / "map-resources.pal");
-    auto names = read_resource(directory / "terrain-names.bin");
-    if (!archive) { return Result<Map>::failure(archive.error()); }
-    if (!palette) { return Result<Map>::failure(palette.error()); }
-    if (!names) { return Result<Map>::failure(names.error()); }
-    std::ifstream input(directory / "terrain.json");
-    if (!input) { return Result<Map>::failure(make_error("Cannot open imported map terrain directory")); }
-    const auto terrain = FakeJson::parse(input, nullptr, false);
-    if (terrain.is_discarded() || !terrain.is_object()) { return Result<Map>::failure(make_error("Invalid imported map terrain directory")); }
-    std::array<unsigned, 2> columns{};
-    for (size_t i = 0; i < columns.size(); ++i)
-    {
-        const char* key = i == 0 ? "ground_columns" : "object_columns";
-        if (!terrain.contains(key) || !terrain.at(key).is_number_unsigned() || terrain.at(key).get<uint64_t>() > 65535)
-        {
-            return Result<Map>::failure(make_error("Invalid imported map terrain names"));
-        }
-        columns[i] = terrain.at(key).get<unsigned>();
-    }
-    if (names.value().size() != size_t(columns[0] + columns[1]) * 11) { return Result<Map>::failure(make_error("Truncated imported map terrain names")); }
-    Map result;
-    result.root_ = interface_root;
-    result.effect_resource_root_ = interface_root;
-    result.prg_ = SharedBytes(std::move(archive).value());
-    result.pal_ = SharedBytes(std::move(palette).value());
-    ResourceReader p(result.pal_), r(result.prg_);
-    if (!p.extent(0, 1384)) { return Result<Map>::failure(p.error()); }
-    for (unsigned group = 1; group <= 8; ++group)
-    {
-        const unsigned offset = p.number(1320 + size_t(group - 1) * 8, 4);
-        const unsigned length = p.number(1324 + size_t(group - 1) * 8, 4);
-        if (offset < 9 + group || length < 9 + group || !r.extent(offset - 9 - group, length - 9 - group))
-        {
-            return Result<Map>::failure(make_error("Invalid imported map archive extent"));
-        }
-        const size_t base = offset - 9 - group, size = length - 9 - group;
-        if (size < 2) { return Result<Map>::failure(make_error("Truncated imported map archive")); }
-        const unsigned count = r.number(base);
-        if (group == 1)
-        {
-            if (size < 2 + size_t(count) * 208) { return Result<Map>::failure(make_error("Truncated imported map animation table")); }
-        }
-        else if (group == 7)
-        {
-            if (size < 6 || size < 6 + size_t(count + r.number(base + 2) + r.number(base + 4)) * 2)
-            {
-                return Result<Map>::failure(make_error("Truncated imported map attribute table"));
-            }
-        }
-        else
-        {
-            const size_t stride = group == 2 ? 7 : 8;
-            if (size < 2 + size_t(count) * stride) { return Result<Map>::failure(make_error("Truncated imported map image directory")); }
-            for (unsigned i = 0; i < count; ++i)
-            {
-                const size_t entry = base + 2 + size_t(i) * stride;
-                const size_t at = r.number(entry, 4), bytes = r.number(entry + 4, group == 2 ? 2 : 4);
-                if (at > size || bytes > size - at) { return Result<Map>::failure(make_error("Invalid imported map image extent")); }
-                if (group >= 3 && group <= 5)
-                {
-                    if (bytes < 4) { return Result<Map>::failure(make_error("Truncated imported map image")); }
-                    const size_t width = r.number(base + at) + 1, height = r.number(base + at + 2) + 1;
-                    if (width > 8192 || height > 8192 || width * height > bytes - 4)
-                    {
-                        return Result<Map>::failure(make_error("Invalid imported map image geometry"));
-                    }
-                }
-            }
-        }
-    }
-    const size_t attributes = result.group(7);
-    const unsigned grounds = r.number(attributes), objects = r.number(attributes + 2), scenery = r.number(attributes + 4);
-    for (unsigned i = 0; i < objects; ++i) { result.object_attributes_.push_back(r.number(attributes + 6 + size_t(grounds + i) * 2)); }
-    for (unsigned i = 0; i < scenery; ++i) { result.scenery_attributes_.push_back(r.number(attributes + 6 + size_t(grounds + objects + i) * 2)); }
-    result.terrain_ground_names_ = columns[0];
-    result.terrain_object_names_ = columns[1];
-    result.terrain_names_ = std::move(names).value();
-    result.palette_ = std::make_shared<const Palette>(result.pal_);
-    for (unsigned color = 0; color < 256; ++color)
-    {
-        result.object_shadows_[0][color] = result.palette_->map(6, color);
-        result.object_shadows_[1][color] = result.palette_->map(4, color);
-    }
-    return Result<Map>::success(std::move(result));
 }
 
 auto Map::create(const std::filesystem::path& root, Disc disc) -> Result<Map>
@@ -1111,26 +1063,20 @@ auto Map::try_load(unsigned id) -> Result<bool>
             return Result<bool>::failure(make_error("Invalid map scenery reference"));
         }
     }
-    for (unsigned field : { 16u, 22u })
+    std::optional<Image> bg_backdrop, fg_backdrop;
+    if (unsigned background = r.number(m + 16))
     {
-        unsigned background = r.number(m + field);
-        if (background)
-        {
-            auto image = try_backdrop(background);
-            if (!image)
-            {
-                return Result<bool>::failure(image.error());
-            }
-        }
+        auto image = try_backdrop(background);
+        if (!image) { return Result<bool>::failure(image.error()); }
+        bg_backdrop = std::move(image).value();
     }
-    Map candidate = *this;
-    auto composed = candidate.load_validated(id);
-    if (!composed)
+    if (unsigned foreground = r.number(m + 22))
     {
-        return Result<bool>::failure(composed.error());
+        auto image = try_backdrop(foreground);
+        if (!image) { return Result<bool>::failure(image.error()); }
+        fg_backdrop = std::move(image).value();
     }
-    *this = std::move(candidate);
-    return Result<bool>::success(true);
+    return load_validated(id, std::move(bg_backdrop), std::move(fg_backdrop));
 }
 
 auto Map::load(unsigned id) -> void
@@ -1142,7 +1088,7 @@ auto Map::load(unsigned id) -> void
     }
 }
 
-auto Map::load_validated(unsigned id) -> Result<bool>
+auto Map::load_validated(unsigned id, std::optional<Image> bg_backdrop, std::optional<Image> fg_backdrop) -> Result<bool>
 {
     arrival_target_.reset();
     arrival_frame_ = arrival_elapsed_ = 0;
@@ -1183,7 +1129,7 @@ auto Map::load_validated(unsigned id) -> Result<bool>
     // 4293AF -> 42FD9F: opaque backdrop, terrain, then transparent foreground backdrop.
     if (unsigned background = word(prg_, m + 16))
     {
-        blit(backdrop(background), int(int16_t(word(prg_, m + 18))), int(int16_t(word(prg_, m + 20))), false);
+        blit(bg_backdrop ? *bg_backdrop : backdrop(background), int(int16_t(word(prg_, m + 18))), int(int16_t(word(prg_, m + 20))), false);
     }
     size_t cells = m + 28;
     size_t scenery = cells + size_t(width) * height * 10;
@@ -1326,7 +1272,7 @@ auto Map::load_validated(unsigned id) -> Result<bool>
     }
     if (unsigned foreground = word(prg_, m + 22))
     {
-        blit(backdrop(foreground), int(int16_t(word(prg_, m + 24))), int(int16_t(word(prg_, m + 26))), true);
+        blit(fg_backdrop ? *fg_backdrop : backdrop(foreground), int(int16_t(word(prg_, m + 24))), int(int16_t(word(prg_, m + 26))), true);
     }
     // 42F8B7 validates four frame IDs; 42FBC6 draws the original current object.
     std::vector<std::pair<int, int>> dynamic_cells;
@@ -1699,8 +1645,6 @@ auto Map::expected_reaction_bitmap(unsigned id, bool left) const -> std::vector<
     return compose_reaction(bitmap.w, bitmap.h, bitmap.ad, bitmap.b1, left);
 }
 
-auto Map::unit_background_bitmap(unsigned id) const -> const std::vector<uint8_t>& { return unit_bitmaps_.at(id).b1; }
-
 auto Map::unit_source_bitmap(unsigned id) const -> const std::vector<uint8_t>& { return unit_bitmaps_.at(id).ad; }
 
 auto Map::unit_bitmap_bounds(unsigned id) const -> std::array<int, 4>
@@ -1757,8 +1701,6 @@ auto Map::summon_growth_active() const -> bool { return summon_target_.has_value
 
 auto Map::summon_growth_target() const -> std::optional<unsigned> { return summon_target_; }
 
-auto Map::summon_growth_rows() const -> unsigned { return summon_rows_; }
-
 auto Map::summon_growth_presented() -> void { summon_presented_ = true; }
 
 auto Map::tick_summon_growth() -> void
@@ -1772,10 +1714,6 @@ auto Map::tick_summon_growth() -> void
     }
     summon_rows_ = std::min(summon_full_rows_, summon_rows_ + 3);
 }
-
-auto Map::cancel_summon_growth() -> void { summon_target_.reset(); }
-
-auto Map::teleport_arrival_frame() const -> unsigned { return arrival_frame_; }
 
 auto Map::teleport_arrival_presented() -> void { arrival_presented_ = true; }
 
@@ -1963,8 +1901,6 @@ auto Map::disappearance_finished() const -> bool { return disappearance_.finishe
 
 auto Map::disappearance_frame() const -> unsigned { return disappearance_.frame; }
 
-auto Map::disappearance_pixels() const -> const std::vector<uint8_t>& { return disappearance_frames_.at(std::min(disappearance_.frame, disappearance_.frame_count - 1)); }
-
 auto Map::last_reaction_target() const -> unsigned { return last_reaction_target_; }
 
 auto Map::last_reaction_left() const -> bool { return last_reaction_left_; }
@@ -1975,6 +1911,9 @@ auto Map::last_reaction_bitmap() const -> const std::vector<uint8_t>& { return l
 
 auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Events::Unit>& units, unsigned turn, uint64_t elapsed_ms, std::optional<unsigned> silhouette, std::optional<unsigned> reaction, unsigned background_mode, std::optional<unsigned> only_instance, std::vector<uint8_t>* indexed) const -> Result<bool>
 {
+    const int fb_w = framebuffer_width(image);
+    const int fb_h = framebuffer_height(image);
+    if (!fb_w || !fb_h) { return Result<bool>::failure(make_error("Invalid unit drawing framebuffer")); }
     const auto& palette = *palette_;
     size_t index = group(1), frames = group(2);
     unsigned count = word(prg_, index);
@@ -2028,43 +1967,50 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
             return Result<bool>::failure(make_error("Invalid original unit sprite"));
         }
         std::vector<uint8_t> decoded;
-        decoded.reserve(size_t(w) * h);
-        size_t end = p + length;
-        p += 4;
-        // 424F70 consumes the entire entry; signed -128 is an empty literal.
-        while (p < end)
+        if (auto cached_bm = unit_bitmaps_.find(instance);
+            cached_bm != unit_bitmaps_.end() && cached_bm->second.frame == table && cached_bm->second.w == w && cached_bm->second.h == h && cached_bm->second.ad.size() == size_t(w) * h)
         {
-            unsigned code = prg_.at(p++), n = code ? code & 127 : 1;
-            if (n > size_t(w) * h - decoded.size())
+            decoded = cached_bm->second.ad;
+        }
+        else
+        {
+            decoded.reserve(size_t(w) * h);
+            size_t end = p + length;
+            p += 4;
+            const uint8_t* src = prg_.data();
+            // 424F70 consumes the entire entry; signed -128 is an empty literal.
+            while (p < end)
             {
-                return Result<bool>::failure(make_error("Invalid original unit run"));
-            }
-            if (!code)
-            {
-                decoded.push_back(0);
-                continue;
-            }
-            unsigned source = (code & 128) ? n : 1;
-            if (source > end - p)
-            {
-                return Result<bool>::failure(make_error("Truncated original unit run"));
-            }
-            if (code & 128)
-            {
-                while (n--)
+                unsigned code = src[p++], n = code ? code & 127 : 1;
+                if (n > size_t(w) * h - decoded.size())
                 {
-                    decoded.push_back(prg_.at(p++));
+                    return Result<bool>::failure(make_error("Invalid original unit run"));
+                }
+                if (!code)
+                {
+                    decoded.push_back(0);
+                    continue;
+                }
+                unsigned source = (code & 128) ? n : 1;
+                if (source > end - p)
+                {
+                    return Result<bool>::failure(make_error("Truncated original unit run"));
+                }
+                if (code & 128)
+                {
+                    decoded.insert(decoded.end(), src + p, src + p + n);
+                    p += n;
+                }
+                else
+                {
+                    unsigned c = src[p++];
+                    decoded.insert(decoded.end(), n, uint8_t(c));
                 }
             }
-            else
+            if (decoded.size() != size_t(w) * h)
             {
-                unsigned c = prg_.at(p++);
-                decoded.insert(decoded.end(), n, uint8_t(c));
+                return Result<bool>::failure(make_error("Truncated original unit sprite"));
             }
-        }
-        if (decoded.size() != size_t(w) * h)
-        {
-            return Result<bool>::failure(make_error("Truncated original unit sprite"));
         }
         auto& bitmap = unit_bitmaps_[instance];
         if (!silhouette)
@@ -2236,17 +2182,37 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
                 return (pose.unit.action_state == 4 || pose.unit.movement_pose) && pose.unit.movement_visual_class >= 3 && pose.unit.movement_visual_class <= 5;
             }))
     {
-        movement_indices.resize(640 * 480);
-        for (int y = 0; y < 480; ++y)
+        movement_indices.resize(size_t(fb_w) * size_t(fb_h));
+        for (int y = 0; y < fb_h; ++y)
         {
-            for (int x = 0; x < 640; ++x)
+            for (int x = 0; x < fb_w; ++x)
             {
-                movement_indices[size_t(y) * 640 + x] = indexed ? indexed->at(size_t(y) * 640 + x) : viewport_pixel(pixels_, x, y);
+                movement_indices[size_t(y) * size_t(fb_w) + size_t(x)] = indexed ? indexed->at(size_t(y) * size_t(fb_w) + size_t(x)) : viewport_pixel(pixels_, x, y);
             }
         }
     }
     auto staged_effect_clock = movement_effect_clock_;
     auto staged_effect_stamps = movement_effect_stamps_;
+    bool canvas_active = false;
+    auto flush_canvas = [&]() -> Result<bool>
+    {
+        if (!canvas_active) { return Result<bool>::success(true); }
+        canvas_active = false;
+        return texture_resources.end_canvas(image);
+    };
+    struct CanvasCleanup
+    {
+        bool& active;
+        std::vector<uint8_t>& img;
+        ~CanvasCleanup()
+        {
+            if (active)
+            {
+                active = false;
+                (void)texture_resources.end_canvas(img);
+            }
+        }
+    } canvas_cleanup{ canvas_active, image };
     for (auto& pose : presented)
     {
         if (!silhouette && ((summon_target_ && pose.instance == *summon_target_) || (arrival_target_ && pose.instance == *arrival_target_)))
@@ -2325,6 +2291,7 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
         }
         if (!silhouette && (pose.unit.action_state == 4 || pose.unit.movement_pose) && pose.unit.movement_visual_class >= 3 && pose.unit.movement_visual_class <= 5)
         {
+            if (auto flushed = flush_canvas(); !flushed) { return flushed; }
             const int elevation = prg_.at(item(6, map_id - 1) + 28 + (size_t(pose.unit.y) * width + pose.unit.x) * 5);
             const int left = pose.unit.x * 64 + (pose.unit.y & 1) * 32 - camera_x;
             const int top = pose.unit.y * 16 - (elevation - 1) * 16 - camera_y;
@@ -2333,9 +2300,9 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
             {
                 for (int x = 0; x < 64; ++x)
                 {
-                    if (left + x >= 0 && left + x < 640 && top + y >= 0 && top + y < 480)
+                    if (left + x >= 0 && left + x < fb_w && top + y >= 0 && top + y < fb_h)
                     {
-                        background[size_t(y) * 64 + x] = movement_indices[size_t(top + y) * 640 + left + x];
+                        background[size_t(y) * 64 + x] = movement_indices[size_t(top + y) * size_t(fb_w) + size_t(left + x)];
                     }
                 }
             }
@@ -2360,8 +2327,8 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
                 for (int x = 0; x < 64; ++x)
                 {
                     unsigned c = shadow.value()[size_t(y) * 64 + x];
-                    if (!c || left + x < 0 || left + x >= 640 || top + y < 0 || top + y >= 480) { continue; }
-                    size_t dst = size_t(top + y) * 640 + left + x;
+                    if (!c || left + x < 0 || left + x >= fb_w || top + y < 0 || top + y >= fb_h) { continue; }
+                    size_t dst = size_t(top + y) * size_t(fb_w) + size_t(left + x);
                     movement_indices[dst] = uint8_t(c);
                     if (indexed) { indexed->at(dst) = uint8_t(c); }
                     for (unsigned k = 0; k < 3; ++k) { image[dst * 4 + k] = vga_to_u8(pal_.at(c * 3 + k)); }
@@ -2387,8 +2354,8 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
                     {
                         unsigned c = bytes[4 + size_t(y) * ew + x];
                         int dx = ex + int(x), dy = ey + int(y);
-                        if (!c || dx < 0 || dx >= 640 || dy < 0 || dy >= 480) { continue; }
-                        size_t dst = size_t(dy) * 640 + dx;
+                        if (!c || dx < 0 || dx >= fb_w || dy < 0 || dy >= fb_h) { continue; }
+                        size_t dst = size_t(dy) * size_t(fb_w) + size_t(dx);
                         movement_indices[dst] = uint8_t(c);
                         if (indexed) { indexed->at(dst) = uint8_t(c); }
                         for (unsigned k = 0; k < 3; ++k) { image[dst * 4 + k] = vga_to_u8(pal_.at(c * 3 + k)); }
@@ -2426,9 +2393,10 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
         {
             unit_bitmaps_.at(pose.instance).alternate = true;
         }
-        const bool external_pose = texture_resources.active() && !silhouette && !reaction && !disappearance_.active()
+        const bool visible_on_screen = pose.left + int(pose.w) > 0 && pose.top + int(pose.h) > 0 && pose.left < fb_w && pose.top < fb_h;
+        const bool external_pose = visible_on_screen && texture_resources.active() && !silhouette && !reaction && !disappearance_.active()
             && !arrival_target_ && !summon_target_ && !hidden && !(pose.unit.status_flags & 0x10)
-            && pose.unit.action_state != 2 && !write_invisibility_world_;
+            && pose.unit.action_state != 2 && !write_invisibility_world_ && !read_world_background_;
         bool external_drawn = false;
         if (external_pose)
         {
@@ -2440,63 +2408,86 @@ auto Map::draw_units_validated(std::vector<uint8_t>& image, const std::vector<Ev
             }
             if (*external_units_available)
             {
+                if (!canvas_active)
+                {
+                    auto started = texture_resources.begin_canvas(image);
+                    if (!started) { return started; }
+                    canvas_active = true;
+                }
                 auto drawn = texture_resources.draw_unit(image, pose.unit.appearance, pose.unit.animation_action, pose.unit.direction & 3, unit_pose_time(pose.unit, elapsed_ms),
                     pose.left, pose.top, pose.w, pose.h, pose.pixels);
                 if (!drawn) { return Result<bool>::failure(drawn.error()); }
                 external_drawn = true;
             }
         }
+        const bool need_cpu_rgba = visible_on_screen && !external_drawn && !read_world_background_;
+        if (need_cpu_rgba)
+        {
+            if (auto flushed = flush_canvas(); !flushed) { return flushed; }
+        }
+        if (!need_cpu_rgba && !write_invisibility_world_ && movement_indices.empty() && !indexed)
+        {
+            continue;
+        }
+        const uint8_t* pose_data = pose.pixels.data();
+        const uint8_t* pal_data = pal_.data();
+        uint8_t* img_data = image.data();
+        uint8_t* idx_data = indexed ? indexed->data() : nullptr;
+        uint8_t* mov_data = movement_indices.empty() ? nullptr : movement_indices.data();
+        const UnitBitmap* inv_bitmap = nullptr;
+        if (write_invisibility_world_ && pose.unit.action_state != 1 && pose.unit.action_state != 3 && pose.unit.action_state != 5)
+        {
+            inv_bitmap = &unit_bitmaps_.at(pose.instance);
+        }
+        uint8_t* inv_data = inv_bitmap ? invisibility_world_.data() : nullptr;
+        const int world_w = int(width * 64), world_h = int(height * 32);
         for (unsigned y = 0; y < pose.h; ++y)
         {
+            const int dy = pose.top + int(y);
+            const size_t row_off = size_t(y) * pose.w;
+            const int wy = inv_bitmap ? inv_bitmap->top + int(y) : -1;
+            const bool dy_ok = dy >= 0 && dy < fb_h;
+            const bool wy_ok = inv_data && wy >= 0 && wy < world_h;
+            if (!dy_ok && !wy_ok) { continue; }
             for (unsigned x = 0; x < pose.w; ++x)
             {
-                unsigned c = pose.pixels.at(size_t(y) * pose.w + x);
-                int dx = pose.left + int(x), dy = pose.top + int(y);
-                if (write_invisibility_world_ && c && pose.unit.action_state != 1 && pose.unit.action_state != 3 && pose.unit.action_state != 5)
+                unsigned c = pose_data[row_off + x];
+                if (!c) { continue; }
+                if (wy_ok)
                 {
-                    const auto& bitmap = unit_bitmaps_.at(pose.instance);
-                    const int wx = bitmap.left + int(x), wy = bitmap.top + int(y);
-                    if (wx >= 0 && wy >= 0 && wx < int(width * 64) && wy < int(height * 32))
+                    const int wx = inv_bitmap->left + int(x);
+                    if (wx >= 0 && wx < world_w)
                     {
-                        invisibility_world_.at(size_t(wy) * width * 64 + wx) = uint8_t(c);
+                        inv_data[size_t(wy) * size_t(world_w) + size_t(wx)] = uint8_t(c);
                     }
                 }
-                if (!c || dx < 0 || dy < 0 || dx >= 640 || dy >= 480)
-                {
-                    continue;
-                }
-                size_t dst = (size_t(dy) * 640 + dx) * 4;
-                if (!movement_indices.empty())
-                {
-                    movement_indices[dst / 4] = uint8_t(c);
-                }
-                if (indexed)
-                {
-                    indexed->at(dst / 4) = uint8_t(c);
-                }
-                if (external_drawn) { continue; }
-                for (unsigned k = 0; k < 3; ++k)
-                {
-                    image.at(dst + k) = vga_to_u8(pal_.at(c * 3 + k));
-                }
+                if (!dy_ok) { continue; }
+                const int dx = pose.left + int(x);
+                if (dx < 0 || dx >= fb_w) { continue; }
+                const size_t pixel_idx = size_t(dy) * size_t(fb_w) + size_t(dx);
+                if (mov_data) { mov_data[pixel_idx] = uint8_t(c); }
+                if (idx_data) { idx_data[pixel_idx] = uint8_t(c); }
+                if (!need_cpu_rgba) { continue; }
+                const size_t dst = pixel_idx * 4;
+                img_data[dst + 0] = vga_to_u8(pal_data[c * 3 + 0]);
+                img_data[dst + 1] = vga_to_u8(pal_data[c * 3 + 1]);
+                img_data[dst + 2] = vga_to_u8(pal_data[c * 3 + 2]);
             }
         }
     }
+    if (auto flushed = flush_canvas(); !flushed) { return flushed; }
     return Result<bool>::success(true);
 }
 
 auto Map::try_draw_units(std::vector<uint8_t>& image, const std::vector<Events::Unit>& units, unsigned turn, uint64_t elapsed_ms, std::optional<unsigned> silhouette, std::optional<unsigned> reaction, unsigned background_mode, std::optional<unsigned> only_instance, std::vector<uint8_t>* indexed) const -> Result<bool>
 {
-    if (image.size() != 640u * 480 * 4 || (indexed && indexed->size() != 640u * 480))
+    const int fb_w = framebuffer_width(image), fb_h = framebuffer_height(image);
+    if (!fb_w || !fb_h || (indexed && indexed->size() != size_t(fb_w) * size_t(fb_h)))
     {
         return Result<bool>::failure(make_error("Invalid unit drawing framebuffer"));
     }
     auto pending_effects = pending_effect_presentations_;
     if (!silhouette) { pending_effect_presentations_.clear(); }
-    auto bitmaps = unit_bitmaps_;
-    auto foot = reaction_foot_mask_;
-    auto shadow = reaction_shadow_;
-    auto last = last_reaction_;
     auto last_target = last_reaction_target_;
     auto last_left = last_reaction_left_;
     auto draws = reaction_draws_;
@@ -2504,10 +2495,7 @@ auto Map::try_draw_units(std::vector<uint8_t>& image, const std::vector<Events::
     if (!result)
     {
         pending_effect_presentations_ = std::move(pending_effects);
-        unit_bitmaps_ = std::move(bitmaps);
-        reaction_foot_mask_ = std::move(foot);
-        reaction_shadow_ = shadow;
-        last_reaction_ = std::move(last);
+        unit_bitmaps_.clear();
         last_reaction_target_ = last_target;
         last_reaction_left_ = last_left;
         reaction_draws_ = draws;
@@ -2591,87 +2579,135 @@ auto Map::prepare_invisibility_buffers(const std::vector<Events::Unit>& baseline
     return Result<bool>::success(true);
 }
 
-auto Map::invisibility_world() const -> const std::vector<uint8_t>& { return invisibility_world_; }
+Map::SliceGuard::SliceGuard(Map& target) : map(target), camera_x(target.camera_x), camera_y(target.camera_y), pending_effects(target.pending_effect_presentations_), reaction_draws(target.reaction_draws_), last_reaction_target(target.last_reaction_target_), last_reaction_left(target.last_reaction_left_)
+{
+    alternates.reserve(target.unit_bitmaps_.size());
+    for (const auto& [id, bm] : target.unit_bitmaps_)
+    {
+        alternates.emplace_back(id, bm.alternate);
+    }
+}
+
+Map::SliceGuard::~SliceGuard()
+{
+    map.camera_x = camera_x;
+    map.camera_y = camera_y;
+    map.pending_effect_presentations_ = std::move(pending_effects);
+    map.reaction_draws_ = reaction_draws;
+    map.last_reaction_target_ = last_reaction_target;
+    map.last_reaction_left_ = last_reaction_left;
+    for (const auto& [id, alt] : alternates)
+    {
+        if (auto it = map.unit_bitmaps_.find(id); it != map.unit_bitmaps_.end())
+        {
+            it->second.alternate = alt;
+        }
+    }
+}
 
 auto Map::refresh_world(const std::vector<Events::Unit>& roster, unsigned turn, uint64_t elapsed) -> Result<bool>
 {
-    auto prepared = *this;
-    auto result = prepared.refresh_world_candidate(roster, turn, elapsed);
-    if (!result) { return result; }
-    *this = std::move(prepared);
-    return Result<bool>::success(true);
+    return refresh_world_candidate(roster, turn, elapsed);
 }
 
-auto Map::refresh_world_candidate(const std::vector<Events::Unit>& roster, unsigned turn, uint64_t elapsed, const std::vector<uint8_t>* background) -> Result<bool>
+auto Map::refresh_world_candidate(const std::vector<Events::Unit>& roster, unsigned turn, uint64_t elapsed, const std::vector<uint8_t>* background) const -> Result<bool>
 {
+    (void)background;
     invisibility_world_ = pixels_;
+    struct FlagGuard
+    {
+        bool& read_world;
+        bool& write_world;
+        ~FlagGuard()
+        {
+            read_world = false;
+            write_world = false;
+        }
+    } flag_guard{ read_world_background_, write_invisibility_world_ };
     read_world_background_ = true;
-    auto image = background ? *background : draw();
+    std::vector<uint8_t> scratch(640u * 480 * 4);
     pending_effect_presentations_.clear();
-    auto result = draw_units_validated(image, roster, turn, elapsed);
+    auto result = draw_units_validated(scratch, roster, turn, elapsed);
     if (!result) { return result; }
     write_invisibility_world_ = true;
     pending_effect_presentations_.clear();
-    result = draw_units_validated(image, roster, turn, elapsed);
+    result = draw_units_validated(scratch, roster, turn, elapsed);
     if (!result) { return result; }
-    write_invisibility_world_ = false;
-    read_world_background_ = false;
     return Result<bool>::success(true);
 }
 
-auto Map::world_viewport() const -> Result<std::vector<uint8_t>>
+auto Map::world_viewport(int fb_width, int fb_height) const -> Result<std::vector<uint8_t>>
 {
     if (invisibility_world_.size() != pixels_.size()) { return Result<std::vector<uint8_t>>::failure(make_error("42927B world not initialized")); }
-    std::vector<uint8_t> indices(640 * 480);
-    for (unsigned y = 0; y < 480; ++y)
+    std::vector<uint8_t> indices(size_t(fb_width) * size_t(fb_height));
+    for (int y = 0; y < fb_height; ++y)
     {
-        for (int x = 0; x < 640; ++x) { indices[size_t(y) * 640 + x] = viewport_pixel(invisibility_world_, x, int(y)); }
+        for (int x = 0; x < fb_width; ++x) { indices[size_t(y) * size_t(fb_width) + size_t(x)] = viewport_pixel(invisibility_world_, x, y); }
     }
     return Result<std::vector<uint8_t>>::success(std::move(indices));
 }
 
 auto Map::try_draw_world(std::vector<uint8_t>& image, const std::vector<Events::Unit>& roster, unsigned turn, uint64_t elapsed, bool contains_background) const -> Result<bool>
 {
-    if (image.size() != 640u * 480 * 4) { return Result<bool>::failure(make_error("42927B invalid framebuffer extent")); }
-    auto prepared = *this;
-    auto result = prepared.refresh_world_candidate(roster, turn, elapsed, contains_background ? &image : nullptr);
+    const int fb_w = framebuffer_width(image), fb_h = framebuffer_height(image);
+    if (!fb_w || !fb_h) { return Result<bool>::failure(make_error("42927B invalid framebuffer extent")); }
+    if (texture_resources.active() && contains_background)
+    {
+        bool any_hidden = false;
+        for (const auto& unit : roster)
+        {
+            if (unit.present(turn) && !(unit.status_flags & 0x20) && (unit.status_flags & 0x80) && ((unit.status3c & 0x10) || (unit.status_flags & 0x10)))
+            {
+                any_hidden = true;
+                break;
+            }
+        }
+        if (!any_hidden) { return Result<bool>::success(true); }
+    }
+    auto result = refresh_world_candidate(roster, turn, elapsed, contains_background ? &image : nullptr);
     if (!result) { return result; }
     if (texture_resources.active())
     {
-        auto output = contains_background ? image : draw();
-        invisibility_world_ = std::move(prepared.invisibility_world_);
-        unit_bitmaps_ = std::move(prepared.unit_bitmaps_);
-        image.swap(output);
+        if (!contains_background) { image = draw(fb_w, fb_h); }
         return Result<bool>::success(true);
     }
-    auto cropped = prepared.world_viewport();
+    auto cropped = world_viewport(fb_w, fb_h);
     if (!cropped) { return Result<bool>::failure(cropped.error()); }
+    const uint8_t* cropped_data = cropped.value().data();
+    const uint8_t* pal_data = pal_.data();
+    uint8_t* img_data = image.data();
     for (size_t p = 0; p < cropped.value().size(); ++p)
     {
-        for (unsigned c = 0; c < 3; ++c) { image[p * 4 + c] = uint8_t(unsigned(pal_.at(cropped.value()[p] * 3 + c)) * 255 / 63); }
-        image[p * 4 + 3] = 255;
+        const unsigned idx = cropped_data[p];
+        img_data[p * 4 + 0] = vga_to_u8(pal_data[idx * 3 + 0]);
+        img_data[p * 4 + 1] = vga_to_u8(pal_data[idx * 3 + 1]);
+        img_data[p * 4 + 2] = vga_to_u8(pal_data[idx * 3 + 2]);
+        img_data[p * 4 + 3] = 255;
     }
     // 447FC3 restores B1 without its viewport-only signed AD displacement.
     // The caller then applies4462B6 after selection overlays.
-    for (const auto& [instance, bitmap] : prepared.unit_bitmaps_)
+    for (const auto& [instance, bitmap] : unit_bitmaps_)
     {
         if (instance >= roster.size()) { continue; }
         const auto& unit = roster[instance];
         if (!unit.present(turn) || (unit.status_flags & 0x20) || !(unit.status_flags & 0x80) || unit.action_state == 1 || unit.action_state == 3 || unit.action_state == 5) { continue; }
+        const uint8_t* b1_data = bitmap.b1.data();
         for (unsigned y = 0; y < bitmap.h; ++y)
         {
+            const int dy = bitmap.top + int(y) - camera_y;
+            if (dy < 0 || dy >= fb_h) { continue; }
             for (unsigned x = 0; x < bitmap.w; ++x)
             {
-                const int dx = bitmap.left + int(x) - camera_x, dy = bitmap.top + int(y) - camera_y;
-                if (dx < 0 || dx >= 640 || dy < 0 || dy >= 480) { continue; }
-                const auto ink = bitmap.b1.at(size_t(y) * bitmap.w + x);
-                const size_t p = (size_t(dy) * 640 + dx) * 4;
-                for (unsigned c = 0; c < 3; ++c) { image[p + c] = vga_to_u8(pal_.at(ink * 3 + c)); }
+                const int dx = bitmap.left + int(x) - camera_x;
+                if (dx < 0 || dx >= fb_w) { continue; }
+                const unsigned ink = b1_data[size_t(y) * bitmap.w + x];
+                const size_t p = (size_t(dy) * size_t(fb_w) + size_t(dx)) * 4;
+                img_data[p + 0] = vga_to_u8(pal_data[ink * 3 + 0]);
+                img_data[p + 1] = vga_to_u8(pal_data[ink * 3 + 1]);
+                img_data[p + 2] = vga_to_u8(pal_data[ink * 3 + 2]);
             }
         }
     }
-    invisibility_world_ = std::move(prepared.invisibility_world_);
-    unit_bitmaps_ = std::move(prepared.unit_bitmaps_);
     return Result<bool>::success(true);
 }
 
@@ -2701,10 +2737,6 @@ auto Map::refresh_army_world(const std::vector<Events::Unit>& roster, bool hosti
     *this = std::move(prepared);
     return Result<bool>::success(true);
 }
-
-auto Map::invisibility_viewport(unsigned index) const -> const std::vector<uint8_t>& { return invisibility_viewports_.at(index); }
-
-auto Map::invisibility_scratch() const -> unsigned { return invisibility_scratch_; }
 
 auto Map::invisibility_present_pending() const -> bool { return invisibility_present_pending_; }
 
@@ -2944,9 +2976,9 @@ auto Map::center(int x, int y) -> void
     movement_camera(x, y);
 }
 
-auto Map::draw() const -> std::vector<uint8_t>
+auto Map::draw(int fb_width, int fb_height) const -> std::vector<uint8_t>
 {
-    std::vector<uint8_t> image(640 * 480 * 4);
+    std::vector<uint8_t> image(size_t(fb_width) * size_t(fb_height) * 4);
     if (texture_resources.map_available())
     {
         for (size_t p = 0; p < image.size(); p += 4)
@@ -2960,7 +2992,7 @@ auto Map::draw() const -> std::vector<uint8_t>
         for (const auto& placement : texture_placements_)
         {
             const auto& sprite = placement.image;
-            if (placement.x + int(sprite.w) <= camera_x || placement.y + int(sprite.h) <= camera_y || placement.x >= camera_x + 640 || placement.y >= camera_y + 480) { continue; }
+            if (placement.x + int(sprite.w) <= camera_x || placement.y + int(sprite.h) <= camera_y || placement.x >= camera_x + fb_width || placement.y >= camera_y + fb_height) { continue; }
             if (!sprite.texture_group) { continue; }
             std::string group_name;
             switch (sprite.texture_group)
@@ -2971,8 +3003,11 @@ auto Map::draw() const -> std::vector<uint8_t>
             case 8: group_name = "battle-backdrops"; break;
             default: fatal("Invalid external map texture group");
             }
-            std::vector<uint8_t> mask = sprite.pixels;
-            if (!placement.transparent) { std::fill(mask.begin(), mask.end(), uint8_t(1)); }
+            std::span<const uint8_t> mask;
+            if (placement.transparent)
+            {
+                mask = std::span<const uint8_t>(sprite.pixels.data(), sprite.pixels.size());
+            }
             auto drawn = texture_resources.draw_masked(image, group_name, sprite.texture_id, placement.x - camera_x, placement.y - camera_y, sprite.w, sprite.h, mask);
             if (!drawn)
             {
@@ -2985,23 +3020,43 @@ auto Map::draw() const -> std::vector<uint8_t>
         if (draw_error) { fatal(*draw_error); }
         return image;
     }
-    std::array<std::array<uint8_t, 4>, 256> colors{};
+    std::array<uint32_t, 256> colors{};
+    const uint8_t* pal_data = pal_.data();
     for (unsigned c = 0; c < colors.size(); ++c)
     {
-        for (unsigned k = 0; k < 3; ++k) { colors[c][k] = vga_to_u8(pal_.at(c * 3 + k)); }
-        colors[c][3] = 255;
+        uint32_t rgba = uint32_t(vga_to_u8(pal_data[c * 3 + 0]))
+            | (uint32_t(vga_to_u8(pal_data[c * 3 + 1])) << 8)
+            | (uint32_t(vga_to_u8(pal_data[c * 3 + 2])) << 16)
+            | 0xFF000000u;
+        colors[c] = rgba;
     }
-    for (int y = 0; y < 480; ++y)
+    uint32_t* dst_pixels = reinterpret_cast<uint32_t*>(image.data());
+    const uint8_t* world_pixels = pixels_.data();
+    const int world_w = int(width * 64), world_h = int(height * 32);
+    const uint32_t zero_color = colors[0];
+    const int x_begin = std::max(0, -camera_x);
+    const int x_end = std::min(fb_width, world_w - camera_x);
+    for (int y = 0; y < fb_height; ++y)
     {
-        for (int x = 0; x < 640; ++x)
+        uint32_t* dst_row = dst_pixels + size_t(y) * size_t(fb_width);
+        const int sy = camera_y + y;
+        if (sy < 0 || sy >= world_h || x_begin >= x_end)
         {
-            unsigned c = viewport_pixel(pixels_, x, y);
-            size_t dst = (size_t(y) * 640 + x) * 4;
-            std::copy(colors[c].begin(), colors[c].end(), image.begin() + dst);
+            std::fill_n(dst_row, fb_width, zero_color);
+            continue;
         }
+        if (x_begin > 0) { std::fill_n(dst_row, x_begin, zero_color); }
+        const uint8_t* src_row = world_pixels + size_t(sy) * size_t(world_w) + camera_x;
+        for (int x = x_begin; x < x_end; ++x)
+        {
+            dst_row[x] = colors[src_row[x]];
+        }
+        if (x_end < fb_width) { std::fill_n(dst_row + x_end, fb_width - x_end, zero_color); }
     }
     return image;
 }
+
+auto Map::draw() const -> std::vector<uint8_t> { return draw(640, 480); }
 
 auto Map::sight_background(const std::vector<Events::Unit>& units, unsigned turn, uint64_t elapsed) const -> Result<std::pair<std::vector<uint8_t>, std::vector<uint8_t>>>
 {

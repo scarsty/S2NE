@@ -1,4 +1,4 @@
-#include "battle_menu.h"
+﻿#include "battle_menu.h"
 
 namespace s2ne
 {

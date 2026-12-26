@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "palette.h"
 #include "resource_result.h"
 #include "texture_resources.h"

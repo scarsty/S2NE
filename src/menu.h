@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "resource_result.h"
 #include "simple_cc.h"
 #include "texture_resources.h"
@@ -35,7 +35,6 @@ public:
     static constexpr std::array<unsigned, 5> targets{ 0x40E53C, 0x4371E6, 0x40EBF3, 0x434103, 0x43183B };
     Menu() = default;
     static Result<Menu> create(const std::filesystem::path& root);
-    Result<bool> try_import_dialogue_font(const std::filesystem::path& directory);
     explicit Menu(const std::filesystem::path& root);
     void move(int delta);
     int hit(float x, float y) const;
@@ -44,14 +43,12 @@ public:
     Result<std::vector<uint8_t>> try_text_bytes(unsigned id) const;
     const std::vector<uint8_t>& text_bytes(unsigned id) const;
     std::vector<uint8_t> title_row_text(unsigned row) const;
-    void draw_text(std::vector<uint8_t>& image, unsigned id, int x, int y, unsigned color) const;
     void set_simplified_chinese(bool enabled, const std::filesystem::path& dictionary_directory);
     // sub_422402: BIN 12 contains 16x16 Big5 glyphs; BIN 15 contains 8x15 ASCII.
     s2ne::Result<bool> try_draw_small_validated(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned color, bool original_padding = false, std::vector<uint8_t>* indexed = nullptr) const;
     s2ne::Result<bool> try_draw_small(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned color, bool original_padding = false, std::vector<uint8_t>* indexed = nullptr) const;
     void draw_small(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned color, bool original_padding = false) const;
     s2ne::Result<bool> try_draw_small_fixed_spaces(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned color, bool original_padding = false) const;
-    void draw_small_fixed_spaces(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned color, bool original_padding = false) const;
     s2ne::Result<bool> try_draw_big5_validated(std::vector<uint8_t>& image, const std::vector<uint8_t>& text,
         int x, int y, unsigned color, std::vector<uint8_t>* indexed = nullptr) const;
     s2ne::Result<bool> try_draw_big5(std::vector<uint8_t>& image, const std::vector<uint8_t>& text,

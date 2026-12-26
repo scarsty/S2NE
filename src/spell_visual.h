@@ -36,7 +36,6 @@ public:
     const std::vector<s2ne::Skill32Visual::Frame>& frames() const;
     const s2ne::Skill32Visual::Frame& current() const;
     const s2ne::Skill32Visual::Frame& frame_at(size_t index) const;
-    unsigned frame_delay() const;
     void prepend_timeline(unsigned count);
     void extend_timeline(unsigned count);
     int amount(unsigned color) const;

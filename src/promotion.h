@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "events.h"
 #include "menu.h"
 #include "random_stream.h"
@@ -86,7 +86,6 @@ public:
     // Exact 427A9B arithmetic with caller-supplied original 4732ED outcomes.
     // This does not pretend the Windows CRT rand() is the original runtime RNG.
     static s2ne::Result<int> try_growth_formula(const std::array<int, 6>& words, int level, const BoundedRandom& random);
-    static int growth_formula(const std::array<int, 6>& words, int level, const BoundedRandom& random);
     s2ne::Result<std::array<int, 9>> try_growth(unsigned kind, int level, const BoundedRandom& random, bool maximize = false) const;
     s2ne::Result<std::array<int, 9>> try_growth(unsigned kind, int level, RandomStream& random, const RandomStream::TimeSource& time = {}, bool maximize = false) const;
     std::array<int, 9> growth(unsigned kind, int level, const BoundedRandom& random) const;

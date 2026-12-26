@@ -1,4 +1,4 @@
-#include "special_status.h"
+﻿#include "special_status.h"
 
 namespace s2ne
 {

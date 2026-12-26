@@ -1,4 +1,4 @@
-#include "opening_audio.h"
+﻿#include "opening_audio.h"
 #include "path_encoding.h"
 #include "resource_result.h"
 #include <format>
@@ -59,8 +59,6 @@ auto OpeningAudio::music_volumes(int midi, int cd) -> Result<bool>
     cd_volume_ = cd;
     return music_volume(music_midi_ ? midi : cd);
 }
-
-auto OpeningAudio::music_is_midi() const -> bool { return music_midi_; }
 
 auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, ResourceDomain domain, bool force_midi, bool s1) -> Result<bool>
 {
@@ -190,8 +188,6 @@ auto OpeningAudio::play_music(const std::filesystem::path& root, unsigned id, Re
     }
     return result;
 }
-
-auto OpeningAudio::mixer_handle() const -> MIX_Mixer* { return mixer; }
 
 auto OpeningAudio::start_effects(const std::filesystem::path& root) -> Result<bool>
 {
@@ -336,9 +332,4 @@ auto OpeningAudio::toggle() -> Result<bool>
 
 auto OpeningAudio::is_muted() const -> bool { return muted; }
 
-auto OpeningAudio::progressing() const -> bool
-{
-    std::print("Non-silent mixed samples: {}\n", signal_samples.load());
-    return MIX_TrackPlaying(track) && MIX_GetTrackPlaybackPosition(track) > 0 && signal_samples.load() > 0;
-}
 }    //namespace s2ne

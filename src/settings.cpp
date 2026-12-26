@@ -198,7 +198,7 @@ s2ne::Result<bool> Settings::initialize(const std::filesystem::path& root, int m
     {
         return s2ne::Result<bool>::failure(make_error("Invalid original settings context"));
     }
-    auto pal_read_result = read_resource(root / "SUPERSP.PAL");
+    auto pal_read_result = read_shared_resource(root / "SUPERSP.PAL");
     if (!pal_read_result)
     {
         return s2ne::Result<bool>::failure(pal_read_result.error());
@@ -294,19 +294,19 @@ Settings::State Settings::load_state(const std::filesystem::path& root)
         char drive;
         const auto separator = line.find('=');
         std::istringstream values(separator == std::string::npos ? "" : line.substr(separator + 1));
-        auto integer = [&values](int& value, bool comma)
+        auto integer = [&values](int& value, bool comma) -> bool
         {
-            if (!(values >> value)) { fatal("Malformed or out-of-range CFG integer"); }
+            if (!(values >> value)) { return false; }
             if (comma)
             {
                 char delimiter{};
-                if (!(values >> delimiter) || delimiter != ',') { fatal("Malformed CFG separator"); }
+                if (!(values >> delimiter) || delimiter != ',') { return false; }
             }
+            return true;
         };
         if (line.starts_with("PREVENT_FRIENDLY_FIRE=") || line.starts_with("HIGHLIGHT_SECRETS=") || line.starts_with("GAMEPLAY_ASSIST="))
         {
-            integer(a, false);
-            if (a != 0 && a != 1) { fatal("CFG assistance options must be 0 or 1"); }
+            if (!integer(a, false)) { continue; }
             if (line.starts_with("PREVENT_FRIENDLY_FIRE=")) { state.prevent_friendly_fire = a != 0; }
             else if (line.starts_with("HIGHLIGHT_SECRETS=")) { state.highlight_secrets = a != 0; }
             else
@@ -316,86 +316,68 @@ Settings::State Settings::load_state(const std::filesystem::path& root)
         }
         else if (line.starts_with("BATTLE_CURSOR_SNAP="))
         {
-            integer(a, false);
-            if (a != 0 && a != 1) { fatal("CFG BATTLE_CURSOR_SNAP must be 0 or 1"); }
-            state.battle_cursor_snap = a != 0;
+            if (integer(a, false)) { state.battle_cursor_snap = a != 0; }
         }
         else if (line.starts_with("PROTAGONIST_CLASS_TREE="))
         {
-            integer(a, false);
-            if (a != 0 && a != 1) { fatal("CFG PROTAGONIST_CLASS_TREE must be0 or1"); }
-            state.protagonist_class_tree = a != 0;
+            if (integer(a, false)) { state.protagonist_class_tree = a != 0; }
         }
         else if (line.starts_with("RESOLUTION="))
         {
-            integer(a, true);
-            integer(b, false);
-            state.screen_width = std::clamp(a, 640, 1920);
-            state.screen_height = std::clamp(b, 480, 1440);
+            if (integer(a, true) && integer(b, false))
+            {
+                state.screen_width = std::clamp(a, 640, 1920);
+                state.screen_height = std::clamp(b, 480, 1440);
+            }
         }
         else if (line.starts_with("DEVICE="))
         {
-            integer(a, true);
-            integer(b, true);
-            if (!(values >> drive)) { fatal("Missing CFG drive"); }
-            if (a < 0 || (b != 0 && b != 1)) { fatal("Invalid CFG DEVICE values"); }
-            state.device = a;
-            state.small_font = b;
-            state.drive = drive;
+            if (integer(a, true) && integer(b, true) && (values >> drive))
+            {
+                state.device = std::max(0, a);
+                state.small_font = b != 0 ? 1 : 0;
+                state.drive = drive;
+            }
         }
         else if (line.starts_with("VOLUME="))
         {
-            integer(a, true);
-            integer(b, true);
-            integer(c, false);
-            if (a < 0 || a > 100 || b < 0 || b > 100 || c < 0 || c > 100) { fatal("Invalid CFG VOLUME values"); }
-            state.midi_volume = a;
-            state.cdda_volume = b;
-            state.effect_volume = c;
+            if (integer(a, true) && integer(b, true) && integer(c, false))
+            {
+                state.midi_volume = std::clamp(a, 0, 100);
+                state.cdda_volume = std::clamp(b, 0, 100);
+                state.effect_volume = std::clamp(c, 0, 100);
+            }
         }
         else if (line.starts_with("CDDA="))
         {
             std::string setting;
-            values >> setting;
-            if (setting != "ON" && setting != "OFF") { fatal("Invalid CFG CDDA value"); }
-            state.flag_4f7d05 = setting == "ON";
+            if (values >> setting)
+            {
+                if (setting == "ON" || setting == "on" || setting == "1") { state.flag_4f7d05 = 1; }
+                else if (setting == "OFF" || setting == "off" || setting == "0") { state.flag_4f7d05 = 0; }
+            }
         }
         else if (line.starts_with("SET="))
         {
-            integer(a, true);
-            integer(b, true);
-            integer(c, true);
-            integer(d, true);
-            integer(e, true);
-            integer(g, true);
-            integer(h, true);
-            integer(i, false);
-            if (a < 0 || b < 0 || a > int(UINT32_MAX / 10) || b > int(UINT32_MAX / 10)
-                || c < 0 || c > 1 || d < 0 || d > 1 || e < 0 || e > 1 || g < 0 || g > 1 || h < 0 || h > 1 || i < 0 || i > 1)
+            if (integer(a, true) && integer(b, true) && integer(c, true) && integer(d, true)
+                && integer(e, true) && integer(g, true) && integer(h, true) && integer(i, false))
             {
-                fatal("Invalid CFG SET values");
+                state.screen_delay = std::clamp(a, 0, int(UINT32_MAX / 10));
+                state.message_delay = std::clamp(b, 0, int(UINT32_MAX / 10));
+                state.confirm = uint8_t(c != 0);
+                state.status_window = uint8_t(d != 0);
+                state.quick_switch = uint8_t(e != 0);
+                state.auto_switch = uint8_t(g != 0);
+                state.animation = uint8_t(h != 0);
+                state.masking = uint8_t(i != 0);
             }
-            state.screen_delay = a;
-            state.message_delay = b;
-            state.confirm = uint8_t(c);
-            state.status_window = uint8_t(d);
-            state.quick_switch = uint8_t(e);
-            state.auto_switch = uint8_t(g);
-            state.animation = uint8_t(h);
-            state.masking = uint8_t(i);
         }
         else if (line == "MemoryCheck=ON" || line == "MemoryCheck=ON\r")
         {
             state.memory_check = true;
         }
         else if (line == "SIMPLIFIED_CHINESE=1" || line == "SIMPLIFIED_CHINESE=ON") { state.simplified_chinese = 1; }
-        if (line.starts_with("BATTLE_CURSOR_SNAP=") || line.starts_with("PREVENT_FRIENDLY_FIRE=") || line.starts_with("HIGHLIGHT_SECRETS=") || line.starts_with("GAMEPLAY_ASSIST=") || line.starts_with("PROTAGONIST_CLASS_TREE=") || line.starts_with("RESOLUTION=") || line.starts_with("DEVICE=") || line.starts_with("VOLUME=") || line.starts_with("SET=") || line.starts_with("CDDA="))
-        {
-            values >> std::ws;
-            if (!values.eof()) { fatal("Trailing original CFG setting data"); }
-        }
     }
-    if (f.bad()) { fatal("Cannot finish reading original CFG"); }
     return state;
 }
 

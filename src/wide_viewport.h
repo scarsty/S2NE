@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "framebuffer.h"
 #include <algorithm>
 #include <cstdint>

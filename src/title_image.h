@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "disc.h"
 #include "presentation.h"
 #include "resource_result.h"

@@ -64,39 +64,6 @@ auto Menu::create(const std::filesystem::path& root) -> Result<Menu>
     return Result<Menu>::success(std::move(result));
 }
 
-auto Menu::try_import_dialogue_font(const std::filesystem::path& directory) -> Result<bool>
-{
-    auto ascii = read_resource(directory / "dialogue-ascii.bin"), indices = read_resource(directory / "dialogue-index.bin"),
-         glyphData = read_resource(directory / "dialogue-glyphs.bin");
-    if (!ascii) { return Result<bool>::failure(ascii.error()); }
-    if (!indices) { return Result<bool>::failure(indices.error()); }
-    if (!glyphData) { return Result<bool>::failure(glyphData.error()); }
-    if (ascii.value().size() != 256 * 48 || indices.value().size() != 30284 || glyphData.value().empty() || glyphData.value().size() % 72)
-    {
-        return Result<bool>::failure(make_error("Invalid imported dialogue font framing"));
-    }
-    ResourceReader reader(indices.value());
-    for (size_t p = 0; p < indices.value().size(); p += 2)
-    {
-        if (reader.number(p) > glyphData.value().size() / 72)
-        {
-            return Result<bool>::failure(make_error("Invalid imported dialogue glyph reference"));
-        }
-    }
-    std::vector<uint8_t> bytes(bin.begin(), bin.end());
-    const size_t asciiAt = bytes.size();
-    bytes.insert(bytes.end(), ascii.value().begin(), ascii.value().end());
-    const size_t indexAt = bytes.size();
-    bytes.insert(bytes.end(), indices.value().begin(), indices.value().end());
-    const size_t glyphAt = bytes.size();
-    bytes.insert(bytes.end(), glyphData.value().begin(), glyphData.value().end());
-    bin = SharedBytes(std::move(bytes));
-    imported_dialogue_ascii_ = asciiAt;
-    imported_dialogue_index_ = indexAt;
-    imported_dialogue_glyphs_ = glyphAt;
-    return Result<bool>::success(true);
-}
-
 Menu::Menu(const std::filesystem::path& root)
 {
     auto result = create(root);
@@ -169,11 +136,6 @@ auto Menu::text_bytes(unsigned id) const -> const std::vector<uint8_t>&
 {
     if (id >= texts_.size()) { fatal("Invalid original string ID"); }
     return texts_[id];
-}
-
-auto Menu::draw_text(std::vector<uint8_t>& image, unsigned id, int x, int y, unsigned color) const -> void
-{
-    draw_big5(image, text_bytes(id), x, y, color);
 }
 
 auto Menu::set_simplified_chinese(bool enabled, const std::filesystem::path& dictionary_directory) -> void
@@ -331,12 +293,6 @@ auto Menu::try_draw_small_fixed_spaces(std::vector<uint8_t>& image, const std::v
         p += width;
     }
     return s2ne::Result<bool>::success(true);
-}
-
-auto Menu::draw_small_fixed_spaces(std::vector<uint8_t>& image, const std::vector<uint8_t>& text, int x, int y, unsigned color, bool original_padding) const -> void
-{
-    auto drawn = try_draw_small_fixed_spaces(image, text, x, y, color, original_padding);
-    if (!drawn) { report_error(drawn.error()); }
 }
 
 auto Menu::try_draw_big5_validated(std::vector<uint8_t>& image, const std::vector<uint8_t>& text,

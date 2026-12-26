@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "resource_result.h"
 #include "save.h"
 #include <memory>

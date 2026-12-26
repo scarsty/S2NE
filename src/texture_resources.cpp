@@ -1,4 +1,4 @@
-﻿#include "texture_resources.h"
+#include "texture_resources.h"
 #include "path_encoding.h"
 
 namespace s2ne
@@ -78,8 +78,6 @@ auto TextureResources::load_image_scaled(const std::string& group, unsigned id, 
     auto loaded = load_image(group, id);
     return scale_image(std::move(loaded), width, height);
 }
-
-auto TextureResources::load_file(const std::filesystem::path& path) -> Result<Image> { return decode_image(path); }
 
 auto TextureResources::load_file_scaled(const std::filesystem::path& path, int width, int height) -> Result<Image>
 {
@@ -576,7 +574,13 @@ auto TextureResources::draw_unit(std::vector<uint8_t>& image, unsigned appearanc
 
 auto TextureResources::draw_masked(std::vector<uint8_t>& image, const std::string& group, unsigned frame, int left, int top, unsigned width, unsigned height, std::span<const uint8_t> mask) -> Result<bool>
 {
-    if (!width || !height || !framebuffer_width(image) || mask.size() != size_t(width) * height) { return Result<bool>::failure(make_error("Invalid external texture mask")); }
+    const int fb_width = framebuffer_width(image);
+    const int fb_height = framebuffer_height(image);
+    if (!width || !height || !fb_width || (!mask.empty() && mask.size() != size_t(width) * height)) { return Result<bool>::failure(make_error("Invalid external texture mask")); }
+    if (left + int(width) <= 0 || top + int(height) <= 0 || left >= fb_width || top >= fb_height)
+    {
+        return Result<bool>::success(true);
+    }
     auto texture = load(group, frame);
     if (!texture) { return Result<bool>::failure(texture.error()); }
     TargetRestore restore(renderer_);
@@ -584,20 +588,36 @@ auto TextureResources::draw_masked(std::vector<uint8_t>& image, const std::strin
     if (!prepared) { return prepared; }
     float texture_width{}, texture_height{};
     if (!SDL_GetTextureSize(texture.value(), &texture_width, &texture_height)) { return Result<bool>::failure(make_error(SDL_GetError())); }
-    for (unsigned y = 0; y < height; ++y)
+    if (mask.empty())
     {
-        for (unsigned x = 0; x < width;)
+        SDL_FRect destination{ float(left), float(top), float(width), float(height) };
+        if (!SDL_RenderTexture(renderer_, texture.value(), nullptr, &destination)) { return Result<bool>::failure(make_error(SDL_GetError())); }
+    }
+    else
+    {
+        const uint8_t* mask_data = mask.data();
+        const float scale_x = texture_width / float(width);
+        const float scale_y = texture_height / float(height);
+        const unsigned y_begin = top < 0 ? unsigned(-top) : 0u;
+        const unsigned y_end = std::min(height, unsigned(fb_height - top));
+        const unsigned x_begin = left < 0 ? unsigned(-left) : 0u;
+        const unsigned x_end = std::min(width, unsigned(fb_width - left));
+        for (unsigned y = y_begin; y < y_end; ++y)
         {
-            if (!mask[size_t(y) * width + x])
+            const uint8_t* row = mask_data + size_t(y) * width;
+            for (unsigned x = x_begin; x < x_end;)
             {
-                ++x;
-                continue;
+                if (!row[x])
+                {
+                    ++x;
+                    continue;
+                }
+                unsigned start = x++;
+                while (x < x_end && row[x]) { ++x; }
+                SDL_FRect source{ float(start) * scale_x, float(y) * scale_y, float(x - start) * scale_x, scale_y };
+                SDL_FRect destination{ float(left) + float(start), float(top) + float(y), float(x - start), 1.0f };
+                if (!SDL_RenderTexture(renderer_, texture.value(), &source, &destination)) { return Result<bool>::failure(make_error(SDL_GetError())); }
             }
-            unsigned start = x++;
-            while (x < width && mask[size_t(y) * width + x]) { ++x; }
-            SDL_FRect source{ float(start) * texture_width / width, float(y) * texture_height / height, float(x - start) * texture_width / width, texture_height / height };
-            SDL_FRect destination{ float(left) + start, float(top) + y, float(x - start), 1 };
-            if (!SDL_RenderTexture(renderer_, texture.value(), &source, &destination)) { return Result<bool>::failure(make_error(SDL_GetError())); }
         }
     }
     if (batching_) { return Result<bool>::success(true); }

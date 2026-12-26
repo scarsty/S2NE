@@ -1,4 +1,4 @@
-#include "simple_cc.h"
+﻿#include "simple_cc.h"
 #include <fstream>
 
 namespace s2ne

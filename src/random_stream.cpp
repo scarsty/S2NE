@@ -1,4 +1,4 @@
-#include "random_stream.h"
+﻿#include "random_stream.h"
 
 namespace s2ne
 {
@@ -7,8 +7,6 @@ RandomStream::RandomStream(State state) : state_(state) {}
 auto RandomStream::state() const -> State { return state_; }
 
 auto RandomStream::restore(State state) -> void { state_ = state; }
-
-auto RandomStream::srand(uint32_t seed) -> void { state_.seed = seed; }
 
 auto RandomStream::rand() -> unsigned
 {

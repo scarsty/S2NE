@@ -53,7 +53,6 @@ public:
     bool leave_root();
     void set_save_root(const std::filesystem::path& root);
     bool title_requested() const;
-    bool title_confirmation_active() const;
     void finish_title_confirmation();
     bool reading() const;
     bool roster_active() const;

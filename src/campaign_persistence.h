@@ -31,9 +31,7 @@ public:
     // in persistent roster order, NOT by matching next-stage role IDs.
     Result<Events> try_deploy_next(const Events& previous, const Save::State& raw) const;
     Events deploy_next(const Events& previous, const Save::State& raw) const;
-    Events deploy_stage2(const Events& previous, const Save::State& raw) const;
     Result<Save::State> try_rebase_stage2(const Events& next, const Save::State& settled,
         const Save::State& stage2_baseline) const;
-    Save::State rebase_stage2(const Events& next, const Save::State& settled, const Save::State& baseline) const;
 };
 }    //namespace s2ne

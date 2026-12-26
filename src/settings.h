@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "menu.h"
 #include <cstdint>
 #include <memory>

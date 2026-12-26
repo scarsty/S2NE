@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "menu.h"
 #include "save.h"
 #include "sprite.h"
@@ -50,7 +50,6 @@ private:
     std::optional<Result> pending_;
     int return_code_ = 0;
     static s2ne::Result<SharedBytes> try_read(const std::filesystem::path& path);
-    size_t sprite_position() const;
     void pixel(std::vector<uint8_t>& image, int x, int y, unsigned c) const;
     s2ne::Result<bool> try_panel(std::vector<uint8_t>& image) const;
     void panel(std::vector<uint8_t>& image) const;

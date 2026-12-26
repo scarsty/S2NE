@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "combat.h"
 #include "save_bridge.h"
 #include "settings.h"

@@ -1,4 +1,4 @@
-#include "runtime_diagnostics.h"
+﻿#include "runtime_diagnostics.h"
 
 namespace s2ne
 {

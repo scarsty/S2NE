@@ -1,4 +1,4 @@
-#include "campaign_persistence.h"
+﻿#include "campaign_persistence.h"
 
 namespace s2ne
 {
@@ -79,7 +79,7 @@ auto CampaignPersistence::try_settle(Events events, const Campaign::Settlement& 
     }
     auto raw = std::move(captured).value();
     auto& group = raw.groups[0];
-    auto items = read_resource(root_ / "ITEMSP.BIN");
+    auto items = read_shared_resource(root_ / "ITEMSP.BIN");
     if (!items) { return Result<RewardState>::failure(items.error()); }
     const auto item_count = Save::item_count(items.value());
     if (!item_count || group.inventory.size() != item_count)
@@ -353,8 +353,6 @@ auto CampaignPersistence::deploy_next(const Events& previous, const Save::State&
     return std::move(result).value();
 }
 
-auto CampaignPersistence::deploy_stage2(const Events& previous, const Save::State& raw) const -> Events { return deploy_next(previous, raw); }
-
 auto CampaignPersistence::try_rebase_stage2(const Events& next, const Save::State& settled,
     const Save::State& stage2_baseline) const -> Result<Save::State>
 {
@@ -375,13 +373,4 @@ auto CampaignPersistence::try_rebase_stage2(const Events& next, const Save::Stat
     return SaveBridge::try_capture(next, 1, { 32, 16 }, &staged);
 }
 
-auto CampaignPersistence::rebase_stage2(const Events& next, const Save::State& settled, const Save::State& baseline) const -> Save::State
-{
-    auto result = try_rebase_stage2(next, settled, baseline);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
 }    //namespace s2ne

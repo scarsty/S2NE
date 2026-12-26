@@ -14,7 +14,7 @@ auto Ending::initialize_story() -> Result<bool>
     const auto& bytes = loaded.value();
     ResourceReader directory(bytes);
     const unsigned count = directory.number(0);
-    if (count != 6 || !directory.extent(2, 12 * count))
+    if (count < 6 || !directory.extent(2, 12 * count))
     {
         return Result<bool>::failure(make_error("Invalid S1 STORY.BIN directory"));
     }
@@ -183,15 +183,6 @@ auto Ending::try_class_image_validated(std::vector<uint8_t>& image, unsigned app
 auto Ending::try_class_image(std::vector<uint8_t>& image, unsigned appearance) const -> s2ne::Result<bool>
 {
     return try_class_image_validated(image, appearance);
-}
-
-auto Ending::class_image(std::vector<uint8_t>& image, unsigned appearance) const -> void
-{
-    auto result = try_class_image(image, appearance);
-    if (!result)
-    {
-        report_error(result.error());
-    }
 }
 
 auto Ending::enter_music() -> void
@@ -599,8 +590,6 @@ auto Ending::automatic() const -> bool
     if (events_.s1_rules) { return story_pages_[sequence_[page_].illustration].cast; }
     return scrolling();
 }
-
-auto Ending::movie_frames() const -> unsigned { return movie_frames_; }
 
 auto Ending::set_effect_audio(const std::filesystem::path& root, AniAudio::Play play, AniAudio::Stop stop) -> void
 {

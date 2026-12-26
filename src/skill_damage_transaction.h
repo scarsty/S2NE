@@ -57,10 +57,6 @@ public:
     // 原46D431预估模式不抽签、不执行死亡／支付；复用实击公式与修正器。
     s2ne::Result<SkillDamageResolution::Resolution> preview(const Skills::Record& record,
         const Events::Unit& actor, const Events::Unit& target, const Events& resources, Context ctx) const;
-    s2ne::Result<AreaResult> execute_area(Skills& menu, Events::Unit& actor,
-        std::vector<Events::Unit>& targets, const Events::Unit& center, const Events& resources,
-        s2ne::Random& random, const std::vector<Context>& contexts, const Award& award,
-        std::vector<uint8_t>& army_inventory, const PromotionTransaction& equipment, Events::Unit* partner = nullptr) const;
     // The caller must pass a requested original94 record and the actual map
     // triples. The function stages unit/RNG copies; adapters see staged data only.
     Result execute(Skills& menu, Events::Unit& actor, Events::Unit& target, const Events& resources,

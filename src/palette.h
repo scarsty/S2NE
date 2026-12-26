@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "presentation.h"
 #include "runtime_error.h"
 #include "texture_resources.h"

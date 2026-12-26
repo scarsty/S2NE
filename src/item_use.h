@@ -8,7 +8,7 @@ namespace s2ne
 {
 class ItemUse
 {
-    std::vector<uint8_t> items_;
+    SharedBytes items_;
     Equipment equipment_;
     std::filesystem::path root_;
     static int sw(const auto& b, size_t p) { return int(int16_t(word(b, p))); }

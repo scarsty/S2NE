@@ -81,8 +81,6 @@ auto Inn::set_save_root(const std::filesystem::path& root) -> void { save_root_ 
 
 auto Inn::title_requested() const -> bool { return title_requested_; }
 
-auto Inn::title_confirmation_active() const -> bool { return title_confirm_.has_value(); }
-
 auto Inn::finish_title_confirmation() -> void
 {
     if (auto yes = title_confirm_->result())

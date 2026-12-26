@@ -1,4 +1,4 @@
-#include "skill_damage_formula.h"
+﻿#include "skill_damage_formula.h"
 
 namespace s2ne
 {
@@ -46,16 +46,6 @@ auto SkillDamageFormula::try_base_hit(unsigned actor_proficiency, int actor_sp, 
     return Result<int>::success(hit_curve(difference) * power / 100);
 }
 
-auto SkillDamageFormula::base_hit(unsigned actor_proficiency, int actor_sp, int target_sp, int power) -> int
-{
-    auto result = try_base_hit(actor_proficiency, actor_sp, target_sp, power);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return result.value();
-}
-
 auto SkillDamageFormula::try_raw_formula44(int actor_fencing, unsigned proficiency, int target_fencing, int target_defense, int numerator, int denominator, int power) -> Result<int>
 {
     if (proficiency > 65535 || denominator <= 0 || power != 50)
@@ -71,16 +61,6 @@ auto SkillDamageFormula::try_raw_formula44(int actor_fencing, unsigned proficien
     input.proficiency = int(proficiency);
     input.target_defense = target_defense;
     return DamageFormula::evaluate(44, power, input, config);
-}
-
-auto SkillDamageFormula::raw_formula44(int actor_fencing, unsigned proficiency, int target_fencing, int target_defense, int numerator, int denominator, int power) -> int
-{
-    auto result = try_raw_formula44(actor_fencing, proficiency, target_fencing, target_defense, numerator, denominator, power);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return result.value();
 }
 
 auto SkillDamageFormula::create(const std::filesystem::path& root) -> Result<SkillDamageFormula>
@@ -130,16 +110,6 @@ SkillDamageFormula::SkillDamageFormula(const std::filesystem::path& root)
 }
 
 auto SkillDamageFormula::try_raw_damage(const Events::Unit& actor, const Events::Unit& target) const -> Result<int> { return try_raw_formula44(actor.fencing, actor.learned_proficiency[9], target.fencing, target.defense, numerator_, denominator_); }
-
-auto SkillDamageFormula::raw_damage(const Events::Unit& actor, const Events::Unit& target) const -> int
-{
-    auto result = try_raw_damage(actor, target);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return result.value();
-}
 
 auto SkillDamageFormula::numerator() const -> int { return numerator_; }
 

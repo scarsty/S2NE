@@ -1,4 +1,4 @@
-#include "path_encoding.h"
+﻿#include "path_encoding.h"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -88,9 +88,10 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
         auto activeManifest = s2ne::read_content_manifest(activeRoot);
         if (!activeManifest) { s2ne::fatal(activeManifest.error()); }
         const FakeJson activeContent = activeManifest.value().value_or(FakeJson::object());
+        const auto pack = s2ne::content_pack(activeContent);
         const auto contentName = activeContent.value("name", std::string{});
-        const bool alternateContent = contentName == "DR" || contentName == "S1";
-        const bool s1Content = contentName == "S1";
+        const bool alternateContent = pack != s2ne::ContentPack::ne;
+        const bool s1Content = pack == s2ne::ContentPack::s1;
         std::string windowTitle = "S2NE - Northern Envoy";
         if (alternateContent) { windowTitle = "S2NE - " + contentName; }
         SDL_SetWindowTitle(window, windowTitle.c_str());
@@ -446,12 +447,14 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
             if (written) { rawSave = written.value(); }
             return written;
         };
+        std::optional<s2ne::Campaign> cachedCampaign;
         auto restoreCampaign = [&](s2ne::Prologue& target, s2ne::SaveBridge::Restored restored, bool prebattle = false) -> s2ne::Result<bool>
         {
             auto domain = s2ne::try_app_domain_for_save(restored.raw);
             if (!domain) { return s2ne::Result<bool>::failure(domain.error()); }
             target.set_resource_domain(domain.value());
-            if (s2ne::Campaign(root).stage(restored.events.stage).mode == 3)
+            if (!cachedCampaign) { cachedCampaign.emplace(root); }
+            if (cachedCampaign->stage(restored.events.stage).mode == 3)
             {
                 target.restore_campaign_story(std::move(restored.events));
             }
@@ -760,9 +763,18 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                 });
                         }
                     };
-                    image = prologue->draw_uncycled(menu, groundOverlay, !skillMenu, false, &canvas);
+                    std::vector<uint8_t> singlePassWide;
+                    image = prologue->draw_uncycled(menu, groundOverlay, !skillMenu, false, &canvas, 640, 480, &singlePassWide);
                     uncycledBattleFrame = image;
-                    uncycledWideFrame = prologue->wide_frame(menu, image, false, groundOverlay);
+                    if (singlePassWide.size() == s2ne::WideViewport::bytes())
+                    {
+                        s2ne::paste_page_center(singlePassWide, image);
+                        uncycledWideFrame = std::move(singlePassWide);
+                    }
+                    else
+                    {
+                        uncycledWideFrame = prologue->wide_frame(menu, image, false, groundOverlay);
+                    }
                 }
                 paletteOnlyRedraw = false;
                 if (spiritSightImage) { image = *spiritSightImage; }
@@ -1022,7 +1034,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 text.insert(text.end(), learnedName->begin(), learnedName->end());
                 // 原458E61以CEL208显示姓名／原学习标签／技能名，等待473420(250)。
                 auto cel = s2ne::read_shared_resource(root / "SUPERSP.CEL");
-                auto pal = s2ne::read_resource(root / "SUPERSP.PAL");
+                auto pal = s2ne::read_shared_resource(root / "SUPERSP.PAL");
                 if (!cel || !pal)
                 {
                     prologue->reject_growth();
@@ -4018,7 +4030,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                 std::optional<s2ne::Map> preparedInvisibility;
                                 if (revealArmy)
                                 {
-                                    auto prepared = prologue->prepare_army_reveal_world(a.hostile(), false);
+                                    auto prepared = prologue->prepare_army_reveal_world(a.hostile());
                                     if (!prepared)
                                     {
                                         s2ne::report_error(prepared.error());
@@ -5517,6 +5529,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                             continue;
                         }
 
+                        bool need_redraw = true;
                         if (prologue->choosing() || prologue->in_battle())
                         {
                             if (prologue->choice_confirmation_pending() && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT)
@@ -5525,7 +5538,15 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                                 showPrologue();
                                 continue;
                             }
+                            const bool motion_only = event.type == SDL_EVENT_MOUSE_MOTION && prologue->in_battle() && !prologue->choosing() && !prologue->drawing_original_mouse();
+                            const auto st = prologue->battle_state();
+                            const bool cell_hover_only = motion_only && (st == s2ne::Battle::State::idle || st == s2ne::Battle::State::movement || st == s2ne::Battle::State::attack_target);
+                            const auto before_cell = cell_hover_only ? prologue->battle().hovered_cell() : std::optional<s2ne::Battle::Point>{};
                             prologue->mouse(x, y, click);
+                            if (cell_hover_only && prologue->battle().hovered_cell() == before_cell)
+                            {
+                                need_redraw = false;
+                            }
                         }
                         else if (click)
                         {
@@ -5535,11 +5556,15 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         {
                             prologue->reveal_text();
                         }
+                        else if (event.type == SDL_EVENT_MOUSE_MOTION)
+                        {
+                            need_redraw = false;
+                        }
                         if (prologue->in_battle() && event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_RIGHT)
                         {
                             prologue->cancel_battle_selection();
                         }
-                        showPrologue();
+                        if (need_redraw) { showPrologue(); }
                     }
                     if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
                     {

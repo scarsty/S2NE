@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "disc.h"
 #include "resource_result.h"
 #include <array>
@@ -32,7 +32,6 @@ public:
     static std::vector<uint8_t> read(const std::filesystem::path& path);
     explicit Flic(const std::filesystem::path& path);
     explicit Flic(std::vector<uint8_t> bytes);
-    void rewind();
     Result<bool> try_next(std::vector<uint8_t>& rgba);
     bool next(std::vector<uint8_t>& rgba);
 

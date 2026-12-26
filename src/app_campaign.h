@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "campaign_persistence.h"
 #include "initialization.h"
 #include "prologue.h"

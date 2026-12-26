@@ -1,11 +1,11 @@
-#include "growth_panel.h"
+﻿#include "growth_panel.h"
 
 namespace s2ne
 {
 auto GrowthPanel::draw(const std::filesystem::path& root, std::vector<uint8_t> image, const Progression::GrowthStep& step) -> Result<std::vector<uint8_t>>
 {
     auto cel = read_shared_resource(root / "SUPERSP.CEL");
-    auto pal = read_resource(root / "SUPERSP.PAL");
+    auto pal = read_shared_resource(root / "SUPERSP.PAL");
     if (!cel) { return Result<std::vector<uint8_t>>::failure(cel.error()); }
     if (!pal) { return Result<std::vector<uint8_t>>::failure(pal.error()); }
     auto word = [](const auto& b, size_t p)

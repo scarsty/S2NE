@@ -1,4 +1,4 @@
-#include "app_options.h"
+﻿#include "app_options.h"
 #include "resource_bundle.h"
 #include "resource_result.h"
 #include <SDL3/SDL.h>
@@ -7,11 +7,6 @@ namespace s2ne
 {
 AppOptions::AppOptions(int argc, char** argv)
 {
-    dr_resources = false;
-    resource_dat_name = "SUPERSP.DAT";
-    resource_pal_name = "SUPERSP.PAL";
-    resource_bin_name = "SUPERSP.BIN";
-    resource_cel_name = "SUPERSP.CEL";
     stdio = argc > 1 && std::string_view(argv[1]) == "--stdio";
     if (!stdio)
     {
@@ -46,16 +41,16 @@ std::filesystem::path AppOptions::resource_root(int argc, char** argv) const
     if (argc > resourceArgument)
     {
         const auto path = std::filesystem::absolute(std::filesystem::u8path(argv[resourceArgument]));
-        if (std::filesystem::is_regular_file(path / resource_pal_name) || std::filesystem::is_regular_file(path / "content.json")) { return path; }
+        if (std::filesystem::is_regular_file(path / "SUPERSP.PAL") || std::filesystem::is_regular_file(path / "content.json")) { return path; }
         if (path.filename() == "dr" || path.filename() == "s1") { return path; }
         return default_content_root(path);
     }
     auto root = std::filesystem::current_path();
-    if (std::filesystem::exists(default_content_root(root) / resource_pal_name)) { return default_content_root(root); }
+    if (std::filesystem::exists(default_content_root(root) / "SUPERSP.PAL")) { return default_content_root(root); }
     auto candidate = std::filesystem::u8path(SDL_GetBasePath());
     while (!candidate.empty())
     {
-        if (std::filesystem::exists(default_content_root(candidate) / resource_pal_name)) { return default_content_root(candidate); }
+        if (std::filesystem::exists(default_content_root(candidate) / "SUPERSP.PAL")) { return default_content_root(candidate); }
         const auto parent = candidate.parent_path();
         if (parent == candidate) { break; }
         candidate = parent;

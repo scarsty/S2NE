@@ -1,4 +1,4 @@
-#include "skill_damage_resolution.h"
+﻿#include "skill_damage_resolution.h"
 
 namespace s2ne
 {
@@ -106,16 +106,6 @@ auto SkillDamageResolution::try_modified_damage(int raw, const DamageContext& ct
         damage = 0;
     }
     return Result<int>::success(damage);
-}
-
-auto SkillDamageResolution::modified_damage(int raw, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> int
-{
-    auto result = try_modified_damage(raw, ctx, rng, seconds, randomized);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return result.value();
 }
 
 auto SkillDamageResolution::try_dd11(const HitInput& in, int power) -> Result<int>
@@ -301,13 +291,4 @@ auto SkillDamageResolution::try_final_hit_from_dd11(int dd11, int elevation_diff
     return Result<int>::success(std::clamp(chance, 1, 99));
 }
 
-auto SkillDamageResolution::final_hit_from_dd11(int dd11, int elevation_difference, unsigned difficulty, bool friendly, bool conditions, s2ne::Random& rng, uint32_t seconds, bool randomized) const -> int
-{
-    auto result = try_final_hit_from_dd11(dd11, elevation_difference, difficulty, friendly, conditions, rng, seconds, randomized);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return result.value();
-}
 }    //namespace s2ne

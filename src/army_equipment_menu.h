@@ -44,7 +44,6 @@ public:
     bool take_changed();
     size_t selected_role() const;
     size_t selected_slot() const;
-    size_t recipient_count() const;
     const std::vector<unsigned int>& choices() const;
     unsigned selected_item() const;
     bool select_item(unsigned id);

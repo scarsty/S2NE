@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "confirmation.h"
 #include "settings.h"
 #include "sprite.h"

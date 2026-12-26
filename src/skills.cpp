@@ -1,4 +1,4 @@
-#include "skills.h"
+﻿#include "skills.h"
 #include "FakeJson.h"
 #include <fstream>
 
@@ -889,13 +889,6 @@ auto Skills::friendly_target_chance(const Events::Unit& target) const -> std::op
     return std::nullopt;
 }
 
-auto Skills::execute_healing1(Events::Unit& actor, Events::Unit& target, const Events& events,
-    s2ne::Random& random, ExecutionContext context, const AwardAdapter& award) -> Result
-{
-    if (!healing1_supported()) { return { false, Failure::unsupported_execution }; }
-    return execute_single_healing(actor, target, events, random, context, award);
-}
-
 auto Skills::damage_supported() const -> bool
 {
     return page_ != Page::closed && DamageRecords::ordinary_sword(selected().id) && DamageRecords::find(selected().id) != nullptr;
@@ -1251,30 +1244,6 @@ auto Skills::sleep2_area(const Events::Unit& center, const Events::Unit& target)
         });
 }
 
-auto Skills::execute_sleep2(Events::Unit& actor, std::vector<Events::Unit>& targets,
-    const Events::Unit& center, s2ne::Random& random, ExecutionContext context, const AwardAdapter& award) -> s2ne::Result<HostileResult>
-{
-    return execute_pipeline(actor, targets, center, nullptr, nullptr, random, context, award);
-}
-
-auto Skills::execute_blessing3(Events::Unit& actor, std::vector<Events::Unit>& targets,
-    const Events::Unit& center, s2ne::Random& random, ExecutionContext context, const AwardAdapter& award) -> s2ne::Result<HostileResult>
-{
-    return execute_pipeline(actor, targets, center, nullptr, nullptr, random, context, award);
-}
-
-auto Skills::execute_strengthening_status(Events::Unit& actor, std::vector<Events::Unit>& targets,
-    const Events::Unit& center, const Events& events, s2ne::Random& random, ExecutionContext context, const AwardAdapter& award) -> s2ne::Result<HostileResult>
-{
-    return execute_pipeline(actor, targets, center, &events, nullptr, random, context, award);
-}
-
-auto Skills::execute_restoration(Events::Unit& actor, std::vector<Events::Unit>& targets,
-    const Events::Unit& center, const Events& events, s2ne::Random& random, ExecutionContext context, const AwardAdapter& award) -> s2ne::Result<HostileResult>
-{
-    return execute_pipeline(actor, targets, center, &events, nullptr, random, context, award);
-}
-
 auto Skills::hostile_supported() const -> bool { return page_ != Page::closed && selected().id == 32 && selected().group == 2 && selected().bit == 11 && selected().effect() == 34; }
 
 auto Skills::hostile_in_range(const Events::Unit& actor, const Events::Unit& target) const -> bool
@@ -1300,30 +1269,6 @@ auto Skills::hostile_in_range(const Events::Unit& actor, const Events::Unit& tar
     return staggered_distance(actor.x, actor.y, target.x, target.y) <= int(selected().raw[17]) && (&actor != &target);
 }
 
-auto Skills::execute_hostile(Events::Unit& actor, Events::Unit& target,
-    s2ne::Random& random, ExecutionContext context, const PromotionTransaction& equipment, const AwardAdapter& award) -> HostileResult
-{
-    std::vector<Events::Unit> targets{ target };
-    auto packet = execute_pipeline(actor, targets, target, nullptr, &equipment, random, context, award);
-    if (!packet)
-    {
-        HostileResult out;
-        out.failure = Failure::world_unresolved;
-        return out;
-    }
-    target = std::move(targets.front());
-    return packet.value();
-}
-
-auto Skills::execute_curse33(Events::Unit& actor, Events::Unit& target,
-    s2ne::Random& random, ExecutionContext context, const AwardAdapter& award) -> s2ne::Result<HostileResult>
-{
-    std::vector<Events::Unit> targets{ target };
-    auto packet = execute_pipeline(actor, targets, target, nullptr, nullptr, random, context, award);
-    if (packet) { target = std::move(targets.front()); }
-    return packet;
-}
-
 auto Skills::handler(bool summon_ready) const -> Handler
 {
     if (page_ == Page::closed) { return Handler::unavailable; }
@@ -1341,8 +1286,6 @@ auto Skills::handler(bool summon_ready) const -> Handler
     if (hostile_supported()) { return Handler::equipment467625; }
     return Handler::unavailable;
 }
-
-auto Skills::pipeline_supported() const -> bool { return handler() != Handler::unavailable; }
 
 auto Skills::execute_single_healing(Events::Unit& actor, Events::Unit& target, const Events& events,
     s2ne::Random& random, ExecutionContext context, const AwardAdapter& award) -> Result

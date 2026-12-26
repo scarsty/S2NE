@@ -67,7 +67,7 @@ auto Promotion::create(const std::filesystem::path& root) -> s2ne::Result<Promot
     if (manifest.value())
     {
         const auto& content = *manifest.value();
-        result.dr_class_tree_ = content.value("name", std::string{}) == "DR";
+        result.dr_class_tree_ = content_pack(content) == ContentPack::dr;
         if (result.dr_class_tree_ && content.contains("cross_class_promotions")) { cross_promotions = content.at("cross_class_promotions"); }
         if (result.dr_class_tree_ && content.contains("imported_ne_promotions")) { imported_promotions = content.at("imported_ne_promotions"); }
     }
@@ -159,16 +159,6 @@ auto Promotion::try_growth_formula(const std::array<int, 6>& words, int level, c
         return s2ne::Result<int>::failure(make_error("Original growth result outside WORD range"));
     }
     return s2ne::Result<int>::success(int(result));
-}
-
-auto Promotion::growth_formula(const std::array<int, 6>& words, int level, const BoundedRandom& random) -> int
-{
-    auto result = try_growth_formula(words, level, random);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return result.value();
 }
 
 auto Promotion::try_growth(unsigned kind, int level, const BoundedRandom& random, bool maximize) const -> s2ne::Result<std::array<int, 9>>

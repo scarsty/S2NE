@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "text_encoding.h"
 #include <cstdio>
 #include <filesystem>

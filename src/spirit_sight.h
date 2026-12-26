@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "map.h"
 #include "sprite.h"
 #include <SDL3/SDL_stdinc.h>

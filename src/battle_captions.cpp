@@ -1,4 +1,4 @@
-#include "battle_captions.h"
+﻿#include "battle_captions.h"
 
 namespace s2ne
 {

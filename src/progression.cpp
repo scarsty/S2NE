@@ -1,4 +1,4 @@
-#include "progression.h"
+﻿#include "progression.h"
 
 namespace s2ne
 {

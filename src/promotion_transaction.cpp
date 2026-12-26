@@ -1,4 +1,4 @@
-#include "promotion_transaction.h"
+﻿#include "promotion_transaction.h"
 
 namespace s2ne
 {
@@ -199,8 +199,6 @@ auto PromotionTransaction::item_count() const -> unsigned { return item_count_; 
 
 auto PromotionTransaction::item_defense(unsigned id) const -> int { return sb(items_, item(id) + 21); }
 
-auto PromotionTransaction::usable_item(const Unit& u, unsigned id, int category) const -> bool { return id && id <= item_count_ && usable(u, id, category); }
-
 auto PromotionTransaction::item_name(unsigned id) const -> std::vector<uint8_t>
 {
     size_t p = item(id);
@@ -329,16 +327,6 @@ auto PromotionTransaction::try_aggregate_army_metadata(uint8_t existing, std::sp
         }
     }
     return Result<uint8_t>::success(result);
-}
-
-auto PromotionTransaction::aggregate_army_metadata(uint8_t existing, std::span<const Unit> units, std::span<const int> roles, int mode, int game_mode) const -> uint8_t
-{
-    auto result = try_aggregate_army_metadata(existing, units, roles, mode, game_mode);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return result.value();
 }
 
 auto PromotionTransaction::first_consumable_special(const Events::Unit& unit, unsigned special) const -> std::optional<size_t>

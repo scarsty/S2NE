@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "map.h"
 #include "shop_menu.h"
 namespace s2ne

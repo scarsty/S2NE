@@ -1,4 +1,4 @@
-#include "spell_visual.h"
+﻿#include "spell_visual.h"
 #include "spell_resource.h"
 
 namespace s2ne
@@ -210,8 +210,6 @@ auto SpellVisual::frames() const -> const std::vector<s2ne::Skill32Visual::Frame
 auto SpellVisual::current() const -> const s2ne::Skill32Visual::Frame& { return frames_.at(frame_); }
 
 auto SpellVisual::frame_at(size_t index) const -> const s2ne::Skill32Visual::Frame& { return frames_.at(index); }
-
-auto SpellVisual::frame_delay() const -> unsigned { return frame_delay_; }
 
 auto SpellVisual::prepend_timeline(unsigned count) -> void
 {

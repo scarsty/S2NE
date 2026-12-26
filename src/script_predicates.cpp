@@ -1,4 +1,4 @@
-#include "script_predicates.h"
+﻿#include "script_predicates.h"
 
 namespace s2ne
 {

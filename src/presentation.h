@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "framebuffer.h"
 #include "runtime_error.h"
 #include <SDL3/SDL.h>

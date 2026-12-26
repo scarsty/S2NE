@@ -1,4 +1,4 @@
-#include "item_use.h"
+﻿#include "item_use.h"
 
 namespace s2ne
 {
@@ -6,7 +6,7 @@ auto ItemUse::offset(unsigned id) const -> size_t { return 2 + size_t(id - 1) * 
 
 ItemUse::ItemUse(const std::filesystem::path& root) : equipment_(root), root_(root)
 {
-    auto bytes = read_resource(root / "ITEMSP.BIN");
+    auto bytes = read_shared_resource(root / "ITEMSP.BIN");
     if (!bytes)
     {
         report_error(bytes.error());

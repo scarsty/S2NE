@@ -1,4 +1,4 @@
-#include "movement_bitmap.h"
+﻿#include "movement_bitmap.h"
 
 namespace s2ne
 {

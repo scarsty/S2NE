@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "runtime_error.h"
 #include <bit>
 #include <cstdint>
@@ -26,7 +26,6 @@ public:
     explicit RandomStream(State state);
     State state() const;
     void restore(State state);
-    void srand(uint32_t seed);
     unsigned rand();
     // 4732ED: signed IDIV bound, zero returns without counter/seed/time changes.
     Result<unsigned> try_bounded(int32_t bound, const TimeSource& time = {});

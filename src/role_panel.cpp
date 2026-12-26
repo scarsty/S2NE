@@ -1,4 +1,4 @@
-#include "role_panel.h"
+﻿#include "role_panel.h"
 
 namespace s2ne
 {

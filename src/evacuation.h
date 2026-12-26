@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "ai.h"
 #include "events.h"
 namespace s2ne

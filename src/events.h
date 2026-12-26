@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "FakeJson.h"
 #include "combat.h"
 #include "resource_result.h"
@@ -21,9 +21,6 @@ class Events
 {
     std::filesystem::path root_;
     SharedBytes bin_, pal_, kinds_, items_;
-    std::vector<uint8_t> imported_class_matchup_;
-    unsigned imported_class_base_{}, imported_category_count_{};
-    std::vector<std::pair<unsigned, unsigned>> imported_role_portraits_;
     std::vector<std::pair<unsigned, unsigned>> npc_classes_;
     std::vector<std::optional<uint8_t>> event_types_;
     std::vector<unsigned> json_event_turns_, json_event_flags_, json_event_conditions_, json_event_completion_flags_;
@@ -36,7 +33,7 @@ class Events
     size_t entry(unsigned id) const;
     Result<size_t> try_record(size_t event) const;
     size_t record(size_t event) const;
-    Result<bool> try_load_script_json(const std::filesystem::path& path, unsigned id, bool runtime_identities = false);
+    Result<bool> try_load_script_json(const std::filesystem::path& path, unsigned id);
 
 public:
     bool dr_rules{};
@@ -56,7 +53,6 @@ public:
         std::optional<unsigned> type, condition, flag;
     };
     std::vector<std::vector<Line>> json_line_overrides_;
-    void set_external_dialogue(Line line);
     bool json_stage_loaded_{};
     std::vector<Line> opening_dialogue_override_, opening_choice_override_;
     std::vector<JsonEventOverride> json_event_overrides_;
@@ -171,7 +167,6 @@ public:
     Result<size_t> relocated_unit(std::span<const Unit> previous, size_t index) const;
     int stage_adjustment{};
     Result<bool> try_adjust_battle_entry_stats();
-    void adjust_battle_entry_stats();
     Result<int> try_combat_value(const Unit& unit, int mode = 0, unsigned component = 0) const;
     int combat_value(const Unit& unit, int mode = 0, unsigned component = 0) const;
     struct ActionRange
@@ -182,14 +177,12 @@ public:
     int maximum_action_range(const Unit& unit) const;
     unsigned action_proficiency(const Unit& unit, const ActionRecord& action) const;
     int action_accuracy_bonus(const Unit& unit, const ActionRecord& action) const;
-    int action_effect_code(const Unit& unit, const ActionRecord& action) const;
     unsigned action_impact_sound(const Unit& unit, const ActionRecord& action) const;
     struct ActionEffect
     {
         unsigned resource{}, mode{};
         int sound{};
     };
-    static ActionEffect action_effect(const ActionRecord& action, int code);
     // 43E36B chooses original CEL orientation by integer slope, not atan2.
     static unsigned effect_initial_direction(int source_x, int source_y, int target_x, int target_y, unsigned mode);
     struct EffectFlight
@@ -221,7 +214,6 @@ public:
     size_t event_count() const;
     std::vector<uint16_t> save_event_states() const;
     Result<bool> try_restore_event_states(std::span<const uint16_t> states);
-    void restore_event_states(std::span<const uint16_t> states);
     Result<int> try_event_word(size_t event, unsigned offset) const;
     int event_word(size_t event, unsigned offset) const;
     void clear_stage_flags();
@@ -240,10 +232,7 @@ public:
     bool turn_trigger(size_t event, unsigned current_turn) const;
     Result<Line> try_line(size_t event, size_t index) const;
     Result<bool> try_load_stage_json(unsigned id);
-    Result<bool> try_load_imported_script(const std::filesystem::path& path, unsigned id, bool runtime_identities = false);
-    Result<bool> try_import_classes(const std::filesystem::path& directory);
-    Result<bool> try_import_items(const std::filesystem::path& path);
-    Result<bool> try_import_roster(const std::filesystem::path& path, bool runtime_identities = false);
+    Result<bool> try_load_imported_script(const std::filesystem::path& path, unsigned id);
     Line line(size_t event, size_t index) const;
     Result<bool> try_load_opening_dialogue_override(const std::filesystem::path& path);
     void complete(size_t event);

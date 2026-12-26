@@ -1,4 +1,4 @@
-#include "damage_formula.h"
+﻿#include "damage_formula.h"
 
 namespace s2ne
 {

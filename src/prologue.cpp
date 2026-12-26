@@ -2634,8 +2634,6 @@ auto Prologue::battle() const -> const Battle&
     return *battle_;
 }
 
-auto Prologue::reconnect_battle_callbacks() -> void { connect_combat_progression(); }
-
 auto Prologue::queue_original_death(std::vector<Events::Unit>& units, size_t actor, size_t target) -> void
 {
     if (target >= units.size() || units[target].hp > 0)
@@ -2794,14 +2792,6 @@ auto Prologue::play_death_effect() -> Result<bool>
     auto played = script_effect_audio_(141, 0);
     if (!played) { return Result<bool>::failure(played.error()); }
     return Result<bool>::success(true);
-}
-
-auto Prologue::play_skill_effect(unsigned skill) -> void
-{
-    if (skill_effect_audio_ && skill && skill <= skill_effect_sounds_.size() && skill_effect_sounds_[skill - 1])
-    {
-        skill_effect_audio_(skill_effect_sounds_[skill - 1]);
-    }
 }
 
 auto Prologue::set_skill_effect_audio(std::function<void(unsigned)> play) -> void
@@ -3097,15 +3087,6 @@ auto Prologue::try_normalize_campaign_roster(Events restored, unsigned already_i
     return Result<bool>::success(true);
 }
 
-auto Prologue::normalize_campaign_roster(Events restored, unsigned already_inserted_turn) -> void
-{
-    auto result = try_normalize_campaign_roster(std::move(restored), already_inserted_turn);
-    if (!result)
-    {
-        report_error(result.error());
-    }
-}
-
 auto Prologue::set_campaign_scripted_roles_adapter(std::function<std::optional<ArrivalTransaction>(const Events&, size_t)> callback) -> void { campaign_scripted_roles_adapter_ = std::move(callback); }
 
 auto Prologue::set_resource_domain(Disc disc) -> void
@@ -3205,15 +3186,6 @@ auto Prologue::try_resume_campaign_story_route(Events restored) -> Result<bool>
     return Result<bool>::success(true);
 }
 
-auto Prologue::resume_campaign_story_route(Events restored) -> void
-{
-    auto result = try_resume_campaign_story_route(std::move(restored));
-    if (!result)
-    {
-        report_error(result.error());
-    }
-}
-
 auto Prologue::try_resume_campaign_stage(Events restored) -> Result<bool>
 {
     // Caller must merge persistent original role/global state before publication.
@@ -3234,15 +3206,6 @@ auto Prologue::try_resume_campaign_stage(Events restored) -> Result<bool>
         autosave_requests_.push_back(*request);
     }
     return Result<bool>::success(true);
-}
-
-auto Prologue::resume_campaign_stage(Events restored) -> void
-{
-    auto result = try_resume_campaign_stage(std::move(restored));
-    if (!result)
-    {
-        report_error(result.error());
-    }
 }
 
 Prologue::Prologue(const std::filesystem::path& root, unsigned difficulty, InitializationTag) : unit_status_(root), map_(root), root_(root), events(root, difficulty)
@@ -3335,7 +3298,7 @@ Prologue::Prologue(const std::filesystem::path& root, unsigned difficulty) : Pro
 
 auto Prologue::try_import_dialogue_resources(const std::filesystem::path& directory) -> Result<bool>
 {
-    auto portraits = read_resource(directory / "portraits.bin"), palette = read_resource(directory / "portraits.pal");
+    auto portraits = read_shared_resource(directory / "portraits.bin"), palette = read_shared_resource(directory / "portraits.pal");
     if (!portraits) { return Result<bool>::failure(portraits.error()); }
     if (!palette) { return Result<bool>::failure(palette.error()); }
     auto status = unit_status_;
@@ -3376,21 +3339,7 @@ auto Prologue::enable_presentation_timing() -> void
 
 auto Prologue::teleport_active() const -> bool { return teleport_.has_value(); }
 
-auto Prologue::inject_spell_transfer_final_failure_for_test() -> bool
-{
-    if (!teleport_ || !spell_transfer_publish_) { return false; }
-    spell_transfer_final_failure_for_test_ = true;
-    return true;
-}
-
 auto Prologue::spell_summon_active() const -> bool { return bool(summon_publish_); }
-
-auto Prologue::inject_spell_summon_failure_for_test() -> bool
-{
-    if (!summon_publish_ || !summon_map_ || !summon_map_->summon_growth_target()) { return false; }
-    summon_roster_.at(*summon_map_->summon_growth_target()).animation_action = 8;
-    return true;
-}
 
 auto Prologue::begin_spell_summon(std::vector<Events::Unit> roster, unsigned target, std::function<void()> publish) -> Result<bool>
 {
@@ -3414,13 +3363,6 @@ auto Prologue::begin_spell_summon(std::vector<Events::Unit> roster, unsigned tar
 
 auto Prologue::set_spell_transfer_visual_source(unsigned target) -> void { spell_transfer_visual_source_ = target; }
 
-auto Prologue::inject_spell_transfer_failure_for_test() -> bool
-{
-    if (!teleport_ || !spell_transfer_publish_) { return false; }
-    spell_transfer_roster_.at(teleport_->target).animation_action = 8;
-    return true;
-}
-
 auto Prologue::rollback_teleport() -> void
 {
     summon_map_.reset();
@@ -3442,7 +3384,6 @@ auto Prologue::rollback_teleport() -> void
     teleport_baseline_.reset();
     teleport_battle_baseline_.reset();
     spell_transfer_publish_ = {};
-    spell_transfer_final_failure_for_test_ = false;
     spell_transfer_roster_.clear();
 }
 
@@ -3984,7 +3925,7 @@ auto Prologue::begin_death_presentation(Events& source, size_t event, bool dryRu
         if (dryRun) { return Result<bool>::success(true); }
         if (skill_visual_active()) { return Result<bool>::failure(make_error("Scripted visual already active")); }
         auto visual = std::move(loaded).value();
-        auto archive = read_resource(root_ / "SCRIPT_EFFECTS.BIN");
+        auto archive = read_shared_resource(root_ / "SCRIPT_EFFECTS.BIN");
         if (!archive) { return Result<bool>::failure(archive.error()); }
         ResourceReader reader(archive.value());
         const auto offset = reader.number(2 + (unsigned(source.event_word(event, 5)) - 1) * 8, 4);
@@ -4303,22 +4244,6 @@ auto Prologue::continue_synchronous_death() -> void
 }
 
 auto Prologue::synchronous_death_active() const -> bool { return bool(synchronous_death_return_); }
-
-auto Prologue::inject_synchronous_death_failure_for_test() -> bool
-{
-    if (!synchronous_death_active() && ((forced_action_parent_ && synchronous_death_baseline_) || damage_area_baseline_))
-    {
-        rollback_synchronous_death();
-        set_campaign_blocker("Injected suspended death failure");
-        return true;
-    }
-    if (!synchronous_death_active()) { return false; }
-    event_ = unsigned(events.event_count());
-    line_ = 0;
-    return !prepare();
-}
-
-auto Prologue::invisibility_presentation_pending() const -> bool { return map_.invisibility_present_pending(); }
 
 auto Prologue::original_save_boundary_ready() const -> bool { return !damage_area_baseline_ && !pending_forced_action_ && suspended_actions_.empty() && !forced_action_parent_ && !scripted_action_event_ && !story_movement_ && !story_group_ && !script_hp_death_ && !script_hp_baseline_ && suspended_deaths_.empty() && !settled_next_stage_ && !campaign_travel_active() && !script_camera_target_ && !temporary_text_ && !temporary_movie_ && !deployment_requested_ && !growth_active() && !summon_publish_ && !spirit_sight_pending && !map_.invisibility_present_pending() && !teleport_ && !skill_visual_active() && !synchronous_death_active() && !skill94_death_commit_ && (!battle_ || (!battle_->has_script_markers() && !battle_->ai_skill_pending() && !battle_->combat_feedback_active() && !battle_->animating_movement())); }
 
@@ -4825,23 +4750,13 @@ auto Prologue::prepare_spirit_sight_background() const -> Result<std::pair<std::
     return prepared.sight_background(events.units, battle_->turn(), animation_elapsed_);
 }
 
-auto Prologue::prepare_army_reveal_world(bool caster_hostile, bool reject_bitmap_for_test) -> Result<Map>
+auto Prologue::prepare_army_reveal_world(bool caster_hostile) -> Result<Map>
 {
     auto prepared = map_;
     auto modes = events.army_modes.value_or(std::array<uint32_t, 2>{});
     modes[caster_hostile ? 1 : 0] |= 1;
     prepared.set_army_modes(modes);
-    auto roster = events.units;
-    if (reject_bitmap_for_test)
-    {
-        auto target = std::find_if(roster.begin(), roster.end(), [&](const auto& unit)
-            {
-                return unit.hostile() != caster_hostile && unit.active();
-            });
-        if (target == roster.end()) { return Result<Map>::failure(make_error("4466FC controlled failure target unavailable")); }
-        target->animation_action = 8;
-    }
-    auto refreshed = prepared.refresh_army_world(roster, !caster_hostile, battle_->turn(), animation_elapsed_);
+    auto refreshed = prepared.refresh_army_world(events.units, !caster_hostile, battle_->turn(), animation_elapsed_);
     if (!refreshed) { return Result<Map>::failure(refreshed.error()); }
     return Result<Map>::success(std::move(prepared));
 }
@@ -5104,8 +5019,6 @@ auto Prologue::begin_spell_visual(unsigned caster, bool healing1, bool sleep2, s
     }
 }
 
-auto Prologue::spell_visual_frame() const -> int { return spell_visual_ ? int(spell_visual_->frame()) : -1; }
-
 auto Prologue::showing_objectives() const -> bool { return phase_ == Phase::objectives; }
 
 auto Prologue::diagnostic_phase() const -> int { return int(phase_); }
@@ -5141,8 +5054,6 @@ auto Prologue::enable_text_animation(unsigned delay) -> void
 }
 
 auto Prologue::text_revealing() const -> bool { return text_animation_ && (phase_ == Phase::campaign_dialogue || phase_ == Phase::dialogue || phase_ == Phase::branch || phase_ == Phase::flag_dialogue) && !pages_.empty() && revealed_glyphs_ < pages_.at(page_).size(); }
-
-auto Prologue::revealed_glyphs() const -> size_t { return revealed_glyphs_; }
 
 auto Prologue::reveal_text() -> void
 {
@@ -5403,11 +5314,6 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         auto& t = *teleport_;
         auto& roster = spell_transfer_publish_ ? spell_transfer_roster_ : events.units;
         auto& u = roster.at(t.target);
-        if (t.phase == 3 && spell_transfer_final_failure_for_test_)
-        {
-            u.animation_action = 8;
-            spell_transfer_final_failure_for_test_ = false;
-        }
         if (t.phase >= 2)
         {
             auto frame = map_.draw();
@@ -6077,7 +5983,6 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
     if (battle_->hostile_side())
     {
         sync_movement_contexts();
-        battle_->set_hostile_resources(events);
         battle_->begin_hostile_actions(events.units);
         phase_ = Phase::hostile_actions;
         intro_elapsed_ = 0;
@@ -6279,7 +6184,7 @@ auto Prologue::mouse(float x, float y, bool click) -> void
             resolve_finish();
             return;
         }
-        sync_movement_contexts();
+        if (click) { sync_movement_contexts(); }
         if ((battle_->state() == Battle::State::command || battle_->state() == Battle::State::attack_menu || battle_->state() == Battle::State::item_menu || battle_->state() == Battle::State::finish_confirm)
             && (battle_->selected() < 0 || size_t(battle_->selected()) >= events.units.size()))
         {
@@ -6504,14 +6409,12 @@ auto Prologue::restore_battle(Events restored, unsigned turn, bool resume_story,
     campaign_blocker_.clear();
     interbattle_.reset();
     events = std::move(restored);
-    battle_.emplace(Battle::load(root_, events.map_id, disc_));
+    battle_.emplace(Battle::load(root_, events.map_id, disc_, &events));
     battle_->enable_movement_animation();
     if (presentation_driven_) { battle_->enable_movement_presentation(); }
     battle_->restore_turn(turn);
     connect_combat_progression();
-    // Flag changes reload the old map; do not give it the new map's chains.
-    map_.set_dynamic_object_chains({});
-    sync_event_flags();
+    map_.set_event_flags(events.flags, false);
     map_.set_dynamic_object_chains(events.dynamic_object_chains);
     map_.load(events.map_id);
     for (unsigned y = 0; y < map_.height * 2; ++y)
@@ -6559,14 +6462,6 @@ auto Prologue::restore_battle(Events restored, unsigned turn, bool resume_story,
     }
 }
 
-auto Prologue::show_objectives() -> void
-{
-    if (in_battle())
-    {
-        phase_ = Phase::objectives;
-    }
-}
-
 auto Prologue::drawing_original_mouse() const -> bool { return in_battle() && battle_->has_movement_mouse(); }
 
 auto Prologue::battle_command_origin() const -> Battle::Point { return battle_->command_origin(events.units, map_.camera_x, map_.camera_y); }
@@ -6592,7 +6487,6 @@ auto Prologue::start_auto_battle() -> void
         finish_confirmation_.reset();
         finish_direction_.reset();
         sync_movement_contexts();
-        battle_->set_hostile_resources(events);
         battle_->begin_automatic_actions(events.units);
         phase_ = Phase::automatic_actions;
     }
@@ -6605,20 +6499,15 @@ auto Prologue::end_battle_turn() -> void
         finish_confirmation_.reset();
         finish_direction_.reset();
         sync_movement_contexts();
-        battle_->set_hostile_resources(events);
         // 437B4A: finish allied NPC actions before entering the enemy side.
         battle_->begin_npc_actions(events.units);
         phase_ = Phase::npc_actions;
     }
 }
 
-auto Prologue::hostile_banner() const -> bool { return battle_intro() && battle_->hostile_side(); }
-
 auto Prologue::battle_status() const -> std::string { return battle_ ? battle_->message() : std::string{}; }
 
 auto Prologue::battle_selected() const -> int { return battle_ ? battle_->selected() : -1; }
-
-auto Prologue::battle_command_index() const -> int { return battle_ ? battle_->command_index() : -1; }
 
 auto Prologue::battle_requested_command() const -> int { return battle_ ? battle_->requested_command() : -1; }
 
@@ -6659,6 +6548,8 @@ auto Prologue::item_cells() const -> std::vector<Battle::Point>
 auto Prologue::draw_secret_markers(std::vector<uint8_t>& image) const -> void
 {
     if (!Settings::highlight_secrets || !battle_) { return; }
+    const int fb_w = framebuffer_width(image), fb_h = framebuffer_height(image);
+    if (!fb_w || !fb_h) { return; }
     for (unsigned y = 0; y < map_.height * 2; ++y)
     {
         for (unsigned x = 0; x < map_.width - (y & 1); ++x)
@@ -6676,8 +6567,8 @@ auto Prologue::draw_secret_markers(std::vector<uint8_t>& image) const -> void
                     for (int thickness = -1; thickness <= 1; ++thickness)
                     {
                         const int px = point.first + 32 + dx, py = point.second + 16 + sign * dy + thickness;
-                        if (px < 0 || px >= 640 || py < 0 || py >= 480) { continue; }
-                        const size_t p = (size_t(py) * 640 + px) * 4;
+                        if (px < 0 || px >= fb_w || py < 0 || py >= fb_h) { continue; }
+                        const size_t p = (size_t(py) * size_t(fb_w) + size_t(px)) * 4;
                         image[p] = item ? 255 : 64;
                         image[p + 1] = 255;
                         image[p + 2] = item ? 0 : 255;
@@ -6787,8 +6678,6 @@ auto Prologue::dialogue_layout() const -> std::optional<DialogueLayout>
     if (!position) { return std::nullopt; }
     return DialogueLayout::locate(position.value().first, position.value().second, 226);
 }
-
-auto Prologue::line_index() const -> size_t { return line_; }
 
 auto Prologue::page_index() const -> size_t { return page_; }
 
@@ -7421,6 +7310,10 @@ auto Prologue::prepare_visual_background(const std::function<Result<std::vector<
 
 auto Prologue::wide_frame(const Menu& font, const std::vector<uint8_t>& center, bool cycle, const std::function<void(std::vector<uint8_t>&)>& groundOverlay) const -> std::vector<uint8_t>
 {
+    if (WideViewport::width == 640 && WideViewport::height == 480)
+    {
+        return center;
+    }
     if (campaign_travel_active() || phase_ == Phase::briefing || interbattle_active() || ending_active() || temporary_text_ || temporary_movie_ || campaign_defeated())
     {
         std::vector<uint8_t> image(WideViewport::bytes());
@@ -7487,36 +7380,33 @@ auto Prologue::wide_frame(const Menu& font, const std::vector<uint8_t>& center, 
             return image;
         }
     }
-    size_t slice_index = 0;
-    auto side = [&](int offset, int vertical)
+    std::vector<uint8_t> image;
+    if (spell_visual_ && !visual_slices_.empty())
     {
-        if (spell_visual_ && !visual_slices_.empty())
-        {
-            const auto& slice = visual_slices_.at(slice_index++);
-            auto image = draw_visual(slice.map, slice.background, slice.shake_source, slice.shake_frame, slice.shake_cursor);
-            if (cycle) { cycle_frame(image); }
-            return image;
-        }
-        auto saved = map_;
-        struct Restore
-        {
-            Map& map;
-            Map saved;
-            ~Restore() { map = std::move(saved); }
-        } restore{ map_, std::move(saved) };
-        map_.camera_x += offset;
-        map_.camera_y += vertical;
-        auto image = draw_uncycled(font, groundOverlay, false, true);
+        size_t slice_index = 0;
+        image = WideViewport::render([&](int, int)
+            {
+                const auto& slice = visual_slices_.at(slice_index++);
+                auto pixels = draw_visual(slice.map, slice.background, slice.shake_source, slice.shake_frame, slice.shake_cursor);
+                if (cycle) { cycle_frame(pixels); }
+                return pixels;
+            });
+    }
+    else
+    {
+        Map::SliceGuard restore(map_);
+        map_.camera_x -= ui_offset_x();
+        map_.camera_y -= ui_offset_y();
+        image = draw_uncycled(font, groundOverlay, false, true, nullptr, WideViewport::width, WideViewport::height);
         if (battle_intro())
         {
-            palette_effects_->transform_rect(image, 0, 121 - vertical, 640, 1, 6);
-            palette_effects_->transform_rect(image, 0, 122 - vertical, 640, 176, 5);
-            palette_effects_->transform_rect(image, 0, 298 - vertical, 640, 1, 6);
+            const int top = ui_offset_y();
+            palette_effects_->transform_rect(image, 0, 121 + top, WideViewport::width, 1, 6);
+            palette_effects_->transform_rect(image, 0, 122 + top, WideViewport::width, 176, 5);
+            palette_effects_->transform_rect(image, 0, 298 + top, WideViewport::width, 1, 6);
         }
         if (cycle) { cycle_frame(image); }
-        return image;
-    };
-    auto image = WideViewport::render(side);
+    }
     paste_page_center(image, center);
     if (battle_intro())
     {
@@ -7618,7 +7508,7 @@ auto Prologue::draw_visual(const Map& map_, const std::vector<uint8_t>& skill32_
     return {};
 }
 
-auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vector<uint8_t>&)>& groundOverlay, bool commandOverlay, bool worldOnly, FullWidthCanvas* canvas) const -> std::vector<uint8_t>
+auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vector<uint8_t>&)>& groundOverlay, bool commandOverlay, bool worldOnly, FullWidthCanvas* canvas, int fb_width, int fb_height, std::vector<uint8_t>* wide_out) const -> std::vector<uint8_t>
 {
     if (travel_map_ && !travel_map_->travel_done()) { return travel_map_->draw(font); }
     if (texture_resources.active()) { texture_resources.set_elapsed(animation_elapsed_); }
@@ -7627,10 +7517,13 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
     map_.set_army_modes(events.army_modes);
     if (death_location_)
     {
-        auto image = map_.draw();
+        auto image = map_.draw(fb_width, fb_height);
         map_.draw_units(image, damage_area_poses(), battle_->turn(), animation_elapsed_);
-        auto result = map_.draw_completion_location(font, image, death_location_->first, death_location_->second);
-        if (!result) { report_error(result.error()); }
+        if (!worldOnly)
+        {
+            auto result = map_.draw_completion_location(font, image, death_location_->first, death_location_->second);
+            if (!result) { report_error(result.error()); }
+        }
         return image;
     }
     if (!worldOnly && map_.invisibility_present_pending()) { return map_.present_invisibility_viewport(); }
@@ -7646,7 +7539,17 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
     {
         return interbattle_->draw();
     }
-    auto image = map_.draw();
+    const bool single_pass_battle = wide_out && !worldOnly && (in_battle() || computer_actions())
+        && !battle_intro() && !showing_objectives() && !summon_map_ && !(teleport_ && teleport_->phase != 0) && !evacuation_.active()
+        && !(phase_ == Phase::campaign_rewards && !growth_active())
+        && phase_ != Phase::story_animation && phase_ != Phase::story_movement && phase_ != Phase::story_disappearance && phase_ != Phase::story_wait
+        && phase_ != Phase::campaign_defeat && phase_ != Phase::campaign_blocked && phase_ != Phase::story_ready
+        && (WideViewport::width != 640 || WideViewport::height != 480);
+    std::vector<uint8_t> image;
+    if (!single_pass_battle)
+    {
+        image = map_.draw(fb_width, fb_height);
+    }
     auto story_units = damage_area_poses();
     for (size_t index : story_hidden_units_)
     {
@@ -7786,7 +7689,7 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
     }
     if (summon_map_)
     {
-        auto background = summon_map_->draw();
+        auto background = summon_map_->draw(fb_width, fb_height);
         summon_map_->draw_units(background, summon_roster_, battle_->turn(), animation_elapsed_);
         return background;
     }
@@ -7820,79 +7723,97 @@ auto Prologue::draw_uncycled(const Menu& font, const std::function<void(std::vec
     }
     if (in_battle() || computer_actions())
     {
-        std::vector<Events::Unit> visible;
         auto rendered_units = battle_->render_units(damage_area_poses());
         if (physical_departure_)
         {
             rendered_units[*physical_departure_].hp = 1;
             rendered_units[*physical_departure_].status_flags &= ~0x20u;
         }
-        for (const auto& unit : rendered_units)
+        auto render_world = [&](std::vector<uint8_t>& target)
         {
-            if (unit.present(battle_->turn()))
+            if (!battle_->animating_movement() && !battle_->combat_feedback_active())
             {
-                visible.push_back(unit);
+                auto world = map_.try_draw_world(target, rendered_units, battle_->turn(), animation_elapsed_, true);
+                if (!world) { report_error(world.error()); }
             }
-        }
-        if (!battle_->animating_movement() && !battle_->combat_feedback_active())
-        {
-            auto world = map_.try_draw_world(image, rendered_units, battle_->turn(), animation_elapsed_, true);
-            if (!world) { report_error(world.error()); }
-        }
-        draw_secret_markers(image);
-        if (in_battle())
-        {
-            battle_->draw_selection(image, rendered_units, map_.camera_x, map_.camera_y, 0, [&](auto& pixels, auto cell)
-                {
-                    map_.mask_selection(pixels, cell.x, cell.y);
-                    auto result = map_.try_mask_selection_units(pixels, cell.x, cell.y, rendered_units, battle_->turn(), animation_elapsed_, 0);
-                    if (!result)
+            draw_secret_markers(target);
+            if (in_battle())
+            {
+                battle_->draw_selection(target, rendered_units, map_.camera_x, map_.camera_y, 0, [&](auto& pixels, auto cell)
                     {
-                        report_error(result.error());
-                        std::fill(pixels.begin(), pixels.end(), 0);
-                    }
-                });
-        }
-        std::optional<unsigned> reaction;
-        const auto& feedback = battle_->combat_feedback();
-        if (feedback.phase == s2ne::Feedback::Phase::windup && !feedback.miss && feedback.damage > 0 && feedback.target < rendered_units.size() && rendered_units[feedback.target].movement_pose)
-        {
-            reaction = unsigned(feedback.target);
-        }
-        if (groundOverlay) { groundOverlay(image); }
-        map_.draw_units(image, rendered_units, battle_->turn(), animation_elapsed_, std::nullopt, reaction);
-        if (computer_actions())
-        {
-            battle_->draw_projectile(image, map_.camera_x, map_.camera_y);
-        }
-        battle_->render_combat_feedback(events.units, [&](const auto& unit)
+                        map_.mask_selection(pixels, cell.x, cell.y);
+                        auto result = map_.try_mask_selection_units(pixels, cell.x, cell.y, rendered_units, battle_->turn(), animation_elapsed_, 0);
+                        if (!result)
+                        {
+                            report_error(result.error());
+                            std::fill(pixels.begin(), pixels.end(), 0);
+                        }
+                    });
+            }
+            std::optional<unsigned> reaction;
+            const auto& feedback = battle_->combat_feedback();
+            if (feedback.phase == s2ne::Feedback::Phase::windup && !feedback.miss && feedback.damage > 0 && feedback.target < rendered_units.size() && rendered_units[feedback.target].movement_pose)
             {
-                auto [x, y] = map_.screen_position(unit.x, unit.y);
-                return Battle::Point{ x, y };
-            },
-            [&](auto unit, auto, unsigned palette)
+                reaction = unsigned(feedback.target);
+            }
+            if (groundOverlay) { groundOverlay(target); }
+            map_.draw_units(target, rendered_units, battle_->turn(), animation_elapsed_, std::nullopt, reaction);
+            if (computer_actions())
             {
-                auto flash_units = rendered_units;
-                unit.hp = std::max(1, unit.hp);
-                flash_units.at(feedback.target) = unit;
-                map_.draw_units(image, flash_units, battle_->turn(), animation_elapsed_, palette, std::nullopt, 0, unsigned(feedback.target));
-            },
-            [&](const std::string& text, int x, int y, unsigned ink, unsigned shadow)
-            {
-                font.draw_original_large(image, std::vector<uint8_t>(text.begin(), text.end()), x, y, ink, shadow);
-            });
-        if (in_battle())
-        {
-            battle_->draw_selection(image, rendered_units, map_.camera_x, map_.camera_y, 1, [&](auto& pixels, auto cell)
+                battle_->draw_projectile(target, map_.camera_x, map_.camera_y);
+            }
+            battle_->render_combat_feedback(events.units, [&](const auto& unit)
                 {
-                    map_.mask_selection(pixels, cell.x, cell.y);
-                    auto result = map_.try_mask_selection_units(pixels, cell.x, cell.y, rendered_units, battle_->turn(), animation_elapsed_, 1, battle_->selected() < 0);
-                    if (!result)
-                    {
-                        report_error(result.error());
-                        std::fill(pixels.begin(), pixels.end(), 0);
-                    }
+                    auto [x, y] = map_.screen_position(unit.x, unit.y);
+                    return Battle::Point{ x, y };
+                },
+                [&](auto unit, auto, unsigned palette)
+                {
+                    auto flash_units = rendered_units;
+                    unit.hp = std::max(1, unit.hp);
+                    flash_units.at(feedback.target) = unit;
+                    map_.draw_units(target, flash_units, battle_->turn(), animation_elapsed_, palette, std::nullopt, 0, unsigned(feedback.target));
+                },
+                [&](const std::string& text, int x, int y, unsigned ink, unsigned shadow)
+                {
+                    font.draw_original_large(target, std::vector<uint8_t>(text.begin(), text.end()), x, y, ink, shadow);
                 });
+            if (in_battle())
+            {
+                battle_->draw_selection(target, rendered_units, map_.camera_x, map_.camera_y, 1, [&](auto& pixels, auto cell)
+                    {
+                        map_.mask_selection(pixels, cell.x, cell.y);
+                        auto result = map_.try_mask_selection_units(pixels, cell.x, cell.y, rendered_units, battle_->turn(), animation_elapsed_, 1, battle_->selected() < 0);
+                        if (!result)
+                        {
+                            report_error(result.error());
+                            std::fill(pixels.begin(), pixels.end(), 0);
+                        }
+                    });
+            }
+        };
+        if (single_pass_battle)
+        {
+            const int ox = ui_offset_x(), oy = ui_offset_y();
+            std::vector<uint8_t> wide_world;
+            {
+                Map::SliceGuard restore(map_);
+                map_.camera_x -= ox;
+                map_.camera_y -= oy;
+                wide_world = map_.draw(WideViewport::width, WideViewport::height);
+                render_world(wide_world);
+            }
+            image.resize(640u * 480 * 4);
+            const size_t wide_stride = size_t(WideViewport::width) * 4;
+            for (int y = 0; y < 480; ++y)
+            {
+                std::memcpy(image.data() + size_t(y) * 640 * 4, wide_world.data() + size_t(oy + y) * wide_stride + size_t(ox) * 4, 640 * 4);
+            }
+            *wide_out = std::move(wide_world);
+        }
+        else
+        {
+            render_world(image);
         }
         if (worldOnly) { return image; }
         if (commandOverlay && !battle_menu_overlay_ && in_battle() && !battle_->animating_movement() && !battle_->combat_feedback_active() && !skill_visual_active() && !growth_active() && !synchronous_death_active() && (battle_->state() == Battle::State::command || battle_->state() == Battle::State::attack_menu || battle_->state() == Battle::State::item_menu))

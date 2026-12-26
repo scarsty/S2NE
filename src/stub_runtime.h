@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "runtime_error.h"
 #include <array>
 #include <cstddef>

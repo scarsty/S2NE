@@ -17,7 +17,6 @@ class Ending
     std::vector<uint8_t> text_, background_, intro_;
     s2ne::Result<bool> try_class_image_validated(std::vector<uint8_t>& image, unsigned appearance) const;
     s2ne::Result<bool> try_class_image(std::vector<uint8_t>& image, unsigned appearance) const;
-    void class_image(std::vector<uint8_t>& image, unsigned appearance) const;
     Events events_;
     std::vector<unsigned> roles_;
     size_t page_{};
@@ -91,7 +90,6 @@ public:
     unsigned variant() const;
     bool done() const;
     bool automatic() const;
-    unsigned movie_frames() const;
     void set_effect_audio(const std::filesystem::path& root, AniAudio::Play play, AniAudio::Stop stop);
     void set_music_audio(AniAudio::Music play, AniAudio::Music midi = {});
     std::string phase_description() const;

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "hostile_status.h"
 namespace s2ne
 {

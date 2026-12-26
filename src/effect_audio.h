@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "resource_result.h"
 #include <SDL3_mixer/SDL_mixer.h>
 #include <array>

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "events.h"
 #include "save.h"
 #include <optional>
@@ -46,6 +46,5 @@ public:
     static Result<Save::State> try_capture(const Events& events, unsigned turn, std::pair<int, int> camera,
         const Save::State* baseline = nullptr);
     static Save::State capture(const Events& events, unsigned turn, std::pair<int, int> camera, const Save::State* baseline = nullptr);
-    static Save::State capture_promotion(const Events& events, unsigned turn, std::pair<int, int> camera, const Save::State& baseline, size_t selected, unsigned source_kind, std::span<const uint8_t> inventory, uint8_t metadata);
 };
 }    //namespace s2ne

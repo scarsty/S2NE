@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "damage_records.h"
 #include "resource_result.h"
 namespace s2ne

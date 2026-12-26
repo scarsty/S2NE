@@ -1,4 +1,4 @@
-#include "shop.h"
+﻿#include "shop.h"
 
 namespace s2ne
 {

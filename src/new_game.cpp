@@ -33,7 +33,7 @@ auto NewGameSetup::create(const std::filesystem::path& root) -> Result<NewGameSe
     {
         return Result<NewGameSetup>::failure(dat.error());
     }
-    auto pal = read_resource(root / "SUPERSP.PAL");
+    auto pal = read_shared_resource(root / "SUPERSP.PAL");
     if (!pal)
     {
         return Result<NewGameSetup>::failure(pal.error());

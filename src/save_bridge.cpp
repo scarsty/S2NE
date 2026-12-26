@@ -1,4 +1,4 @@
-#include "save_bridge.h"
+﻿#include "save_bridge.h"
 
 namespace s2ne
 {
@@ -723,13 +723,4 @@ auto SaveBridge::capture(const Events& events, unsigned turn, std::pair<int, int
     return std::move(result).value();
 }
 
-auto SaveBridge::capture_promotion(const Events& events, unsigned turn, std::pair<int, int> camera, const Save::State& baseline, size_t selected, unsigned source_kind, std::span<const uint8_t> inventory, uint8_t metadata) -> Save::State
-{
-    auto result = try_capture_promotion(events, turn, camera, baseline, selected, source_kind, inventory, metadata);
-    if (!result)
-    {
-        fatal(result.error());
-    }
-    return std::move(result).value();
-}
 }    //namespace s2ne

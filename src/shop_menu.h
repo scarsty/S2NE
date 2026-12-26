@@ -99,7 +99,6 @@ public:
     unsigned item() const;
     void enable_presentation_timing();
     bool transitioning() const;
-    unsigned fade_step() const;
     void frame_presented();
     static unsigned wall_clock_cs();
     static unsigned centiseconds(uint64_t milliseconds);
@@ -109,7 +108,6 @@ public:
     void clock(unsigned now);
     void tick(unsigned now, Save::State& state);
     static constexpr unsigned shared_sprite(unsigned address) { return (address - 0x4F7060u) / 4u; }
-    size_t recipient_first() const;
     size_t recipient_index() const;
     static uint32_t money(const Save::State& state);
     bool scan(unsigned code, Save::State& state);

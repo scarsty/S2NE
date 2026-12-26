@@ -1,4 +1,4 @@
-#include "battle.h"
+﻿#include "battle.h"
 #include "battle_direction.h"
 
 namespace s2ne
@@ -83,8 +83,6 @@ auto Battle::scripted_effect_sound(unsigned id, unsigned channel) const -> unsig
 
 auto Battle::projectile_active() const -> bool { return projectile_.has_value(); }
 
-auto Battle::physical_diagnostic() const -> const std::optional<PhysicalDiagnostic>& { return last_physical_diagnostic_; }
-
 auto Battle::requested_command() const -> int { return requested_command_; }
 
 auto Battle::requested_detail_unit() const -> int { return requested_detail_unit_; }
@@ -165,7 +163,7 @@ Battle::Battle(unsigned w, unsigned h, std::vector<Cell> cells) : width_(w), hei
         });
 }
 
-auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc) -> Result<Battle>
+auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc, const Events* existing_events) -> Result<Battle>
 {
     auto prgResult = read_shared_resource(root / "SUPERSP.PRG"), palResult = read_shared_resource(root / "SUPERSP.PAL");
     if (!prgResult)
@@ -335,7 +333,7 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
     if (manifest_result.value())
     {
         const auto& content = *manifest_result.value();
-        result.s1_rules_ = content.contains("name") && content.at("name") == "S1";
+        result.s1_rules_ = content_pack(content) == ContentPack::s1;
         if (result.s1_rules_)
         {
             for (auto& appearance : result.action_sequences_)
@@ -420,15 +418,24 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
     }
     result.effect_palette_.assign(pal.begin(), pal.begin() + 768);
     result.effect_palette_[0] = result.effect_palette_[1] = result.effect_palette_[2] = 0;
-    auto eventsResult = Events::create(root, 1);
-    if (!eventsResult)
+    if (existing_events)
     {
-        return Result<Battle>::failure(eventsResult.error());
+        result.config_ = existing_events->battle_config;
+        result.original_rules_ = true;
+        result.hostile_resources_ = std::make_shared<Events>(*existing_events);
     }
-    auto events = std::move(eventsResult).value();
-    result.config_ = events.battle_config;
-    result.original_rules_ = true;
-    result.hostile_resources_ = std::make_shared<Events>(events);
+    else
+    {
+        auto eventsResult = Events::create(root, 1);
+        if (!eventsResult)
+        {
+            return Result<Battle>::failure(eventsResult.error());
+        }
+        auto events = std::move(eventsResult).value();
+        result.config_ = events.battle_config;
+        result.original_rules_ = true;
+        result.hostile_resources_ = std::make_shared<Events>(std::move(events));
+    }
     auto equipment = PromotionTransaction::create(root);
     if (!equipment) { return Result<Battle>::failure(equipment.error()); }
     result.physical_equipment_ = std::make_shared<PromotionTransaction>(std::move(equipment).value());
@@ -475,9 +482,9 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
     return Result<Battle>::success(std::move(result));
 }
 
-auto Battle::load(const std::filesystem::path& root, unsigned map, Disc disc) -> Battle
+auto Battle::load(const std::filesystem::path& root, unsigned map, Disc disc, const Events* existing_events) -> Battle
 {
-    auto result = try_load(root, map, disc);
+    auto result = try_load(root, map, disc, existing_events);
     if (!result)
     {
         fatal(result.error());
@@ -656,8 +663,6 @@ auto Battle::settle_object_flags(Events& events) const -> void
     }
 }
 
-auto Battle::teleport_pads() const -> const std::vector<Point>& { return teleport_pads_; }
-
 auto Battle::set_teleport_presenter(std::function<bool(unsigned, Point)> presenter) -> void { teleport_presenter_ = std::move(presenter); }
 
 auto Battle::teleport_pending() const -> bool { return teleport_pending_; }
@@ -770,7 +775,7 @@ auto Battle::terrain_effect(const Events& resources, const Events::Unit& unit, P
     auto tile = cell(p);
     if (s1_rules_)
     {
-        return s1_rules_effect(tile, unit.appearance, unit.movement_type, (unit.status3c & 3) != 0);
+        return s1_terrain_effect(tile, unit.appearance, unit.movement_type, (unit.status3c & 3) != 0);
     }
     if (!tile.ground)
     {
@@ -869,7 +874,7 @@ auto Battle::terrain_effect(const Events& resources, const Events::Unit& unit, P
     return effect;
 }
 
-auto Battle::s1_rules_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const -> TerrainEffect
+auto Battle::s1_terrain_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const -> TerrainEffect
 {
     TerrainEffect effect{ 0, {} };
     if (tile.ground <= 0 || size_t(tile.ground) > ground_attributes_.size() || movement_.size() < 6 || !appearance)
@@ -1288,292 +1293,14 @@ auto Battle::try_physical_contexts(const Events& resources, const std::vector<Ev
     return Result<std::vector<PhysicalActionContext>>::success(std::move(contexts));
 }
 
-auto Battle::attack_availability(const Events& resources, const Events::Unit& actor,
-    std::span<const Events::Unit> candidates, std::span<const Events::Unit> opposing, unsigned opposing_mode) const -> AttackAvailability
-{
-    AttackAvailability result;
-    if (actor.action_points < attack_menu_cost(actor))
-    {
-        return result;
-    }
-    for (const auto& action : resources.action_records(actor))
-    {
-        int type = action.fields[0];
-        if (type == 11 || type == 12)
-        {
-            continue;
-        }
-        if (action_targets(resources, actor, action, candidates, opposing, opposing_mode).empty())
-        {
-            continue;
-        }
-        int slot;
-        if (type == 5) { slot = 1; }
-        else if (type >= 1 && type <= 7) { slot = 0; }
-        else if (type == 23) { slot = 6; }
-        else if (type == 32) { slot = 5; }
-        else if (type == 36) { slot = 4; }
-        else
-        {
-            slot = 7;
-        }
-
-        result.mask |= attack_masks[slot];
-        result.actions[slot] = int(action.index);
-    }
-    if (result.mask)
-    {
-        result.mask |= command_masks[0];
-    }
-    return result;
-}
-
 auto Battle::original_distance(Point from, Point to) -> int
 {
     return s2ne::original_distance({ from.x, from.y }, { to.x, to.y });
 }
 
-auto Battle::try_import_terrain(const std::filesystem::path& directory) -> Result<bool>
-{
-    std::ifstream terrainFile(directory / "terrain.json"), classesFile(directory / "classes.json"), sequencesFile(directory / "sequences.json");
-    if (!terrainFile || !classesFile || !sequencesFile) { return Result<bool>::failure(make_error("Cannot open imported terrain resources")); }
-    const auto terrain = FakeJson::parse(terrainFile, nullptr, false);
-    const auto classes = FakeJson::parse(classesFile, nullptr, false);
-    const auto sequences = FakeJson::parse(sequencesFile, nullptr, false);
-    const auto number = [](const FakeJson& object, const char* key, unsigned maximum, unsigned& value)
-    {
-        if (!object.is_object() || !object.contains(key) || !object.at(key).is_number_unsigned()
-            || object.at(key).get<uint64_t>() > maximum) { return false; }
-        value = object.at(key).get<unsigned>();
-        return true;
-    };
-    unsigned base = 0, classBase = 0, stride = 0, grounds = 0, objects = 0;
-    if (!number(terrain, "base_class_count", 65535, base) || !number(classes, "base_class_count", 65535, classBase) || base != classBase
-        || !number(terrain, "stride", 65535, stride) || !stride || !number(terrain, "ground_columns", stride, grounds)
-        || !number(terrain, "object_columns", stride, objects) || grounds + objects != stride
-        || !terrain.contains("records") || !terrain.at("records").is_array() || terrain.at("records").empty()
-        || !classes.contains("records") || !classes.at("records").is_array()
-        || terrain.at("records").size() != classes.at("records").size() || base + terrain.at("records").size() > 65535
-        || !terrain.contains("attributes") || !terrain.at("attributes").is_array())
-    {
-        return Result<bool>::failure(make_error("Invalid imported terrain directory"));
-    }
-    const auto bytes = [](const FakeJson& array, std::vector<uint8_t>& output)
-    {
-        if (!array.is_array()) { return false; }
-        for (const auto& byte : array)
-        {
-            if (!byte.is_number_unsigned() || byte.get<uint64_t>() > 255) { return false; }
-            output.push_back(uint8_t(byte.get<unsigned>()));
-        }
-        return true;
-    };
-    std::vector<uint8_t> attributes;
-    std::array<int, 12> battleConfig{};
-    std::array<int, 0x110> aiConfig{};
-    for (auto [key, target] : { std::pair{ "battle_config", std::span<int>(battleConfig) }, std::pair{ "ai_config", std::span<int>(aiConfig) } })
-    {
-        if (!terrain.contains(key) || !terrain.at(key).is_array() || terrain.at(key).size() != target.size())
-        {
-            return Result<bool>::failure(make_error("Invalid imported battle configuration framing"));
-        }
-        for (size_t i = 0; i < target.size(); ++i)
-        {
-            const auto& field = terrain.at(key).at(i);
-            if (!field.is_number_integer() || (field.is_number_unsigned() && field.get<uint64_t>() > 127)
-                || field.get<int64_t>() < -128 || field.get<int64_t>() > 127)
-            {
-                return Result<bool>::failure(make_error("Invalid imported battle configuration value"));
-            }
-            target[i] = field.get<int>();
-        }
-    }
-    if (!bytes(terrain.at("attributes"), attributes)) { return Result<bool>::failure(make_error("Invalid imported terrain attribute byte")); }
-    ResourceReader reader(attributes);
-    const unsigned groundCount = reader.number(0), objectCount = reader.number(2), sceneryCount = reader.number(4);
-    if (!reader.extent(0, 6) || !reader.extent(6, size_t(groundCount + objectCount + sceneryCount) * 2))
-    {
-        return Result<bool>::failure(make_error("Invalid imported terrain attribute framing"));
-    }
-    std::vector<unsigned> groundAttributes, objectAttributes;
-    for (unsigned i = 0; i < groundCount; ++i)
-    {
-        const unsigned attribute = reader.number(6 + size_t(i) * 2);
-        if ((attribute & 255) > grounds) { return Result<bool>::failure(make_error("Invalid imported ground movement column")); }
-        groundAttributes.push_back(attribute);
-    }
-    for (unsigned i = 0; i < objectCount; ++i)
-    {
-        const unsigned attribute = reader.number(6 + size_t(groundCount + i) * 2);
-        if ((attribute & 255) > objects) { return Result<bool>::failure(make_error("Invalid imported object movement column")); }
-        objectAttributes.push_back(attribute);
-    }
-    const size_t count = base + terrain.at("records").size();
-    std::vector<uint8_t> movement(6 + size_t(base) * stride * 3, 255);
-    for (unsigned i = 0; i < 3; ++i)
-    {
-        const unsigned value = std::array{ stride, grounds, objects }[i];
-        movement[i * 2] = uint8_t(value);
-        movement[i * 2 + 1] = uint8_t(value >> 8);
-    }
-    std::vector<int> categories(count), movementTypes(count);
-    unsigned sequenceBase = 0;
-    if (!number(sequences, "base_class_count", 65535, sequenceBase) || sequenceBase != base || action_sequences_.size() != base
-        || !sequences.contains("records") || !sequences.at("records").is_array()
-        || sequences.at("records").size() != terrain.at("records").size())
-    {
-        return Result<bool>::failure(make_error("Imported terrain sequences do not extend the current battle table"));
-    }
-    auto actionSequences = action_sequences_;
-    actionSequences.resize(count);
-    for (size_t i = 0; i < terrain.at("records").size(); ++i)
-    {
-        const auto& row = terrain.at("records").at(i);
-        const auto& kind = classes.at("records").at(i);
-        unsigned id = 0, kindId = 0;
-        if (!number(row, "id", 65535, id) || !number(kind, "id", 65535, kindId) || id != base + i + 1 || id != kindId
-            || !row.contains("ne_record") || !row.at("ne_record").is_array() || row.at("ne_record").size() != size_t(stride) * 3
-            || !bytes(row.at("ne_record"), movement) || !kind.contains("ne_record"))
-        {
-            return Result<bool>::failure(make_error("Invalid imported terrain movement row"));
-        }
-        std::vector<uint8_t> record;
-        if (!bytes(kind.at("ne_record"), record) || record.size() != 37) { return Result<bool>::failure(make_error("Invalid imported terrain class record")); }
-        categories[id - 1] = int(int8_t(record[17]));
-        movementTypes[id - 1] = int(int8_t(record[18]));
-        const auto& sequence = sequences.at("records").at(i);
-        unsigned sequenceId = 0;
-        std::vector<uint8_t> frames;
-        if (!number(sequence, "id", 65535, sequenceId) || sequenceId != id || !sequence.contains("ne_record")
-            || !bytes(sequence.at("ne_record"), frames) || frames.size() != 200)
-        {
-            return Result<bool>::failure(make_error("Invalid imported battle animation record"));
-        }
-        size_t cursor = 0;
-        for (auto& action : actionSequences[id - 1])
-        {
-            while (cursor < frames.size() && frames[cursor]) { action.push_back(frames[cursor++]); }
-            if (cursor == frames.size()) { break; }
-            ++cursor;
-        }
-    }
-    for (const auto& cell : cells_)
-    {
-        if (cell.ground < 0 || unsigned(cell.ground) > groundCount || cell.object < 0 || unsigned(cell.object) > objectCount)
-        {
-            return Result<bool>::failure(make_error("Imported map references unavailable terrain attributes"));
-        }
-    }
-    ground_attributes_ = std::move(groundAttributes);
-    object_attributes_ = std::move(objectAttributes);
-    movement_ = std::move(movement);
-    ai_kind_classes_ = std::move(categories);
-    kind_movement_types_ = std::move(movementTypes);
-    action_sequences_ = std::move(actionSequences);
-    config_ = battleConfig;
-    ai_config_ = aiConfig;
-    teleport_pads_.clear();
-    return Result<bool>::success(true);
-}
-
-auto Battle::try_import_map(const std::filesystem::path& path, unsigned map) -> Result<bool>
-{
-    std::ifstream input(path, std::ios::binary);
-    if (!input) { return Result<bool>::failure(make_error("Cannot open imported battle map")); }
-    const auto json = FakeJson::parse(input, nullptr, false);
-    if (json.is_discarded() || !json.is_object() || !json.contains("records") || !json.at("records").is_array() || !map)
-    {
-        return Result<bool>::failure(make_error("Invalid imported battle map directory"));
-    }
-    const FakeJson* selected = nullptr;
-    for (const auto& entry : json.at("records"))
-    {
-        if (!entry.is_object() || !entry.contains("source_id") || !entry.at("source_id").is_number_unsigned())
-        {
-            return Result<bool>::failure(make_error("Invalid imported battle map ID"));
-        }
-        if (entry.at("source_id").get<uint64_t>() == map)
-        {
-            if (selected) { return Result<bool>::failure(make_error("Duplicate imported battle map ID")); }
-            selected = &entry;
-        }
-    }
-    if (!selected || !selected->contains("ne_record") || !selected->at("ne_record").is_array())
-    {
-        return Result<bool>::failure(make_error("Missing imported battle map record"));
-    }
-    std::vector<uint8_t> bytes;
-    bytes.reserve(selected->at("ne_record").size());
-    for (const auto& byte : selected->at("ne_record"))
-    {
-        if (!byte.is_number_unsigned() || byte.get<uint64_t>() > 255) { return Result<bool>::failure(make_error("Invalid imported battle map byte")); }
-        bytes.push_back(uint8_t(byte.get<unsigned>()));
-    }
-    ResourceReader reader(bytes);
-    const unsigned width = reader.number(0), height = reader.number(2) * 2;
-    if (!reader.extent(0, 28) || !width || width > 256 || !height || height > 512 || reader.number(4) != size_t(width) * height)
-    {
-        return Result<bool>::failure(make_error("Invalid imported battle map geometry"));
-    }
-    const size_t cellCount = size_t(width) * height, sceneryCount = reader.number(12), specialCount = reader.number(14);
-    const size_t special = 28 + cellCount * 5 + sceneryCount * 10;
-    if (!reader.extent(28, cellCount * 5) || !reader.extent(special, specialCount * 6))
-    {
-        return Result<bool>::failure(reader.error());
-    }
-    std::vector<Cell> cells;
-    cells.reserve(cellCount);
-    for (size_t i = 0; i < cellCount; ++i)
-    {
-        const size_t p = 28 + i * 5;
-        cells.push_back({ int(bytes[p]), int(reader.number(p + 1)), int(reader.number(p + 3)) });
-    }
-    std::vector<Point> sealed;
-    for (size_t i = 0; i < specialCount; ++i)
-    {
-        const size_t p = special + i * 6;
-        if (reader.number(p + 4) & 0x8000) { sealed.push_back({ int(int16_t(reader.number(p))), int(int16_t(reader.number(p + 2))) }); }
-    }
-    width_ = width;
-    height_ = height;
-    cells_ = std::move(cells);
-    sealed_cells_ = std::move(sealed);
-    teleport_pads_.clear();
-    return Result<bool>::success(true);
-}
-
 auto Battle::adjacent(Point a, Point b) -> bool { return std::abs(a.y - b.y) == 1 && (b.x == a.x || b.x == a.x + ((a.y & 1) ? 1 : -1)); }
 
 auto Battle::center(Point p) -> Point { return { p.x * 64 + (p.y & 1) * 32 + 32, p.y * 16 + 16 }; }
-
-auto Battle::pick(float x, float y, int camera_x, int camera_y) const -> Point
-{
-    x += camera_x;
-    y += camera_y;
-    Point best{ -1, -1 };
-    float distance = 2;
-    int row = int(std::floor((y - 16) / 16));
-    for (int yy = row - 2; yy <= row + 2; ++yy)
-    {
-        int col = int(std::floor((x - (yy & 1) * 32) / 64));
-        for (int xx = col - 1; xx <= col + 1; ++xx)
-        {
-            Point p{ xx, yy };
-            if (!valid(p))
-            {
-                continue;
-            }
-            auto c = center(p);
-            float d = std::abs(x - c.x) / 32 + std::abs(y - c.y) / 16;
-            if (d <= 1 && d < distance)
-            {
-                distance = d;
-                best = p;
-            }
-        }
-    }
-    return best;
-}
 
 auto Battle::orient_finish_threat(const Events& resources, std::vector<Events::Unit>& units) -> bool
 {
@@ -1636,7 +1363,7 @@ auto Battle::finish_action(std::vector<Events::Unit>& units, bool confirmed) -> 
         return;
     }
     auto& unit = units.at(selected_);
-    const bool can_pay_rest = original_rules_ && !(hostile_resources_ && hostile_resources_->s1_rules) && unit.action_points >= config_[8];
+    const bool can_pay_rest = original_rules_ && !(s1_rules()) && unit.action_points >= config_[8];
     if (can_pay_rest)
     {
         unit.action_points = int(int16_t(unit.action_points - config_[8]));
@@ -1953,7 +1680,7 @@ auto Battle::command_availability(const std::vector<Events::Unit>& units) const 
     }
     const auto context = size_t(selected_) < movement_contexts_.size() ? movement_contexts_[selected_] : MovementContext{};
     const int minimum_move_ap = config_[0] + config_[context.movement_class ? 1 : 4];
-    const bool s1 = hostile_resources_ && hostile_resources_->s1_rules;
+    const bool s1 = s1_rules();
     const bool has_move_ap = !original_rules_ || u.action_points >= (s1 ? 1 : minimum_move_ap);
     const bool already_moved = moved_ || (u.status34 & 1) != 0;
     if (!already_moved && has_move_ap)
@@ -2058,8 +1785,6 @@ auto Battle::prepare_commands(const std::vector<Events::Unit>& units) -> void
     }
 }
 
-auto Battle::route_costs() const -> const std::vector<int>& { return distances_; }
-
 auto Battle::path() const -> const std::vector<Point>& { return path_; }
 
 auto Battle::movement_category(int remaining, unsigned flags, int ability_threshold, int attack_threshold) -> uint8_t
@@ -2078,19 +1803,6 @@ auto Battle::movement_category(int remaining, unsigned flags, int ability_thresh
 }
 
 auto Battle::set_movement_contexts(std::vector<MovementContext> contexts) -> void { movement_contexts_ = std::move(contexts); }
-
-auto Battle::movement_categories() const -> const std::vector<uint8_t>& { return movement_categories_; }
-
-auto Battle::set_movement_categories(const std::vector<uint8_t>& categories) -> void
-{
-    movement_categories_.assign(cells_.size(), 0);
-    for (size_t i = 0; i < movement_categories_.size() && i < categories.size(); ++i)
-    {
-        movement_categories_[i] = categories[i] <= 2 ? categories[i] : 0;
-    }
-}
-
-auto Battle::physical_exchange_diagnostics() const -> const std::vector<s2ne::Battle::PhysicalExchangeDiagnostic>& { return physical_exchange_diagnostics_; }
 
 auto Battle::combat_feedback() const -> const s2ne::Feedback& { return combat_feedback_; }
 
@@ -3066,18 +2778,18 @@ auto Battle::attack_menu_cost(const Events::Unit& unit) const -> int
 
 auto Battle::s1_attack_finished(const Events::Unit& unit) const -> bool
 {
-    return hostile_resources_ && hostile_resources_->s1_rules && (unit.action_state == 2 || (unit.status34 & 2));
+    return s1_rules() && (unit.action_state == 2 || (unit.status34 & 2));
 }
 
 auto Battle::movement_budget(const Events::Unit& unit) const -> int
 {
-    if (hostile_resources_ && hostile_resources_->s1_rules) { return unit.action_points; }
+    if (s1_rules()) { return unit.action_points; }
     return unit.action_points - config_[0];
 }
 
 auto Battle::spend_attack(Events::Unit& unit) -> void
 {
-    if (hostile_resources_ && hostile_resources_->s1_rules)
+    if (s1_rules())
     {
         // DOS 20188：普通攻击结束本次行动，不扣独立的移动点。
         unit.action_state = 2;
@@ -3093,7 +2805,7 @@ auto Battle::spend_attack(Events::Unit& unit) -> void
 
 auto Battle::attack_cost(const Events::Unit& unit) const -> int
 {
-    if (hostile_resources_ && hostile_resources_->s1_rules) { return 0; }
+    if (s1_rules()) { return 0; }
     const bool reduced_attack_cost = (unit.abilities & 0x20000000u) != 0;
     const bool already_attacked = (unit.status34 & 2) != 0;
     const bool waives_repeat_cost = (unit.abilities & 0x8000) != 0;
@@ -3370,7 +3082,7 @@ auto Battle::activate(std::vector<Events::Unit>& units) -> bool
             return false;
         }
         acted_ = true;
-        if (hostile_resources_ && hostile_resources_->s1_rules)
+        if (s1_rules())
         {
             state_ = State::idle;
             selected_ = -1;
@@ -3596,7 +3308,7 @@ auto Battle::step_cost(const Events::Unit& u, Point from, Point to) const -> int
         return -1;
     }
     int climb = b.elevation - a.elevation;
-    if (hostile_resources_ && hostile_resources_->s1_rules)
+    if (s1_rules())
     {
         const bool airborne = (u.status3c & 3) != 0;
         const auto effect = terrain_effect(*hostile_resources_, u, to);
@@ -4065,10 +3777,6 @@ auto Battle::physical_action_preview(const Events& resources, const Events::Unit
     return s2ne::physical_preview(in);
 }
 
-auto Battle::ai_plan_diagnostic() const -> const std::optional<AiPlanDiagnostic>& { return ai_plan_diagnostic_; }
-
-auto Battle::automatic_actions_completed() const -> bool { return automatic_actions_completed_; }
-
 auto Battle::begin_npc_actions(std::vector<Events::Unit>& units) -> void
 {
     if (hostile_side_ || hostile_actions_active_)
@@ -4222,7 +3930,6 @@ auto Battle::resume_scripted_action(Battle& parent) -> void
     movement_categories_ = std::move(parent.movement_categories_);
     target_ = parent.target_;
     path_ = std::move(parent.path_);
-    physical_exchange_diagnostics_ = std::move(parent.physical_exchange_diagnostics_);
 }
 
 auto Battle::begin_scripted_action(std::vector<Events::Unit>& units, size_t actor) -> bool
@@ -4411,7 +4118,7 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
         }
         const bool pending_probe = (scripted_actor_ || (hostile_resources_ && hostile_resources_->dr_rules)) && actor.ai_role10 == 1 && !(physical_status(actor, 0x38) & 1) && actor.action_status_runtime
             && s2ne::word(*actor.action_status_runtime, 0x0C) == 1;
-        if (!pending_probe && original_rules_ && !(hostile_resources_ && hostile_resources_->s1_rules) && (!scripted_actor_ || (present && !(actor.status34 & 0x80))) && actor.action_points >= config_[8])
+        if (!pending_probe && original_rules_ && !(s1_rules()) && (!scripted_actor_ || (present && !(actor.status34 & 0x80))) && actor.action_points >= config_[8])
         {
             actor.action_points = int(int16_t(actor.action_points - config_[8]));
             actor.carry_points = std::min(actor.carry_points, actor.action_points);
@@ -4507,16 +4214,6 @@ auto Battle::tick_hostile_actions(std::vector<Events::Unit>& units, unsigned mil
     return true;
 }
 
-auto Battle::tick_hostile(const Events& resources, std::vector<Events::Unit>& units, unsigned milliseconds) -> bool
-{
-    if (!hostile_actions_active_)
-    {
-        set_hostile_resources(resources);
-        begin_hostile_actions(units);
-    }
-    return tick_hostile_actions(units, milliseconds);
-}
-
 auto Battle::hostile_contact_target(const std::vector<Events::Unit>& units, size_t actor) const -> int
 {
     if (!hostile_resources_)
@@ -4609,7 +4306,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
     {
         return;
     }
-    ai_candidate_diagnostics.clear();
     ai_unscored_skills.clear();
     auto& actor = units[index];
     const int role = actor.ai_role10 >= 0 ? actor.ai_role10 : actor.behavior;
@@ -4770,8 +4466,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
                 if (record.marker && record.position.x == exact_goal->x && record.position.y == exact_goal->y)
                 {
                     hostile_special_ = true;
-                    ai_plan_diagnostic_ = AiPlanDiagnostic{ actor.id, actor.behavior, 0, int(Default40AED5::special_40D351), false, false, true };
-                    ai_plan_diagnostic_->destination_record = record.index + 1;
                     for (int node = record.index; node > 0; node = routes.records.at(node).parent)
                     {
                         auto p = routes.records.at(node).route.position;
@@ -5123,10 +4817,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
             {
                 preview.attack_value = s2ne::physical_preview_value(chance + 10, damage);
             }
-            unsigned difficulty = std::min(5u, hostile_resources_->difficulty);
-            auto score = s2ne::score_melee(preview, { uint8_t(ai_config_[0x100 + difficulty]), uint8_t(ai_config_[0x105 + difficulty]) });
-            ai_candidate_diagnostics.push_back({ actor.id, defender.id, action.index, chance, damage, s2ne::physical_preview_value(chance, damage), counterAction, preview.counter_chance, preview.counter_damage, preview.counter_value, preview.attack_value, score ? score->value : 0,
-                preview.counter_damage > actor.hp && preview.counter_chance > 50 && !preview.attacker_status38_02 });
             candidates.push_back({ tokens[target.unit_index], record, preview, int(action.index) });
         }
         unsigned difficulty = std::min(5u, hostile_resources_->difficulty);
@@ -5205,9 +4895,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
     if (scripted_actor_ == index && (scripted_probe || role == 4 || role == 6 || (physical_status(actor, 0x38) & 1))) { dispatchRole = 1; }
     auto dispatch = dispatch_40AED5(actor.status34, actor.effective_status(0x38), dispatchRole, int(hostile_resources_->difficulty), 0, controller_hostile_ ? 1 : 0);
     if (scripted_goal) { dispatch = Default40AED5::special_40D351; }
-    ai_plan_diagnostic_ = AiPlanDiagnostic{ actor.id, actor.behavior, kind, int(dispatch), dispatch == Default40AED5::goal_43939D, dispatch == Default40AED5::special_40D351, true };
-    ai_plan_diagnostic_->movement_mode = mode;
-    ai_plan_diagnostic_->route_count = int(routes.order.size());
     if (dispatch == Default40AED5::goal_43939D)
     {
         // 43939D chooses the nearest target having a usable adjacent tile;
@@ -5272,13 +4959,10 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
             {
                 return false;
             });
-        ai_plan_diagnostic_->unsupported_goal = false;
-        ai_plan_diagnostic_->target_id = units[goal->token].id;
         if (!destination)
         {
             return;
         }
-        ai_plan_diagnostic_->destination_record = destination->destination_record;
         for (int node = destination->destination_record - 1; node > 0; node = routes.records.at(node).parent)
         {
             auto p = routes.records.at(node).route.position;
@@ -5316,7 +5000,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
                 break;
             }
         }
-        ai_plan_diagnostic_->unsupported_special = false;
         if (!goal)
         {
             return;
@@ -5349,7 +5032,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
         {
             return;
         }
-        ai_plan_diagnostic_->destination_record = best->index + 1;
         for (int node = best->index; node > 0; node = routes.records.at(node).parent)
         {
             auto p = routes.records.at(node).route.position;
@@ -5382,7 +5064,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
     {
         if (actor.max_hp <= 0)
         {
-            ai_plan_diagnostic_->unsupported_health = true;
             return;
         }
         auto destination = select_retreat(records, actor.hp * 100 / actor.max_hp < 90, int(int8_t(ai_config_[0xF0])), [&](Position p)
@@ -5394,12 +5075,10 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
                 return original_target(targets, p, 0, 0);
             });
         hostile_retreat_ = true;
-        ai_plan_diagnostic_->unsupported_health = false;
         if (!destination)
         {
             return;
         }
-        ai_plan_diagnostic_->destination_record = destination->destination_record;
         for (int node = destination->destination_record - 1; node > 0; node = routes.records.at(node).parent)
         {
             auto p = routes.records.at(node).route.position;
@@ -5431,9 +5110,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
     };
     if (!targets.empty())
     {
-        ai_plan_diagnostic_->target_id = units[targets.front().token].id;
-        ai_plan_diagnostic_->target_value = targets.front().combat_value;
-        ai_plan_diagnostic_->target_hidden = targets.front().same_side;
     }
     auto destination = select_40D25A(records, targets, origin, behavior == Behavior40D171::approach_urgent, config_[5], config_[8], blocked_terrain, adjacent_opponent);
     if (!actor.hostile() && !targets.empty())
@@ -5489,7 +5165,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
         if (chosen)
         {
             hostile_path_.clear();
-            ai_plan_diagnostic_->destination_record = chosen->index + 1;
             for (int node = chosen->index; node > 0; node = routes.records.at(node).parent)
             {
                 auto p = routes.records.at(node).route.position;
@@ -5503,7 +5178,6 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
     {
         return;
     }
-    ai_plan_diagnostic_->destination_record = destination->destination_record;
     for (int node = destination->destination_record - 1; node > 0; node = routes.records.at(node).parent)
     {
         auto p = routes.records.at(node).route.position;
@@ -5555,7 +5229,7 @@ auto Battle::reset_side(std::vector<Events::Unit>& units, bool hostile) -> void
         if (u.present(turn_) && u.hostile() == hostile && u.action_state == 2)
         {
             int carry = 0;
-            if (!hostile_resources_ || !hostile_resources_->s1_rules)
+            if (!s1_rules())
             {
                 carry = u.base_action_points > config_[5] ? config_[5] : u.action_points;
             }
@@ -5767,11 +5441,6 @@ auto Battle::draw_forward_damage(const std::vector<Events::Unit>& units, size_t 
             hit.defender_status3c_dword |= uint32_t((*defender.action_status_runtime)[0x3C + i]) << (8 * i);
         }
     }
-    int hitBonus = 0;
-    if (attack_style == 3) { hitBonus = 5; }
-    else if (attack_style == 2) { hitBonus = 3; }
-    last_physical_diagnostic_ = PhysicalDiagnostic{ a, b, std::clamp(attacker.tactics - defender.strikeback + hitBonus, 1, 100) * 12 / 10,
-        hit_chance(hit), hit.modifiers.action_bonus, height, attack_style };
     if (!hit_succeeds(hit, percent())) { return 0; }
     PhysicalDamageInput damage{};
     damage.attack = attacker.attack;
@@ -6060,7 +5729,6 @@ auto Battle::advance_physical_exchange(std::vector<Events::Unit>& units) -> void
             }
             if (present_group && movement_animation_enabled_ && animating_movement()) { return; }
             ++exchange.cursor;
-            physical_exchange_diagnostics_.push_back({ actor, target, step.damage, exchange.reverse, step.consecutive });
             int damage = step.damage;
             if (!exchange.group_status_applied)
             {
@@ -6257,7 +5925,6 @@ auto Battle::rollback_physical_exchange(std::vector<Events::Unit>& units) -> voi
     }
     random_ = physical_exchange_->baseline_random;
     physical_exchange_.reset();
-    physical_exchange_diagnostics_.clear();
     pending_action_status_.reset();
     physical_sound_ = 0;
     if (physical_transaction_finish_) { physical_transaction_finish_(false); }
@@ -6306,7 +5973,6 @@ auto Battle::strike(std::vector<Events::Unit>& units, size_t a, size_t b, int sl
         }
         auto baseline_units = units;
         spend_attack(attacker);
-        physical_exchange_diagnostics_.clear();
         physical_exchange_.emplace();
         physical_exchange_->baseline_units = std::move(baseline_units);
         physical_exchange_->baseline_random = baseline_random;
@@ -6596,7 +6262,8 @@ auto Battle::draw_finish_directions(std::vector<uint8_t>& image, int left, int t
 
 auto Battle::draw_projectile(std::vector<uint8_t>& image, int cx, int cy) const -> void
 {
-    if (image.size() < 640 * 480 * 4 || effect_palette_.size() < 768 || !projectile_ || animating_movement())
+    const int fb_w = framebuffer_width(image), fb_h = framebuffer_height(image);
+    if (!fb_w || !fb_h || effect_palette_.size() < 768 || !projectile_ || animating_movement())
     {
         return;
     }
@@ -6608,11 +6275,11 @@ auto Battle::draw_projectile(std::vector<uint8_t>& image, int cx, int cy) const 
         {
             unsigned color = sprite.pixels[size_t(y) * sprite.width + x];
             int dx = f.x - cx + int(x), dy = f.y - cy + int(y);
-            if (!color || dx < 0 || dy < 0 || dx >= 640 || dy >= 480)
+            if (!color || dx < 0 || dy < 0 || dx >= fb_w || dy >= fb_h)
             {
                 continue;
             }
-            size_t p = (size_t(dy) * 640 + dx) * 4;
+            size_t p = (size_t(dy) * size_t(fb_w) + size_t(dx)) * 4;
             for (unsigned k = 0; k < 3; ++k)
             {
                 image[p + k] = vga_to_u8(effect_palette_[color * 3 + k]);
@@ -6623,24 +6290,37 @@ auto Battle::draw_projectile(std::vector<uint8_t>& image, int cx, int cy) const 
 
 auto Battle::draw_skill_cells(std::vector<uint8_t>& image, int cx, int cy, unsigned category, const std::function<bool(Point)>& includes, const std::function<void(std::vector<uint8_t>&, Point)>& mask) const -> void
 {
+    const int fb_w = framebuffer_width(image), fb_h = framebuffer_height(image);
+    if (!fb_w || !fb_h) { return; }
     const auto& tile = movement_effects_.at(category);
-    for (int y = 0; y < height_; ++y)
+    const uint8_t* pal_data = effect_palette_.data();
+    uint8_t* img_data = image.data();
+    for (unsigned y = 0; y < height_; ++y)
     {
-        for (int x = 0; x < width_; ++x)
+        for (unsigned x = 0; x < width_; ++x)
         {
-            if (!skill_area_cell({ x, y }) || !includes({ x, y })) { continue; }
+            const Point cell{ int(x), int(y) };
+            if (!skill_area_cell(cell) || !includes(cell)) { continue; }
+            auto point = screen_center(cell, cx, cy);
+            const int left = point.x - 32, top = point.y - 16;
+            const int col0 = std::max(0, -left), col1 = std::min(64, fb_w - left);
+            const int row0 = std::max(0, -top), row1 = std::min(32, fb_h - top);
+            if (col0 >= col1 || row0 >= row1) { continue; }
             auto pixels = tile;
-            if (mask) { mask(pixels, { x, y }); }
-            auto point = screen_center({ x, y }, cx, cy);
-            for (int row = 0; row < 32; ++row)
+            if (mask) { mask(pixels, cell); }
+            const uint8_t* src_data = pixels.data();
+            for (int row = row0; row < row1; ++row)
             {
-                for (int col = 0; col < 64; ++col)
+                const uint8_t* src_row = src_data + size_t(row) * 64;
+                uint8_t* dst_row = img_data + (size_t(top + row) * size_t(fb_w) + size_t(left)) * 4;
+                for (int col = col0; col < col1; ++col)
                 {
-                    unsigned color = pixels[size_t(row) * 64 + col];
-                    int px = point.x - 32 + col, py = point.y - 16 + row;
-                    if (!color || px < 0 || px >= 640 || py < 0 || py >= 480) { continue; }
-                    auto dst = (size_t(py) * 640 + px) * 4;
-                    for (unsigned k = 0; k < 3; ++k) { image[dst + k] = vga_to_u8(effect_palette_[color * 3 + k]); }
+                    unsigned color = src_row[col];
+                    if (!color) { continue; }
+                    uint8_t* dst = dst_row + size_t(col) * 4;
+                    dst[0] = vga_to_u8(pal_data[color * 3 + 0]);
+                    dst[1] = vga_to_u8(pal_data[color * 3 + 1]);
+                    dst[2] = vga_to_u8(pal_data[color * 3 + 2]);
                 }
             }
         }
@@ -6649,7 +6329,8 @@ auto Battle::draw_skill_cells(std::vector<uint8_t>& image, int cx, int cy, unsig
 
 auto Battle::draw_selection(std::vector<uint8_t>& image, const std::vector<Events::Unit>& units, int cx, int cy, int layer, const std::function<void(std::vector<uint8_t>&, Point)>& mask) const -> void
 {
-    if (image.size() < 640 * 480 * 4 || effect_palette_.size() < 768)
+    const int fb_w = framebuffer_width(image), fb_h = framebuffer_height(image);
+    if (!fb_w || !fb_h || effect_palette_.size() < 768)
     {
         return;
     }
@@ -6657,32 +6338,42 @@ auto Battle::draw_selection(std::vector<uint8_t>& image, const std::vector<Event
     {
         draw_projectile(image, cx, cy);
     }
+    const uint8_t* pal_data = effect_palette_.data();
+    uint8_t* img_data = image.data();
     auto blit = [&](const std::vector<uint8_t>& tile, Point cell)
     {
         if (tile.empty())
         {
             return;
         }
-        auto clipped = tile;
-        if (mask) { mask(clipped, cell); }
         auto c = screen_center(cell, cx, cy);
         int height = int(tile.size() / 64);
         // sub_42B0C6 bottom-aligns both 32- and 137-row resources.
-        for (int y = 0; y < height; ++y)
+        const int left = c.x - 32, top = c.y + 16 - height;
+        const int x0 = std::max(0, -left), x1 = std::min(64, fb_w - left);
+        const int y0 = std::max(0, -top), y1 = std::min(height, fb_h - top);
+        if (x0 >= x1 || y0 >= y1)
         {
-            for (int x = 0; x < 64; ++x)
+            return;
+        }
+        auto clipped = tile;
+        if (mask) { mask(clipped, cell); }
+        const uint8_t* src_data = clipped.data();
+        for (int y = y0; y < y1; ++y)
+        {
+            const uint8_t* src_row = src_data + size_t(y) * 64;
+            uint8_t* dst_row = img_data + (size_t(top + y) * size_t(fb_w) + size_t(left)) * 4;
+            for (int x = x0; x < x1; ++x)
             {
-                unsigned color = clipped[size_t(y) * 64 + x];
-                int dx = c.x - 32 + x, dy = c.y + 16 - height + y;
-                if (!color || dx < 0 || dy < 0 || dx >= 640 || dy >= 480)
+                unsigned color = src_row[x];
+                if (!color)
                 {
                     continue;
                 }
-                size_t dst = (size_t(dy) * 640 + dx) * 4;
-                for (unsigned k = 0; k < 3; ++k)
-                {
-                    image[dst + k] = vga_to_u8(effect_palette_[color * 3 + k]);
-                }
+                uint8_t* dst = dst_row + size_t(x) * 4;
+                dst[0] = vga_to_u8(pal_data[color * 3 + 0]);
+                dst[1] = vga_to_u8(pal_data[color * 3 + 1]);
+                dst[2] = vga_to_u8(pal_data[color * 3 + 2]);
             }
         }
     };

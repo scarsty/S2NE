@@ -32,7 +32,7 @@ namespace s2ne
 {
 class Prologue
 {
-    std::vector<uint8_t> dr_portraits_, dr_palette_;
+    SharedBytes dr_portraits_, dr_palette_;
     SharedBytes cel_;
     std::vector<uint8_t> pal_, caption_items_;
     mutable std::optional<Palette> palette_effects_;
@@ -108,7 +108,6 @@ class Prologue
     std::function<void()> spell_transfer_publish_;
     std::optional<unsigned> spell_transfer_visual_source_;
     std::vector<Events::Unit> spell_transfer_roster_;
-    bool spell_transfer_final_failure_for_test_{};
     std::vector<Events::Unit> summon_roster_;
     std::function<void()> summon_publish_;
     std::optional<Map> summon_map_;
@@ -356,7 +355,6 @@ public:
     bool interbattle_random(const std::function<bool(RandomStream&, uint32_t)>& transaction);
     Battle& battle();
     const Battle& battle() const;
-    void reconnect_battle_callbacks();
     void queue_original_death(std::vector<Events::Unit>& units, size_t actor, size_t target);
     bool ending_active() const;
     std::function<void(unsigned)> skill_effect_audio_;
@@ -384,7 +382,6 @@ public:
     unsigned music_restore_generation() const;
     bool has_battle() const;
     Result<bool> play_death_effect();
-    void play_skill_effect(unsigned skill);
     void set_skill_effect_audio(std::function<void(unsigned)> play);
     void set_ending_effect_audio(AniAudio::Play play, AniAudio::Stop stop);
     bool ending_done() const;
@@ -434,7 +431,6 @@ public:
     void set_campaign_arrival_adapter(std::function<std::optional<ArrivalTransaction>(const Events&, unsigned)> callback, unsigned already_inserted_turn = 0);
     void mark_campaign_arrivals_inserted(unsigned turn);
     Result<bool> try_normalize_campaign_roster(Events restored, unsigned already_inserted_turn = 1);
-    void normalize_campaign_roster(Events restored, unsigned already_inserted_turn = 1);
     void set_campaign_scripted_roles_adapter(std::function<std::optional<ArrivalTransaction>(const Events&, size_t)> callback);
     void set_resource_domain(Disc disc);
     void set_interbattle_adapter(std::function<Interbattle::Result(Interbattle::Request)> callback);
@@ -447,9 +443,7 @@ public:
     Result<bool> try_restore_campaign_story(Events restored);
     void restore_campaign_story(Events restored);
     Result<bool> try_resume_campaign_story_route(Events restored);
-    void resume_campaign_story_route(Events restored);
     Result<bool> try_resume_campaign_stage(Events restored);
-    void resume_campaign_stage(Events restored);
     bool finished = false;
     struct InitializationTag
     {
@@ -471,12 +465,9 @@ public:
     bool battle_intro() const;
     void enable_presentation_timing();
     bool teleport_active() const;
-    bool inject_spell_transfer_final_failure_for_test();
     bool spell_summon_active() const;
-    bool inject_spell_summon_failure_for_test();
     Result<bool> begin_spell_summon(std::vector<Events::Unit> roster, unsigned target, std::function<void()> publish);
     void set_spell_transfer_visual_source(unsigned target);
-    bool inject_spell_transfer_failure_for_test();
     void rollback_teleport();
     bool begin_spell_transfer(unsigned target, Battle::Point destination, std::function<void()> publish);
     void configure_teleport();
@@ -484,9 +475,7 @@ public:
     Result<bool> begin_death_presentation(Events& source, size_t event, bool dryRun);
     void continue_synchronous_death();
     bool synchronous_death_active() const;
-    bool inject_synchronous_death_failure_for_test();
     bool spirit_sight_pending = false;
-    bool invisibility_presentation_pending() const;
     bool original_save_boundary_ready() const;
     bool temporary_text_active() const;
     void observe_music(unsigned id);
@@ -532,9 +521,8 @@ public:
     Result<Map> prepare_invisibility_scratch(const std::vector<Events::Unit>& staged, const std::vector<size_t>& targets);
     void commit_invisibility_scratch(Map prepared);
     Result<std::pair<std::vector<uint8_t>, std::vector<uint8_t>>> prepare_spirit_sight_background() const;
-    Result<Map> prepare_army_reveal_world(bool caster_hostile, bool reject_bitmap_for_test = false);
+    Result<Map> prepare_army_reveal_world(bool caster_hostile);
     bool begin_spell_visual(unsigned caster, bool healing1 = false, bool sleep2 = false, std::optional<Battle::Point> center = std::nullopt, bool blessing3 = false, unsigned statusSkill = 0, std::optional<unsigned> performer = std::nullopt, std::optional<unsigned> partner = std::nullopt, std::vector<unsigned> targets = {}, std::string* call_error = nullptr);
-    int spell_visual_frame() const;
     bool showing_objectives() const;
     int diagnostic_phase() const;
     size_t diagnostic_event() const;
@@ -542,7 +530,6 @@ public:
     void set_small_font(bool enabled);
     void enable_text_animation(unsigned delay);
     bool text_revealing() const;
-    size_t revealed_glyphs() const;
     void reveal_text();
     void tick(unsigned milliseconds);
     Result<bool> try_tick(unsigned milliseconds);
@@ -570,16 +557,13 @@ public:
     Battle::State battle_state() const;
     std::pair<int, int> camera() const;
     void restore_battle(Events restored, unsigned turn, bool resume_story = true, bool interbattle = false, bool prebattle = false);
-    void show_objectives();
     bool drawing_original_mouse() const;
     Battle::Point battle_command_origin() const;
     std::optional<Battle::Point> battle_cursor(bool opening) const;
     void start_auto_battle();
     void end_battle_turn();
-    bool hostile_banner() const;
     std::string battle_status() const;
     int battle_selected() const;
-    int battle_command_index() const;
     int battle_requested_command() const;
     void clear_battle_requested_command();
     unsigned item_marker(int x, int y) const;
@@ -591,7 +575,6 @@ public:
     unsigned battle_turn() const;
     Battle::Point screen_cell(Battle::Point p) const;
     std::optional<DialogueLayout> dialogue_layout() const;
-    size_t line_index() const;
     size_t page_index() const;
     bool dialogue_scrolling() const;
     void advance();
@@ -605,6 +588,6 @@ public:
     Result<std::vector<uint8_t>> prepare_visual_background(const std::function<Result<std::vector<uint8_t>>(Map&)>& prepare, bool shake = false);
     std::vector<uint8_t> wide_frame(const Menu& font, const std::vector<uint8_t>& center, bool cycle = true, const std::function<void(std::vector<uint8_t>&)>& groundOverlay = {}) const;
     std::vector<uint8_t> draw_visual(const Map& map_, const std::vector<uint8_t>& skill32_background_, const std::vector<uint8_t>& spell_shake_source_, std::vector<uint8_t>& spell_shake_frame_, int& spell_shake_cursor_) const;
-    std::vector<uint8_t> draw_uncycled(const Menu& font, const std::function<void(std::vector<uint8_t>&)>& groundOverlay, bool commandOverlay = true, bool worldOnly = false, FullWidthCanvas* canvas = nullptr) const;
+    std::vector<uint8_t> draw_uncycled(const Menu& font, const std::function<void(std::vector<uint8_t>&)>& groundOverlay, bool commandOverlay = true, bool worldOnly = false, FullWidthCanvas* canvas = nullptr, int fb_width = 640, int fb_height = 480, std::vector<uint8_t>* wide_out = nullptr) const;
 };
 }    //namespace s2ne

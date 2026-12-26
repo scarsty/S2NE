@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "menu.h"
 #include "palette.h"
 #include "save.h"
@@ -53,11 +53,9 @@ public:
     static Result<Worldmap> create(const std::filesystem::path& root, Disc domain, std::vector<uint8_t> towns, const Save::State& state);
     void enable_presentation_timing();
     void frame_presented();
-    unsigned fade_level() const;
     void tick(unsigned now);
     bool closed() const;
     unsigned hovered() const;
-    unsigned scroll_delay() const;
     std::pair<int, int> viewport() const;
     void scan(unsigned code);
     void mouse(int x, int y, bool left, bool right);

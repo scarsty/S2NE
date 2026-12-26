@@ -21,7 +21,8 @@ class Deployment
     std::vector<Events::DeploymentSlot> slots_;
     std::vector<int> assignment_;
     std::vector<bool> fixed_;
-    std::vector<uint8_t> cells_, palette_;
+    std::vector<uint8_t> cells_;
+    SharedBytes palette_;
     std::vector<uint8_t> placement_cell_;
     std::array<size_t, 2> backgrounds_{};
     size_t first_{}, row_{}, option_{}, placing_{};

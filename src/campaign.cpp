@@ -1,4 +1,4 @@
-#include "campaign.h"
+﻿#include "campaign.h"
 #include "battle.h"
 #include "battle_direction.h"
 #include "path_encoding.h"
@@ -66,7 +66,7 @@ auto Campaign::create(const std::filesystem::path& root) -> Result<Campaign>
         }
         *pair.first = std::move(bytes).value();
     }
-    auto items = read_resource(root / "ITEMSP.BIN");
+    auto items = read_shared_resource(root / "ITEMSP.BIN");
     if (!items) { return Result<Campaign>::failure(items.error()); }
     result.items_ = std::move(items).value();
     ResourceReader pal(result.pal_), bin(result.bin_);
@@ -348,12 +348,6 @@ auto Campaign::try_story_animation_group(const Events& events, size_t begin) -> 
     return s2ne::Result<StoryAnimationGroup>::success(group);
 }
 
-auto Campaign::story_animation_group(const Events& events, size_t begin) -> StoryAnimationGroup
-{
-    auto result = try_story_animation_group(events, begin);
-    return std::move(result).value();
-}
-
 auto Campaign::try_story_movement_group(const Events& events, size_t event) -> s2ne::Result<StoryMovementGroup>
 {
     if (event >= events.event_count())
@@ -398,12 +392,6 @@ auto Campaign::try_story_movement_group(const Events& events, size_t event) -> s
     }
     // 422074 also ends the scan at event_count; a same-flag terminator is optional.
     return s2ne::Result<StoryMovementGroup>::success(group);
-}
-
-auto Campaign::story_movement_group(const Events& events, size_t event) -> StoryMovementGroup
-{
-    auto result = try_story_movement_group(events, event);
-    return std::move(result).value();
 }
 
 auto Campaign::try_completed_story_route(const Events& source, const Events& completed, unsigned header_next) -> s2ne::Result<unsigned>
@@ -487,65 +475,6 @@ auto Campaign::selected_route(const Events& completed) const -> unsigned
     return route ? route : stage(completed.stage).next;
 }
 
-auto Campaign::try_import_animation_sequences(const std::filesystem::path& path) -> s2ne::Result<bool>
-{
-    std::ifstream input(path, std::ios::binary);
-    if (!input) { return Result<bool>::failure(make_error("Cannot open imported animation sequences: " + path_utf8(path))); }
-    const auto json = FakeJson::parse(input, nullptr, false);
-    ResourceReader palette(pal_), data(prg_);
-    const unsigned raw = palette.number(808 + 8 * 64, 4);
-    if (!palette || raw < 10) { return Result<bool>::failure(make_error("Invalid animation sequence table address")); }
-    const size_t original = raw - 10;
-    const unsigned count = data.number(original);
-    if (json.is_discarded() || !json.is_object() || !json.contains("base_class_count") || !json.at("base_class_count").is_number_unsigned()
-        || json.at("base_class_count").get<uint64_t>() != count || !json.contains("records") || !json.at("records").is_array()
-        || json.at("records").empty() || json.at("records").size() > 65535 - count || !data.extent(original + 2, size_t(count) * 208))
-    {
-        return Result<bool>::failure(make_error("Imported sequences do not extend the current animation table"));
-    }
-    const size_t added = json.at("records").size(), total = count + added;
-    std::vector<uint8_t> table(2 + total * 208);
-    const auto put = [](std::vector<uint8_t>& bytes, size_t offset, uint32_t value, unsigned length)
-    {
-        for (unsigned i = 0; i < length; ++i) { bytes.at(offset + i) = uint8_t(value >> (i * 8)); }
-    };
-    put(table, 0, unsigned(total), 2);
-    std::copy_n(prg_.begin() + original + 2, size_t(count) * 8, table.begin() + 2);
-    std::copy_n(prg_.begin() + original + 2 + size_t(count) * 8, size_t(count) * 200, table.begin() + 2 + total * 8);
-    for (size_t i = 0; i < added; ++i)
-    {
-        const auto& record = json.at("records").at(i);
-        if (!record.is_object() || !record.contains("id") || !record.at("id").is_number_unsigned() || record.at("id").get<uint64_t>() != count + i + 1)
-        {
-            return Result<bool>::failure(make_error("Invalid imported animation sequence ID index=" + std::to_string(i)));
-        }
-        for (const auto& field : { std::pair{ "directory_record", size_t(8) }, std::pair{ "ne_record", size_t(200) } })
-        {
-            if (!record.contains(field.first) || !record.at(field.first).is_array() || record.at(field.first).size() != field.second)
-            {
-                return Result<bool>::failure(make_error("Invalid imported animation sequence record index=" + std::to_string(i)));
-            }
-            const size_t offset = field.second == 8 ? 2 + (count + i) * 8 : 2 + total * 8 + (count + i) * 200;
-            for (size_t j = 0; j < field.second; ++j)
-            {
-                const auto& byte = record.at(field.first).at(j);
-                if (!byte.is_number_unsigned() || byte.get<uint64_t>() > 255)
-                {
-                    return Result<bool>::failure(make_error("Invalid imported animation sequence byte index=" + std::to_string(i)));
-                }
-                table[offset + j] = uint8_t(byte.get<unsigned>());
-            }
-        }
-    }
-    if (prg_.size() > UINT32_MAX - table.size() - 10) { return Result<bool>::failure(make_error("Imported animation table exceeds address range")); }
-    std::vector<uint8_t> combined(prg_.begin(), prg_.end()), paletteBytes(pal_.begin(), pal_.end());
-    put(paletteBytes, 808 + 8 * 64, uint32_t(combined.size() + 10), 4);
-    combined.insert(combined.end(), table.begin(), table.end());
-    prg_ = SharedBytes(std::move(combined));
-    pal_ = SharedBytes(std::move(paletteBytes));
-    return Result<bool>::success(true);
-}
-
 auto Campaign::try_animation_sequence_length(unsigned appearance, unsigned sequence) const -> s2ne::Result<unsigned>
 {
     size_t index = pal_cel_offset(pal_, 1);
@@ -577,12 +506,6 @@ auto Campaign::try_animation_sequence_length(unsigned appearance, unsigned seque
         return s2ne::Result<unsigned>::failure(make_error("Unterminated original grouped sequence"));
     }
     return s2ne::Result<unsigned>::success(length);
-}
-
-auto Campaign::animation_sequence_length(unsigned appearance, unsigned sequence) const -> unsigned
-{
-    auto result = try_animation_sequence_length(appearance, sequence);
-    return std::move(result).value();
 }
 
 auto Campaign::try_protagonist_at_exit(const Events& events) const -> s2ne::Result<bool>
@@ -824,17 +747,6 @@ auto Campaign::save_request(SavePoint point, unsigned original_mode, unsigned tu
     }
     return SaveRequest{ point, point == SavePoint::before_stage_story ? 51u : 52u, true };
 }
-
-auto Campaign::autosave_slot(unsigned original_mode, unsigned turn, bool before_story) -> std::optional<unsigned>
-{
-    if (original_mode == 1 || (before_story && turn != 1))
-    {
-        return std::nullopt;
-    }
-    return before_story ? 51u : 52u;
-}
-
-auto Campaign::victory_experience(unsigned xp) -> unsigned { return uint16_t(xp + 30u); }
 
 auto Campaign::try_render_rewards_validated(std::vector<uint8_t>& image, const Stage& s,
     std::span<const Events::Unit> roster) const -> s2ne::Result<bool>

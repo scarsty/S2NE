@@ -27,7 +27,6 @@ public:
     explicit SkillDamageResolution(const std::filesystem::path& root);
     // 94 raw[29]==0: 46E2D6 applies neither terrain nor 440F56 family bonuses.
     Result<int> try_modified_damage(int raw, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, bool randomized = true) const;
-    int modified_damage(int raw, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds, bool randomized = true) const;
     struct HitInput
     {
         unsigned actor_proficiency{}, target_proficiency{};
@@ -54,6 +53,5 @@ public:
     Resolution resolve(const HitInput& in, int raw, int target_hp, int elevation, const DamageContext& ctx, s2ne::Random& rng, uint32_t seconds) const;
     // 46D496 flags21h bit2 calls46DD11, not46D874: caller must supply its result.
     Result<int> try_final_hit_from_dd11(int dd11, int elevation_difference, unsigned difficulty, bool friendly, bool conditions, s2ne::Random& rng, uint32_t seconds, bool randomized = true) const;
-    int final_hit_from_dd11(int dd11, int elevation_difference, unsigned difficulty, bool friendly, bool conditions, s2ne::Random& rng, uint32_t seconds, bool randomized = true) const;
 };
 }    //namespace s2ne

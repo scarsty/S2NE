@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "FakeJson.h"
 #include <cstdint>
 #include <limits>

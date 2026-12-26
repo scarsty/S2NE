@@ -48,7 +48,6 @@ public:
     explicit PromotionTransaction(const std::filesystem::path& root);
     unsigned item_count() const;
     int item_defense(unsigned id) const;
-    bool usable_item(const Unit& u, unsigned id, int category = 0) const;
     std::vector<uint8_t> item_name(unsigned id) const;
     bool learning_item(unsigned id) const;
     // 451DDA: inclusive one-based ordinal range; already learned entries skip the floor.
@@ -59,7 +58,6 @@ public:
     // is not an equivalent substitute; supply the original role words in order.
     Result<uint8_t> try_aggregate_army_metadata(uint8_t existing, std::span<const Unit> units,
         std::span<const int> roles8, int mode = 0, int game_mode = 0) const;
-    uint8_t aggregate_army_metadata(uint8_t existing, std::span<const Unit> units, std::span<const int> roles, int mode = 0, int game_mode = 0) const;
     std::optional<size_t> first_consumable_special(const Events::Unit& unit, unsigned special) const;
     bool remove_equipment(State& state, size_t slot, bool consume) const;
     bool equip(State& state, unsigned id) const;

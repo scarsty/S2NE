@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "combat_visual.h"
 #include "disc.h"
 #include "events.h"
@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 
 namespace s2ne
@@ -37,8 +38,8 @@ class Map
         bool transparent{};
     };
     std::vector<TexturePlacement> texture_placements_;
-    mutable std::map<size_t, std::pair<unsigned, unsigned>> texture_items_;
-    mutable std::map<size_t, Image> cache_;
+    mutable std::unordered_map<size_t, std::pair<unsigned, unsigned>> texture_items_;
+    mutable std::unordered_map<size_t, Image> cache_;
     struct UnitBitmap
     {
         unsigned w{}, h{};
@@ -132,14 +133,13 @@ public:
     void set_idle_pose_time(uint64_t time);
     void set_checker_mask(bool enabled);
     void set_dynamic_object_chains(const std::vector<std::array<unsigned, 4>>& chains);
-    void set_event_flags(const std::array<uint8_t, 80>& flags);
+    void set_event_flags(const std::array<uint8_t, 80>& flags, bool reload = true);
     unsigned width{}, height{}, map_id{};
     // 42BEED: the terrain area shares the status panel's top/bottom placement.
     Result<bool> draw_terrain_validated(const Menu& font, std::vector<uint8_t>& image, int x, int y, int panel_y) const;
     Result<bool> try_draw_terrain(const Menu& font, std::vector<uint8_t>& image, int x, int y, int panel_y) const;
     void draw_terrain(const Menu& font, std::vector<uint8_t>& image, int x, int y, int panel_y) const;
     void movement_effect_presented();
-    unsigned movement_effect_phase() const;
     void set_army_modes(const std::optional<std::array<uint32_t, 2>>& modes) const;
     Result<std::vector<uint8_t>> try_movement_effect(unsigned movement_class, unsigned frame, unsigned direction) const;
     Result<std::vector<uint8_t>> try_movement_shadow(int x, int y) const;
@@ -151,11 +151,10 @@ public:
     void set_resource_domain(Disc disc);
     Map() = default;
     static Result<Map> create(const std::filesystem::path& root, Disc disc = Disc::one);
-    static Result<Map> try_import_resources(const std::filesystem::path& directory, const std::filesystem::path& interface_root);
     explicit Map(const std::filesystem::path& root, Disc disc = Disc::one);
     Result<bool> try_load(unsigned id);
     void load(unsigned id);
-    Result<bool> load_validated(unsigned id);
+    Result<bool> load_validated(unsigned id, std::optional<Image> bg_backdrop = std::nullopt, std::optional<Image> fg_backdrop = std::nullopt);
     Result<std::pair<int, int>> try_screen_position(int x, int y) const;
     std::pair<unsigned, unsigned> dimensions() const;
     std::vector<uint8_t> overview(int output_width, int output_height);
@@ -171,7 +170,6 @@ public:
     unsigned unit_height(unsigned appearance, unsigned direction = 0, unsigned action = 0) const;
     // Renderer identities are indices in the full roster, never resource/story Unit::id values.
     std::vector<uint8_t> expected_reaction_bitmap(unsigned id, bool left) const;
-    const std::vector<uint8_t>& unit_background_bitmap(unsigned id) const;
     const std::vector<uint8_t>& unit_source_bitmap(unsigned id) const;
     std::array<int, 4> unit_bitmap_bounds(unsigned id) const;
     bool unit_bitmap_available(unsigned id) const;
@@ -180,11 +178,8 @@ public:
     Result<bool> begin_summon_growth(const std::vector<Events::Unit>& roster, unsigned target, unsigned turn = 1);
     bool summon_growth_active() const;
     std::optional<unsigned> summon_growth_target() const;
-    unsigned summon_growth_rows() const;
     void summon_growth_presented();
     void tick_summon_growth();
-    void cancel_summon_growth();
-    unsigned teleport_arrival_frame() const;
     void teleport_arrival_presented();
     void tick_teleport_arrival(unsigned ms);
     void cancel_teleport_arrival();
@@ -195,7 +190,6 @@ public:
     bool disappearance_active() const;
     bool disappearance_finished() const;
     unsigned disappearance_frame() const;
-    const std::vector<uint8_t>& disappearance_pixels() const;
     unsigned last_reaction_target() const;
     bool last_reaction_left() const;
     uint64_t reaction_draws() const;
@@ -206,18 +200,27 @@ public:
     void draw_units(std::vector<uint8_t>& image, const std::vector<Events::Unit>& units, unsigned turn = 1, uint64_t elapsed_ms = 0, std::optional<unsigned> silhouette = std::nullopt, std::optional<unsigned> reaction = std::nullopt, unsigned background_mode = 0, std::optional<unsigned> only_instance = std::nullopt, std::vector<uint8_t>* indexed = nullptr) const;
     Result<bool> prepare_invisibility_buffers(const std::vector<Events::Unit>& baseline,
         const std::vector<Events::Unit>& staged, const std::vector<size_t>& targets, unsigned turn, uint64_t elapsed, bool wide = true);
-    const std::vector<uint8_t>& invisibility_world() const;
+    struct SliceGuard
+    {
+        Map& map;
+        int camera_x{}, camera_y{};
+        std::vector<EffectPresentation> pending_effects;
+        uint64_t reaction_draws{};
+        unsigned last_reaction_target{};
+        bool last_reaction_left{};
+        std::vector<std::pair<unsigned, bool>> alternates;
+        explicit SliceGuard(Map& target);
+        ~SliceGuard();
+    };
     Result<bool> refresh_world(const std::vector<Events::Unit>& roster, unsigned turn, uint64_t elapsed);
 
 private:
-    Result<bool> refresh_world_candidate(const std::vector<Events::Unit>& roster, unsigned turn, uint64_t elapsed, const std::vector<uint8_t>* background = nullptr);
+    Result<bool> refresh_world_candidate(const std::vector<Events::Unit>& roster, unsigned turn, uint64_t elapsed, const std::vector<uint8_t>* background = nullptr) const;
 
 public:
-    Result<std::vector<uint8_t>> world_viewport() const;
+    Result<std::vector<uint8_t>> world_viewport(int fb_width = 640, int fb_height = 480) const;
     Result<bool> try_draw_world(std::vector<uint8_t>& image, const std::vector<Events::Unit>& roster, unsigned turn, uint64_t elapsed, bool contains_background = false) const;
     Result<bool> refresh_army_world(const std::vector<Events::Unit>& roster, bool hostile, unsigned turn, uint64_t elapsed);
-    const std::vector<uint8_t>& invisibility_viewport(unsigned index) const;
-    unsigned invisibility_scratch() const;
     bool invisibility_present_pending() const;
     void invisibility_presented();
     std::vector<uint8_t> present_invisibility_viewport(std::optional<unsigned> side = std::nullopt) const;
@@ -231,6 +234,7 @@ public:
     bool evacuation_visible(int x, int y) const;
     bool evacuation_camera_step(int x, int y);
     void center(int x, int y);
+    std::vector<uint8_t> draw(int fb_width, int fb_height) const;
     std::vector<uint8_t> draw() const;
     Result<std::pair<std::vector<uint8_t>, std::vector<uint8_t>>> sight_background(const std::vector<Events::Unit>& units, unsigned turn, uint64_t elapsed) const;
     // 42FE12 supplies random object-name entries to 46243A and explicitly

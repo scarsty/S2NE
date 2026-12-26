@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "action_audio.h"
 #include "ai.h"
 #include "combat.h"
@@ -24,8 +24,6 @@ namespace s2ne
 // Original terrain/action-point arithmetic with basic contact melee; scored AI and abilities remain pending.
 class Battle
 {
-    struct PhysicalExchangeDiagnostic;
-
 public:
     struct AiSkill
     {
@@ -90,6 +88,7 @@ private:
     bool teleport_movement_{};
     std::vector<uint8_t> movement_;
     bool s1_rules_{};
+    bool s1_rules() const { return s1_rules_ || (hostile_resources_ && hostile_resources_->s1_rules); }
     std::vector<Point> sealed_cells_;
     std::vector<std::pair<Point, unsigned>> script_marker_cells_;
     std::vector<unsigned> script_markers_;
@@ -214,24 +213,6 @@ private:
     size_t next_player_unit_ = 0;
 
 public:
-    struct AiCandidateDiagnostic
-    {
-        unsigned actor{}, target{}, action{};
-        int chance{}, damage{}, value{};
-        int counter_action{ -1 }, counter_chance{}, counter_damage{}, counter_value{}, weighted_value{};
-        int score{};
-        bool rejected_counter{};
-    };
-    std::vector<AiCandidateDiagnostic> ai_candidate_diagnostics;
-    struct PhysicalDiagnostic
-    {
-        size_t actor{}, target{};
-        int legacy_chance{}, original_chance{}, accuracy_bonus{}, height{}, mode{};
-    };
-    std::optional<PhysicalDiagnostic> last_physical_diagnostic_;
-    const std::optional<PhysicalDiagnostic>& physical_diagnostic() const;
-
-public:
     enum class State
     {
         idle,
@@ -287,10 +268,8 @@ private:
 
 public:
     Battle(unsigned w, unsigned h, std::vector<Cell> cells);
-    static Result<Battle> try_load(const std::filesystem::path& root, unsigned map, Disc disc = Disc::one);
-    Result<bool> try_import_terrain(const std::filesystem::path& directory);
-    static Battle load(const std::filesystem::path& root, unsigned map, Disc disc = Disc::one);
-    Result<bool> try_import_map(const std::filesystem::path& path, unsigned map);
+    static Result<Battle> try_load(const std::filesystem::path& root, unsigned map, Disc disc = Disc::one, const Events* existing_events = nullptr);
+    static Battle load(const std::filesystem::path& root, unsigned map, Disc disc = Disc::one, const Events* existing_events = nullptr);
     bool valid(Point p) const;
     Cell cell(Point p) const;
     bool skill_area_cell(Point p) const;
@@ -305,7 +284,6 @@ public:
     std::vector<Point> object_cells(unsigned category) const;
     // 455828 allied control mode0 excludes ordinary NPC selector1.
     void settle_object_flags(Events& events) const;
-    const std::vector<Point>& teleport_pads() const;
     void set_teleport_presenter(std::function<bool(unsigned, Point)> presenter);
     bool teleport_pending() const;
     void rollback_teleport();
@@ -320,7 +298,7 @@ public:
         std::array<uint8_t, 3> bytes{ 1, 0, 0 };
     };
     TerrainEffect terrain_effect(const Events& resources, const Events::Unit& unit, Point p) const;
-    TerrainEffect s1_rules_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const;
+    TerrainEffect s1_terrain_effect(const Cell& tile, unsigned appearance, int movement_type, bool airborne) const;
     bool target_visible(const Events::Unit& target, std::span<const Events::Unit> opposing, unsigned opposing_mode) const;
     std::vector<Point> action_cells(Point origin, Events::ActionRange range) const;
     // 408455 compares the attacker's row parity, not the defender's.
@@ -354,13 +332,10 @@ public:
         uint32_t mask{};
         std::array<int, 8> actions{ -1, -1, -1, -1, -1, -1, -1, -1 };
     };
-    AttackAvailability attack_availability(const Events& resources, const Events::Unit& actor,
-        std::span<const Events::Unit> candidates, std::span<const Events::Unit> opposing, unsigned opposing_mode) const;
     static int original_distance(Point from, Point to);
     // sub_448CD6: four diagonal neighbours in the staggered grid.
     static bool adjacent(Point a, Point b);
     static Point center(Point p);
-    Point pick(float x, float y, int camera_x, int camera_y) const;
     bool orient_finish_threat(const Events& resources, std::vector<Events::Unit>& units);
     void finish_action(std::vector<Events::Unit>& units, bool confirmed);
     Result<bool> try_restore_turn(unsigned value);
@@ -396,16 +371,12 @@ public:
     int command_count(const std::vector<Events::Unit>& units) const;
     bool take_finish_prompt_on_command_entry(const std::vector<Events::Unit>& units);
     void prepare_commands(const std::vector<Events::Unit>& units);
-    const std::vector<int>& route_costs() const;
     const std::vector<Point>& path() const;
     // sub_477BEB compares signed remaining AP, not path length or terrain.
     static uint8_t movement_category(int remaining, unsigned flags, int ability_threshold, int attack_threshold);
     void set_movement_contexts(std::vector<MovementContext> contexts);
-    const std::vector<uint8_t>& movement_categories() const;
     // Optional raw destination-record override, applied after build_routes.
     // Normal operation generates these values in build_routes itself.
-    void set_movement_categories(const std::vector<uint8_t>& categories);
-    const std::vector<s2ne::Battle::PhysicalExchangeDiagnostic>& physical_exchange_diagnostics() const;
     const s2ne::Feedback& combat_feedback() const;
     bool combat_feedback_active() const;
     void lock_skill94_death(bool locked);
@@ -475,13 +446,6 @@ public:
     Result<bool> relocate_physical_participants(const Events& current, std::span<const Events::Unit> previous);
 
 private:
-    struct PhysicalExchangeDiagnostic
-    {
-        size_t actor{}, target{};
-        int damage{};
-        bool reverse{}, consecutive{};
-    };
-    std::vector<PhysicalExchangeDiagnostic> physical_exchange_diagnostics_;
     struct PhysicalExchangeStep
     {
         PhysicalActionContext context;
@@ -590,21 +554,7 @@ public:
     int moving_actor() const;
     void set_hostile_resources(const Events& resources);
     int physical_action_preview(const Events& resources, const Events::Unit& actor, const Events::Unit& defender, const Events::ActionRecord& action, bool counter = false, int counter_mode = 0) const;
-    struct AiPlanDiagnostic
-    {
-        unsigned actor_id{};
-        int behavior{}, appearance_kind{}, dispatch{};
-        bool unsupported_goal{}, unsupported_special{}, no_attack_candidate{};
-        int movement_mode{}, route_count{}, destination_record{};
-        bool unsupported_health{};
-        unsigned target_id{};
-        int target_value{};
-        bool target_hidden{};
-    };
-    std::optional<AiPlanDiagnostic> ai_plan_diagnostic_;
-    const std::optional<AiPlanDiagnostic>& ai_plan_diagnostic() const;
     bool npc_controller_ = false;
-    bool automatic_actions_completed() const;
     void begin_npc_actions(std::vector<Events::Unit>&);
     bool tick_npc_actions(std::vector<Events::Unit>& units, unsigned milliseconds);
     void begin_automatic_actions(std::vector<Events::Unit>& units);
@@ -625,7 +575,6 @@ public:
     // Incremental executor: one route edge is committed per visible pose interval.
     // Returns true only after the last actor has finished and side AP is reset.
     bool tick_hostile_actions(std::vector<Events::Unit>& units, unsigned milliseconds);
-    bool tick_hostile(const Events& resources, std::vector<Events::Unit>& units, unsigned milliseconds);
 
 private:
     int hostile_contact_target(const std::vector<Events::Unit>& units, size_t actor) const;

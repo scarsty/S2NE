@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "effect_audio.h"
 #include "music.h"
 #include "runtime_error.h"
@@ -39,9 +39,7 @@ public:
     Result<bool> music_volume(int value);
     Result<bool> stop_music();
     Result<bool> music_volumes(int midi, int cd);
-    bool music_is_midi() const;
     Result<bool> play_music(const std::filesystem::path& root, unsigned id, ResourceDomain domain, bool force_midi = false, bool s1 = false);
-    MIX_Mixer* mixer_handle() const;
     Result<bool> start_effects(const std::filesystem::path& root);
     EffectAudio* effects() const;
     OpeningAudio();
@@ -54,7 +52,6 @@ public:
     Result<bool> replay();
     Result<bool> toggle();
     bool is_muted() const;
-    bool progressing() const;
 };
 }    //namespace s2ne
 

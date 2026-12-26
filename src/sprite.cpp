@@ -1,4 +1,4 @@
-#include "sprite.h"
+﻿#include "sprite.h"
 
 namespace s2ne
 {

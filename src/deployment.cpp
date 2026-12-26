@@ -1,4 +1,4 @@
-﻿#include "deployment.h"
+#include "deployment.h"
 
 namespace s2ne
 {
@@ -345,7 +345,7 @@ Deployment::Deployment(const std::filesystem::path& root, Events events, Save::S
     }
     if (!deployed_count()) { assign(roles_.front(), 0); }
     if (capacity() == 1) { done_ = true; }
-    palette_ = read_resource(root / "SUPERSP.PAL").value();
+    palette_ = read_shared_resource(root / "SUPERSP.PAL").value();
     cells_ = DiscResources(root).dat_entry(disc, 7);
     auto icons = DiscResources(root).dat_entry(disc, 5);
     size_t placement = dword(icons, 2 + 33 * 8);
@@ -666,26 +666,45 @@ auto Deployment::prepare_commit() const -> Result<Save::State>
 
 auto Deployment::wide_frame(const std::vector<uint8_t>& center) -> std::vector<uint8_t>
 {
+    if (WideViewport::width == 640 && WideViewport::height == 480)
+    {
+        return center;
+    }
     if (!position_)
     {
         std::vector<uint8_t> image(WideViewport::bytes());
         paste_page_center(image, center);
         return image;
     }
-    auto saved = map_;
-    struct Restore
+    Map::SliceGuard restore(map_);
+    map_.camera_x -= ui_offset_x();
+    map_.camera_y -= ui_offset_y();
+    auto image = map_.draw(WideViewport::width, WideViewport::height);
+    for (const auto& slot : slots_)
     {
-        Map& map;
-        Map saved;
-        ~Restore() { map = std::move(saved); }
-    } restore{ map_, std::move(saved) };
-    const int camera = map_.camera_x;
-    const int vertical = map_.camera_y;
-    auto image = WideViewport::render([&](int x, int y)
+        auto bitmap = placement_cell_;
+        map_.mask_selection(bitmap, slot.x, slot.y);
+        auto screen = map_.screen_position(slot.x, slot.y);
+        for (int y = 0; y < 32; ++y)
         {
-            map_.camera_x = camera + x;
-            map_.camera_y = vertical + y;
-            return draw(true);
+            for (int x = 0; x < 64; ++x)
+            {
+                unsigned color = bitmap[size_t(y) * 64 + x];
+                int dx = screen.first + x, dy = screen.second + y;
+                if (!color || dx < 0 || dx >= WideViewport::width || dy < 0 || dy >= WideViewport::height) { continue; }
+                size_t p = (size_t(dy) * size_t(WideViewport::width) + size_t(dx)) * 4;
+                for (unsigned c = 0; c < 3; ++c) { image[p + c] = vga_to_u8(palette_[color * 3 + c]); }
+            }
+        }
+    }
+    picker_->draw_selection(image, events_.units, map_.camera_x, map_.camera_y, 0, [&](auto& bitmap, auto cell)
+        {
+            map_.mask_selection(bitmap, cell.x, cell.y);
+        });
+    map_.draw_units(image, events_.units, 1, 0);
+    picker_->draw_selection(image, events_.units, map_.camera_x, map_.camera_y, 1, [&](auto& bitmap, auto cell)
+        {
+            map_.mask_selection(bitmap, cell.x, cell.y);
         });
     paste_page_center(image, center);
     return image;

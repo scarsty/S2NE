@@ -1,4 +1,4 @@
-#include "effect_audio.h"
+﻿#include "effect_audio.h"
 
 namespace s2ne
 {

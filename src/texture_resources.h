@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "framebuffer.h"
 #include "resource_result.h"
 #include <SDL3/SDL.h>
@@ -75,7 +75,6 @@ public:
     Result<Image> load_image_scaled(const std::string& group, unsigned id, int width, int height);
 
     static Result<Image> load_file_scaled(const std::filesystem::path& path, int width, int height);
-    static Result<Image> load_file(const std::filesystem::path& path);
 
 private:
     static Result<Image> scale_image(Result<Image> loaded, int width, int height);

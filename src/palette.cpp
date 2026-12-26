@@ -1,4 +1,4 @@
-﻿#include "palette.h"
+#include "palette.h"
 
 namespace s2ne
 {
@@ -213,6 +213,10 @@ auto Palette::cycle_rect(std::vector<uint8_t>& image, int left, int top, int wid
             cycle_offsets_[i] = (cycle_offsets_[i] + 1) % counts[i];
         }
     }
+    if (cycle_offsets_[0] == 0 && cycle_offsets_[1] == 0 && cycle_offsets_[2] == 0)
+    {
+        return;
+    }
     std::array<uint32_t, 128> keys;
     keys.fill(0xFFFFFFFFu);
     std::array<unsigned, 128> rotations{};
@@ -234,21 +238,24 @@ auto Palette::cycle_rect(std::vector<uint8_t>& image, int left, int top, int wid
         }
     }
     const int stride = framebuffer_width(image);
+    const int x0 = std::max(0, left);
     const int right = std::min(stride, left + width);
     const int bottom = std::min(framebuffer_height(image), top + height);
+    const uint32_t* k = keys.data();
+    const unsigned* rot = rotations.data();
+    const uint32_t* pal_rgb = rgb_.data();
+    uint32_t* pixels = reinterpret_cast<uint32_t*>(image.data());
     for (int y = std::max(0, top); y < bottom; ++y)
     {
-        for (int x = std::max(0, left); x < right; ++x)
+        uint32_t* row = pixels + size_t(y) * size_t(stride);
+        for (int x = x0; x < right; ++x)
         {
-            const size_t p = (size_t(y) * stride + x) * 4;
-            uint32_t rgb = image[p] | uint32_t(image[p + 1]) << 8 | uint32_t(image[p + 2]) << 16;
+            const uint32_t px = row[x];
+            const uint32_t rgb = px & 0x00FFFFFFu;
             size_t slot = bucket(rgb);
-            while (keys[slot] != 0xFFFFFFFFu && keys[slot] != rgb) { slot = (slot + 1) & 127; }
-            if (keys[slot] == 0xFFFFFFFFu) { continue; }
-            const uint32_t mapped = rgb_[rotations[slot]];
-            image[p] = uint8_t(mapped);
-            image[p + 1] = uint8_t(mapped >> 8);
-            image[p + 2] = uint8_t(mapped >> 16);
+            while (k[slot] != 0xFFFFFFFFu && k[slot] != rgb) { slot = (slot + 1) & 127; }
+            if (k[slot] == 0xFFFFFFFFu) { continue; }
+            row[x] = (px & 0xFF000000u) | pal_rgb[rot[slot]];
         }
     }
 }
