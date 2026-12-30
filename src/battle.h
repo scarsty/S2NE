@@ -97,6 +97,7 @@ private:
     bool hostile_side_ = false;
     std::vector<uint8_t> effect_palette_;
     std::array<std::vector<uint8_t>, 3> movement_effects_;
+    std::array<std::vector<uint8_t>, 2> range_effects_;
     std::array<std::vector<uint8_t>, 2> selection_frames_;
     std::vector<uint8_t> ground_cursor_;
     struct ProjectileSprite

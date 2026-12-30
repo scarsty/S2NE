@@ -5937,7 +5937,7 @@ auto Prologue::try_tick(unsigned milliseconds) -> Result<bool>
         if (battle_->state() == Battle::State::idle && std::none_of(events.units.begin(), events.units.end(), [&](const auto& unit)
                 {
                     // 2D状态1仍是未结束行动；重载丢失菜单选择不能替它提交结束。
-                    return unit.controllable() && unit.present(battle_->turn()) && !(unit.status_flags & 0x20) && (unit.status_flags & 0x80) && (unit.action_state == 0 || unit.action_state == 1);
+                    return unit.controllable() && unit.present(battle_->turn()) && !(unit.status_flags & 0x20) && (unit.status_flags & 0x80) && (unit.action_state == 0 || unit.action_state == 1) && !(events.s1_rules && (unit.status34 & 2));
                 }))
         {
             end_battle_turn();

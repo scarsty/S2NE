@@ -270,7 +270,7 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
     {
         return Result<Battle>::failure(icons.error());
     }
-    for (unsigned slot : { 15u, 17u, 19u, 18u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 35u, 36u, 37u, 59u, 60u, 61u, 62u, 63u, 64u, 65u, 66u, 67u, 68u, 69u, 70u, 71u, 72u, 73u, 74u })
+    for (unsigned slot : { 15u, 17u, 19u, 18u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 34u, 35u, 36u, 37u, 59u, 60u, 61u, 62u, 63u, 64u, 65u, 66u, 67u, 68u, 69u, 70u, 71u, 72u, 73u, 74u })
     {
         size_t offset = icons.number(2 + slot * 8, 4), length = icons.number(6 + slot * 8, 4);
         if (!icons.extent(offset, length) || length < 4)
@@ -362,6 +362,15 @@ auto Battle::try_load(const std::filesystem::path& root, unsigned map, Disc disc
             return Result<Battle>::failure(make_error("Invalid original movement effect"));
         }
         result.movement_effects_[i].assign(dat.begin() + p + 4, dat.begin() + p + 4 + 2048);
+    }
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        size_t p = effects + dword(dat, effects + 2 + (33 + i) * 8);
+        if (word(dat, p) != 63 || word(dat, p + 2) != 31)
+        {
+            return Result<Battle>::failure(make_error("Invalid original range effect"));
+        }
+        result.range_effects_[i].assign(dat.begin() + p + 4, dat.begin() + p + 4 + 2048);
     }
     for (unsigned i = 0; i < 4; ++i)
     {
@@ -1414,7 +1423,7 @@ auto Battle::set_auto_selection(bool enabled) -> void { auto_selection_ = enable
 auto Battle::player_selection_eligible(const Events::Unit& unit, unsigned context_flags) const -> bool
 {
     const bool allied_control = unit.controllable() || (unit.behavior == 1 && (context_flags & 0x20));
-    if (!unit.present(turn_) || !allied_control || !unit.active() || unit.action_state == 2)
+    if (!unit.present(turn_) || !allied_control || !unit.active() || unit.action_state == 2 || s1_attack_finished(unit))
     {
         return false;
     }
@@ -1778,6 +1787,15 @@ auto Battle::take_finish_prompt_on_command_entry(const std::vector<Events::Unit>
 
 auto Battle::prepare_commands(const std::vector<Events::Unit>& units) -> void
 {
+    if (selected_ >= 0 && size_t(selected_) < units.size() && s1_attack_finished(units[size_t(selected_)]))
+    {
+        state_ = State::idle;
+        selected_ = -1;
+        path_.clear();
+        command_entry_pending_ = false;
+        available_mask_ = 0;
+        return;
+    }
     available_mask_ = command_availability(units);
     if (command_ < 0 || command_ >= 6 || !command_available_for_cycle(command_))
     {
@@ -1917,7 +1935,12 @@ auto Battle::next_status_feedback(const std::vector<Events::Unit>& units) -> boo
             commit();
             return true;
         }
-        if (!begin_healing_feedback(status_feedback_actor_, target, units[target].hp, status_feedback_amounts_.empty() ? 10 : status_feedback_amounts_.at(status_feedback_cursor_ - 1), std::move(commit))) { return false; }
+        const int amount = status_feedback_amounts_.empty() ? 10 : status_feedback_amounts_.at(status_feedback_cursor_ - 1);
+        if (!status_feedback_healing_ && amount <= 0)
+        {
+            return begin_curse33_feedback(status_feedback_actor_, target, units[target].hp, true, std::move(commit));
+        }
+        if (!begin_healing_feedback(status_feedback_actor_, target, units[target].hp, amount, std::move(commit))) { return false; }
         if (!status_feedback_healing_) { combat_feedback_.hp_after = units[target].hp; }
         return true;
     }
@@ -2793,6 +2816,7 @@ auto Battle::spend_attack(Events::Unit& unit) -> void
     {
         // DOS 20188：普通攻击结束本次行动，不扣独立的移动点。
         unit.action_state = 2;
+        if (unit.action_status_runtime) { (*unit.action_status_runtime)[0x2D] = 2; }
     }
     else
     {
@@ -4530,6 +4554,8 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
             if (physical_probe) { break; }
         }
     }
+    const bool stationary_role = scripted_probe || role == 0 || role == 2 || role == 3 || role > 7;
+    const bool allow_ai_buff = !stationary_role && actor.max_mp > 0 && actor.mp * 100 >= actor.max_mp * 80;
     std::optional<AiSkill> skillSelection;
     if (!scripted_goal && ai_skills_ && !(physical_status(actor, 0x38) & 2)
         && !(scripted_actor_ == index && (physical_status(actor, 0x38) & 1)))
@@ -4559,9 +4585,11 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
                     for (const auto& skill : group.records)
                     {
                         if (!probe.select_record(skill.id) || probe.resource_failure(caster, skill) != Skills::Failure::none) { continue; }
-                        if (probe.ai_original_unselected()) { continue; }
+                        if (probe.ai_original_unselected() || probe.handler(true) == Skills::Handler::unavailable) { continue; }
                         // 原406695恢复族；合作方沿464679/46AC80复核，不借恢复评分放行其它族。
                         const bool damageFamily = (probe.damage_supported() || probe.drain_supported() || probe.fissure29_supported()) && ai_damage_;
+                        const bool friendlyBuff = probe.friendly_status_supported() && !probe.invisibility47_supported() && !probe.cooperative_supported() && !probe.area_healing_supported();
+                        if (friendlyBuff && !allow_ai_buff) { continue; }
                         const bool statusFamily = probe.ai_status_supported();
                         const bool summonFamily = probe.summon_supported();
                         if (summonFamily && !probe.ai_summon_available(caster, *hostile_resources_)) { continue; }
@@ -4715,9 +4743,7 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
         };
         scanSkills(origin, 0);
         if (ai_skill_failed_) { return; }
-        static constexpr std::array<int, 6> thresholds{ 100, 5, 30, 50, 80, 100 };
-        bool moveSkills = percent() <= thresholds[std::min(5u, hostile_resources_->difficulty)];
-        if (moveSkills && !(actor.status34 & 1))
+        if (!(actor.status34 & 1))
         {
             for (const auto& route : routes.candidates())
             {
@@ -4730,6 +4756,24 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
         }
         if (skillSelection && !s2ne::skill_route_allowed(skillSelection->score, mode)) { skillSelection.reset(); }
         if (skillSelection) { attack_selection.score = skillSelection->score; }
+    }
+    bool is_caster = false;
+    if (ai_skills_ && actor.max_mp > 0 && actor.mp >= 5)
+    {
+        for (bool second : { false, true })
+        {
+            Skills::Context context{};
+            context.second = second;
+            context.computer = true;
+            context.army_da_nonzero = hostile_resources_->army_modes && (*hostile_resources_->army_modes)[controller_hostile_ ? 1 : 0] != 0;
+            context.suppress_first = hostile_resources_->flags[8] != 0;
+            context.suppress_second = hostile_resources_->flags[9] != 0;
+            if (ai_skills_->ai_group_available(actor, context))
+            {
+                is_caster = true;
+                break;
+            }
+        }
     }
     auto scan = [&](const Events::ActionRecord& action, Position position, int record)
     {
@@ -4841,6 +4885,22 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
                 origin))
         {
             break;
+        }
+    }
+    if (is_caster && attack_selection.candidate)
+    {
+        const bool is_kill = attack_selection.score.rank == 1 || attack_selection.score.kills > 0;
+        if (skillSelection && !is_kill)
+        {
+            attack_selection.candidate.reset();
+        }
+        else if (!skillSelection && !is_kill)
+        {
+            const auto& p = attack_selection.candidate->preview;
+            if (p.counter_damage > 0 || p.attack_damage * 2 < p.target_hp)
+            {
+                attack_selection.candidate.reset();
+            }
         }
     }
     if (scripted_probe && !physical_probe && !skillSelection)
@@ -5112,6 +5172,112 @@ auto Battle::plan_hostile(std::vector<Events::Unit>& units, size_t index) -> voi
     {
     }
     auto destination = select_40D25A(records, targets, origin, behavior == Behavior40D171::approach_urgent, config_[5], config_[8], blocked_terrain, adjacent_opponent);
+    if (!targets.empty())
+    {
+        struct EnemyThreat
+        {
+            Position pos;
+            int reach;
+        };
+        std::vector<EnemyThreat> threats;
+        const int step_ap = std::max(1, config_[0] + config_[1]);
+        for (const auto& target : targets)
+        {
+            if (target.same_side) { continue; }
+            const auto& enemy = units[target.token];
+            const int e_ap = std::max(enemy.action_points, enemy.max_action_points);
+            const int e_move = std::max(0, (e_ap - attack_cost(enemy)) / step_ap);
+            int e_range = 1;
+            for (const auto& act : hostile_resources_->action_records(enemy))
+            {
+                if (executable_attack_slot(act) >= 0)
+                {
+                    e_range = std::max(e_range, hostile_resources_->action_range(enemy, act).maximum);
+                }
+            }
+            threats.push_back({ target.position, e_move + e_range });
+        }
+        if (!threats.empty())
+        {
+            auto threat_count = [&](Position p)
+            {
+                int count = 0;
+                for (const auto& t : threats)
+                {
+                    if (s2ne::original_distance(p, t.pos) <= t.reach) { ++count; }
+                }
+                return count;
+            };
+            auto nearest_enemy_dist = [&](Position p)
+            {
+                int best_d = 999;
+                for (const auto& t : threats)
+                {
+                    best_d = std::min(best_d, s2ne::original_distance(p, t.pos));
+                }
+                return best_d;
+            };
+            auto nearest_ally_dist = [&](Position p)
+            {
+                int best_d = 999;
+                for (size_t u = 0; u < units.size(); ++u)
+                {
+                    if (u == index || !units[u].present(turn_) || !units[u].active() || units[u].hostile() != actor.hostile()) { continue; }
+                    best_d = std::min(best_d, s2ne::original_distance(p, { units[u].x, units[u].y }));
+                }
+                return best_d;
+            };
+            int best_record = -1;
+            int best_threats = threat_count(origin);
+            int best_goal_dist = is_caster ? nearest_ally_dist(origin) : nearest_enemy_dist(origin);
+            int best_enemy_dist = nearest_enemy_dist(origin);
+            for (const auto& r : records)
+            {
+                if (!r.marker || occupied_unit(r.position) || blocked_terrain(r.position)) { continue; }
+                const int tc = threat_count(r.position);
+                const int gd = is_caster ? nearest_ally_dist(r.position) : nearest_enemy_dist(r.position);
+                const int ed = nearest_enemy_dist(r.position);
+                bool better = false;
+                if (tc < best_threats)
+                {
+                    better = true;
+                }
+                else if (tc == best_threats)
+                {
+                    if (tc == 0)
+                    {
+                        better = gd < best_goal_dist;
+                    }
+                    else
+                    {
+                        better = ed > best_enemy_dist || (ed == best_enemy_dist && gd < best_goal_dist);
+                    }
+                }
+                if (better)
+                {
+                    best_threats = tc;
+                    best_goal_dist = gd;
+                    best_enemy_dist = ed;
+                    best_record = r.index;
+                }
+            }
+            if (best_record > 0)
+            {
+                hostile_path_.clear();
+                for (int node = best_record; node > 0; node = routes.records.at(node).parent)
+                {
+                    auto p = routes.records.at(node).route.position;
+                    hostile_path_.push_back({ p.x, p.y });
+                }
+                std::reverse(hostile_path_.begin(), hostile_path_.end());
+                return;
+            }
+            if (best_threats == 0)
+            {
+                return;
+            }
+        }
+    }
     if (!actor.hostile() && !targets.empty())
     {
         // 获准差异：用合法地形的剩余路程代替直线接近，允许先远离目标绕上高地。
@@ -6292,7 +6458,7 @@ auto Battle::draw_skill_cells(std::vector<uint8_t>& image, int cx, int cy, unsig
 {
     const int fb_w = framebuffer_width(image), fb_h = framebuffer_height(image);
     if (!fb_w || !fb_h) { return; }
-    const auto& tile = movement_effects_.at(category);
+    const auto& tile = category >= 3 ? range_effects_.at(category - 3) : movement_effects_.at(category);
     const uint8_t* pal_data = effect_palette_.data();
     uint8_t* img_data = image.data();
     for (unsigned y = 0; y < height_; ++y)
@@ -6386,6 +6552,19 @@ auto Battle::draw_selection(std::vector<uint8_t>& image, const std::vector<Event
                 continue;
             }
             blit(movement_effects_[movement_categories_[i]], { int(i % width_), int(i / width_) });
+        }
+    }
+    if (state_ == State::attack_target && selected_ >= 0 && size_t(selected_) < units.size() && layer != 1 && hostile_resources_)
+    {
+        const auto& actor = units[size_t(selected_)];
+        for (const auto& action : hostile_resources_->action_records(actor))
+        {
+            if (executable_attack_slot(action) != attack_index_) { continue; }
+            for (Point p : action_cells({ actor.x, actor.y }, hostile_resources_->action_range(actor, action)))
+            {
+                blit(range_effects_[0], p);
+            }
+            break;
         }
     }
     Point cursor = hovered_cell_;

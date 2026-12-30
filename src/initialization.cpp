@@ -1365,6 +1365,15 @@ auto Initialization::try_transition_stage(const std::filesystem::path& root, con
         for (size_t roleIndex = 0; roleIndex < army.units.size(); ++roleIndex)
         {
             auto role = army.units[roleIndex];
+            if (source.dr_rules && (previous == 1 || deployed.stage == 2))
+            {
+                const unsigned id = SaveBridge::get(role, 2);
+                if (id == 6 || id == 17 || id == 18)
+                {
+                    role[0x33] &= 0x9F;
+                    SaveBridge::put(role, 8, 0);
+                }
+            }
             unsigned flags = role[0x33];
             if (SaveBridge::get(role, 8) == 1 && ((flags & 0x20) || !(flags & 0x40)))
             {

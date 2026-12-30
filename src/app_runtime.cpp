@@ -734,10 +734,29 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                 {
                     auto groundOverlay = [&](auto& ground)
                     {
+                        if (itemTargetRequest)
+                        {
+                            const auto [actorIdx, itemId] = *itemTargetRequest;
+                            if (actorIdx < prologue->events.units.size())
+                            {
+                                const auto& actor = prologue->events.units[actorIdx];
+                                const int radius = int(itemUse.range(itemId));
+                                auto camera = prologue->camera();
+                                prologue->battle().draw_skill_cells(ground, camera.first, camera.second, 3, [&](auto cell)
+                                    {
+                                        return s2ne::staggered_distance(actor.x, actor.y, cell.x, cell.y) <= radius;
+                                    },
+                                    [&](auto& pixels, auto cell)
+                                    {
+                                        prologue->mask_ground_selection(pixels, cell);
+                                    });
+                            }
+                            return;
+                        }
                         if (!skillMenu || pendingSkillTarget || skillMenu->page() != s2ne::Skills::Page::requested || prologue->battle_selected() < 0) { return; }
                         auto actor = prologue->events.units.at(size_t(prologue->battle_selected()));
                         auto camera = prologue->camera();
-                        prologue->battle().draw_skill_cells(ground, camera.first, camera.second, 0, [&](auto cell)
+                        prologue->battle().draw_skill_cells(ground, camera.first, camera.second, 3, [&](auto cell)
                             {
                                 return skillMenu->selection_cell_in_range(actor, cell.x, cell.y);
                             },
@@ -750,7 +769,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                             auto center = actor;
                             center.x = sleepCenter->x;
                             center.y = sleepCenter->y;
-                            prologue->battle().draw_skill_cells(ground, camera.first, camera.second, 1, [&](auto cell)
+                            prologue->battle().draw_skill_cells(ground, camera.first, camera.second, 4, [&](auto cell)
                                 {
                                     auto target = actor;
                                     target.x = cell.x;
@@ -4513,6 +4532,16 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         }
                         continue;
                     }
+                    if (event.type == SDL_EVENT_MOUSE_MOTION && itemUse.targeted(itemTargetRequest->second))
+                    {
+                        s2ne::legacy_event_coordinates(renderer, &event);
+                        const auto camera = prologue->camera();
+                        const auto before_cell = prologue->battle().hovered_cell();
+                        const auto cell = prologue->battle().pick_surface(event.motion.x, event.motion.y, camera.first, camera.second);
+                        prologue->battle().hover(prologue->events.units, cell);
+                        if (prologue->battle().hovered_cell() != before_cell) { showPrologue(); }
+                        continue;
+                    }
                     bool cancel = event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE;
                     if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || !itemUse.targeted(itemTargetRequest->second))
                     {
@@ -6188,7 +6217,7 @@ static int run_content_session(int argc, char** argv, s2ne::AppSdlSession& sdl, 
                         {
                             const int selected = prologue->battle_selected();
                             if (selected < 0 || size_t(selected) >= rawSave->groups[0].units.size()) { return false; }
-                            return true;
+                            return unit.action_points >= skillRules.item_action_cost(unit);
                         }
                         if (command != 4)
                         {

@@ -44,6 +44,8 @@ auto ItemUse::spell(unsigned id) const -> unsigned { return id && id <= word(ite
 
 auto ItemUse::targeted(unsigned id) const -> bool { return id && id <= word(items_, 0) && items_.at(offset(id) + 14) == 12; }
 
+auto ItemUse::range(unsigned id) const -> unsigned { return targeted(id) ? items_.at(offset(id) + 16) : 0u; }
+
 auto ItemUse::effect(unsigned id) const -> unsigned { return items_.at(offset(id) + 25); }
 
 auto ItemUse::feedback_amount(const Save::State& before, const Save::State& after, size_t target, unsigned id,

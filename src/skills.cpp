@@ -566,6 +566,10 @@ auto Skills::ai_summon_available(const Events::Unit& actor, const Events& events
 
 auto Skills::ai_status_supported() const -> bool
 {
+    if (friendly_status_supported() && !invisibility47_supported() && !cooperative_supported() && !area_healing_supported())
+    {
+        return true;
+    }
     switch (selected().effect())
     {
     case 5:
@@ -592,7 +596,10 @@ auto Skills::ai_original_unselected() const -> bool
     if (effect == 4 || (effect >= 21 && effect <= 31)) { return true; }
     if (effect == 1 || effect == 3 || effect == 36 || effect == 41 || effect == 42 || effect == 48 || effect == 64
         || effect == 18 || effect == 49 || effect == 90) { return false; }
-    // 原40646D只有mode2累计正分并设置rank，mode0/1/3只扣友方分。
+    if (friendly_status_supported() && !invisibility47_supported() && !cooperative_supported() && !area_healing_supported())
+    {
+        return false;
+    }
     if (selected().raw[31] != 2) { return true; }
     switch (effect)
     {
@@ -630,7 +637,7 @@ auto Skills::ai_original_unselected() const -> bool
 auto Skills::ai_status_value(const Events::Unit& actor, const Events::Unit& target,
     const Events& events) const -> std::pair<int, int>
 {
-    if (!ai_status_supported() || selected().raw[31] != 2 || target.hostile() == actor.hostile()) { return {}; }
+    if (!ai_status_supported()) { return {}; }
     const auto byte = [&](unsigned p) -> unsigned
     {
         if (target.action_status_runtime) { return target.action_status_runtime->at(p); }
@@ -643,6 +650,37 @@ auto Skills::ai_status_value(const Events::Unit& actor, const Events::Unit& targ
     };
     const unsigned status = byte(0x3C) | byte(0x3D) << 8 | byte(0x3E) << 16 | byte(0x3F) << 24;
     const unsigned word38 = byte(0x38) | byte(0x39) << 8;
+    if (friendly_status_supported() && !invisibility47_supported() && !cooperative_supported() && !area_healing_supported())
+    {
+        if (target.hostile() != actor.hostile() || !target.active()) { return {}; }
+        bool already_active = false;
+        const unsigned eff = selected().effect();
+        if (const auto* buff = timed_buff_supported() ? TimedBuffs::find(selected().id) : nullptr)
+        {
+            already_active = (status & buff->mask) != 0;
+        }
+        else
+        {
+            switch (eff)
+            {
+            case 2: already_active = (word38 & 0x10) != 0; break;
+            case 6: already_active = (word38 & 0x04) != 0; break;
+            case 9: already_active = (word38 & 0x20) != 0; break;
+            case 10: already_active = (word38 & 0x40) != 0 || target.max_action_points >= 110; break;
+            case 12: already_active = (word38 & 0x100) != 0; break;
+            case 19: already_active = (status & 0x4000000u) != 0; break;
+            case 44: already_active = (status & 0x20u) != 0; break;
+            case 63: already_active = (word38 & 0x800) != 0; break;
+            case 65: already_active = (status & 0x40u) != 0; break;
+            case 84: already_active = (word38 & 0x1000) != 0; break;
+            case 86: already_active = (word38 & 0x2000) != 0; break;
+            default: already_active = true; break;
+            }
+        }
+        if (already_active) { return {}; }
+        return { 3, 5000 + std::max(0, target.attack + target.defense) * 10 };
+    }
+    if (selected().raw[31] != 2 || target.hostile() == actor.hostile()) { return {}; }
     bool blocked = false;
     switch (selected().effect())
     {
@@ -1035,6 +1073,8 @@ auto Skills::pay_staged(Events::Unit& actor, ExecutionContext context, uint32_t 
     if (s1_rules_)
     {
         actor.status34 |= uint8_t(mask | 2);
+        actor.action_state = 2;
+        if (actor.action_status_runtime) { (*actor.action_status_runtime)[0x2D] = 2; }
     }
     else
     {
@@ -1638,6 +1678,8 @@ auto Skills::execute_pipeline(Events::Unit& actor, std::vector<Events::Unit>& ta
                     if (!applied) { return fail(); }
                     changed = applied.value();
                     t.status3c = r[0x3C];
+                    t.status3d = r[0x3D];
+                    t.status3e = r[0x3E];
                     t.status3f = r[0x3F];
                 }
                 out.target_hits.back() = changed;

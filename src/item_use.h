@@ -27,6 +27,7 @@ public:
     bool usable_in_inn(unsigned id) const;
     unsigned spell(unsigned id) const;
     bool targeted(unsigned id) const;
+    unsigned range(unsigned id) const;
     unsigned effect(unsigned id) const;
     int feedback_amount(const Save::State& before, const Save::State& after, size_t target, unsigned id,
         s2ne::Random random, uint32_t seconds) const;
